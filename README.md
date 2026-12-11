@@ -1,131 +1,197 @@
 <div align="center">
 
-# whynet
+# WhyNet
 
-**Почему не открывается сайт? whynet находит, где рвётся путь, и объясняет простыми словами.**
+**Сайт не открывается, игра зависает или прерывается звонок? WhyNet проверит соединение, объяснит вероятную причину и подскажет, что делать дальше.**
 
-[![Релиз](https://img.shields.io/github/v/release/tchme/whynet?color=34c3a1&label=%D1%80%D0%B5%D0%BB%D0%B8%D0%B7)](../../releases/latest)
-![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-34c3a1)
-[![MIT](https://img.shields.io/badge/%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-MIT-34c3a1)](LICENSE)
+[![Релиз](https://img.shields.io/github/v/release/tchme/whynet?color=2859df&label=WhyNet)](https://github.com/tchme/whynet/releases/latest)
+![Windows 10 и 11](https://img.shields.io/badge/Windows-10%20%7C%2011-2859df)
+[![MIT](https://img.shields.io/badge/License-MIT-2859df)](LICENSE)
 
-**Русский** · [English](#english)
+**[Скачать whynet.exe](https://github.com/tchme/whynet/releases/latest/download/whynet.exe)** · [Что нового](https://github.com/tchme/whynet/releases/latest) · [English](#english)
 
-![whynet](docs/screenshot.png)
+![WhyNet 1.1.0 в тёмной теме. На экране проверки сайта видны четыре режима и переключатель темы рядом с версией.](docs/screenshot.png)
 
 </div>
 
-Программа запускается из одного `.exe` без установки. Права администратора нужны для записи UDP, замера кадров и некоторых исправлений сети Windows. WhyNet проверяет путь от компьютера до сайта и показывает, какой шаг не прошёл. Технические подробности доступны под кнопкой «Подробнее».
+Запусти **whynet.exe** без установки. Интерфейс на русском. При первом запуске включена тёмная тема. Нажми на солнце рядом с номером версии, чтобы перейти на светлую. WhyNet запомнит выбор.
 
-## Скачать
+Файл не подписан, поэтому Windows может показать предупреждение «Неизвестный издатель». Для обычной проверки права администратора не нужны. Windows попросит их для записи FPS, проверки UDP и некоторых исправлений сети.
 
-Возьми `whynet.exe` на странице [Releases](../../releases/latest) и запусти. Windows может показать предупреждение «неизвестный издатель»: exe не подписан. Edge, Chrome, Brave или Vivaldi нужны только для проверки содержимого страницы (в Windows 10/11 Edge есть; Яндекс Браузер и Opera для неё не подходят). Новые версии программа находит сама и предлагает обновиться.
+## С чего начать
 
-## Что умеет
+| Что происходит | Что выбрать | Что сделать |
+|---|---|---|
+| Сайт не открывается или пропали картинки | **Сайт** | Введи адрес и нажми «Проверить». |
+| В игре скачет пинг или замирает картинка | **Игры** | Нажми «Начать замер» и вернись в игру. В момент сбоя нажми **Ctrl + Alt + L**. |
+| Не работает звонок в Discord, игра или лаунчер | **Программа** | Открой программу, выбери её в списке, нажми «Начать запись» и повтори действие, которое не получается. |
+| Сразу несколько сайтов или программ не выходят в интернет | **Windows** | Нажми «Проверить Windows». Сама проверка ничего не меняет. |
 
-| | |
-|---|---|
-| **Проверка сайта** | Компьютер и сеть, DNS, подключение, TLS, ответ сайта. Находит блокировку по имени (DPI), подмену DNS, заглушки провайдера (любого: по тексту закона о блокировках), прокси, лимит запросов, плохой сертификат, неверные часы, не работающий обход блокировок. |
-| **Содержимое страницы** | Страница открывается в невидимом Edge/Chrome, записывается каждый запрос. Для каждого сервера, с которого грузятся картинки, видео и скрипты: пинг (5 попыток, потери пакетов), скорость, замирание после первых КБ. Реклама и счётчики видны, но виноватыми не считаются. |
-| **Медленные файлы** | Какой именно файл грузился долго или не загрузился, с какого адреса и на каком этапе ушло время: DNS, подключение, шифрование, ответ сервера или скачивание. |
-| **Твой браузер** | Если у тебя блоки не догружаются, а у whynet всё в порядке, скопируй запись сети из своего браузера (F12 → Network → Copy all as HAR). whynet сравнит её со своей проверкой и покажет, что остановил сам браузер, например блокировщик рекламы. Cookies из записи не читаются. |
-| **Окно браузера** | Обычное окно, которым пользуешься ты сам (пройти проверку на робота, войти, включить видео), пока whynet записывает, что грузит страница. |
-| **Стабильность для игр** | Пингует роутер, провайдера, интернет и игровой сервер одновременно и показывает, какое звено даёт скачки пинга. Кнопка Ctrl+Alt+L (работает и внутри игры) отмечает момент, когда лагнуло. Рядом записывается загрузка процессора, а с галочкой «И кадры игры» (Windows спросит права администратора) и время каждого кадра: whynet сам находит игру, считает замирания картинки и говорит «лагает компьютер, а не сеть»; отметка «лагнуло» называет замирание, которое ей предшествовало. Если на пинги отвечает VPN-клиент на этом компьютере, whynet это замечает и не выдаёт «всё стабильно». |
-| **Проверка программы** | Выбираешь запущенную программу (Discord, лаунчер, игру), повторяешь в ней то, что не работает, а whynet записывает, к каким серверам она подключается по TCP, и проверяет каждый: отвечает ли, режут ли по имени, покрывает ли его zapret. TCP без прав администратора; с галочкой «И UDP» (Windows спросит права) whynet видит и UDP — голос Discord и саму игру: отвечает ли сервер, не замирает ли его поток. |
-| **Сеть Windows** | Проверяет адаптер, DNS, прокси, записи `hosts`, TCP, IPv6, MTU, часы и другие настройки сети. Для `hosts` показывает, какие записи удалось проверить. Предлагает точечные исправления и повторяет проверку после них. Кнопка «Вернуть как было» доступна для обратимых изменений с сохранённым исходным состоянием. Очистку кэшей, выдачу нового DHCP-адреса и корректировку времени откатить нельзя. Из результата сайта, указывающего на настройки Windows, можно сразу перейти к этой проверке и затем повторить проверку исходного адреса. |
-| **Отчёт для ИИ** | Одна кнопка сохраняет всё, что узнал whynet, в один Markdown-файл с инструкцией для нейросети наверху. Перетащи его в ChatGPT или Claude и ничего не пиши. |
+WhyNet различает больше 70 причин сетевых сбоев. Начни с вывода и совета. Кнопка **«Подробнее»** откроет замеры и технические данные. Если часть проверок не завершилась, WhyNet укажет, каких данных не хватает.
 
-Больше 70 диагнозов, у каждого понятное объяснение и совет. Если уверенности нет, whynet так и говорит: «скорее всего» и почему.
+### Сайт и браузер
 
-## Отчёт для ИИ
+WhyNet проверяет выход в интернет, поиск адреса сайта (DNS), подключение, защищённое соединение (TLS) и ответ страницы. Так можно заметить проблемы с прокси, неверные часы, ошибку сертификата, подмену DNS, ограничения по имени сайта (DPI), блокировку провайдером или лимит запросов. Проверка сайта работает по HTTPS на порту 443.
 
-Внешний IP, имя компьютера и имя пользователя по умолчанию скрыты. Перед сохранением видно, что попадёт в файл, и скрытие можно выключить.
+- **Не загружаются отдельные файлы.** В «Подробнее» видно, какой файл задержался и где ушло время. WhyNet отдельно проверяет до 20 серверов страницы, начиная с проблемных. В таблице видны пинг, потери за пять попыток, скорость и ошибки загрузки. Реклама и счётчики отмечаются отдельно.
+- **Нужно войти, пройти проверку на робота или запустить видео.** Включи «Открыть в отдельном окне» до начала проверки. Повтори действие в открывшемся браузере.
+- **У WhyNet всё работает, а в твоём браузере нет.** Нажми «Разобрать мой браузер». Открой в браузере **F12 → Сеть → Все**, обнови страницу и скопируй все запросы в формате HAR. Вставь запись в WhyNet или перетащи файл `.har` в окно сравнения. Инструкции для Chromium и Firefox есть в самом окне.
 
-## Приватность
+Для автоматической загрузки страницы нужен Edge, Chrome, Brave или Vivaldi. Если ни одного из них нет, остальные этапы проверки сайта всё равно доступны. Из Opera и Яндекс Браузера можно передать запись HAR.
 
-whynet ничего не отправляет, кроме нужного для проверки: DNS-over-HTTPS-запросы про проверяемый домен (1.1.1.1, 8.8.8.8), запрос к Cloudflare, чтобы узнать внешний IP и провайдера, и сама страница. При запуске он спрашивает у GitHub номер последней версии и предлагает обновиться; обновляется, только если нажать «Да» (новый exe сверяется с контрольной суммой SHA-256 релиза). Телеметрии нет. Невидимый браузер работает во временном профиле без входа в аккаунт и синхронизации, профиль удаляется. Запись браузера (HAR) читается только на твоём компьютере: из неё берутся адреса без параметров, тип, статус, ошибка и время.
+### Игры, пинг и FPS
 
-В Markdown-отчёте проверки сайта по умолчанию скрыты параметры, фрагменты и учётные данные в адресах. Домен и путь остаются видны. Проверь путь перед отправкой, если там есть личные данные. Флаг CLI `-json` выводит собранные данные без маскирования, включая исходный адрес и адреса перенаправлений HTTP-проверки. Если TLS не сработал, whynet запрашивает по HTTP корень сайта для распознавания заглушки провайдера. Пробный HTTPS-запрос и скрытый браузер останавливают переход с HTTPS на HTTP до отправки. В режиме «Проверить в браузере» whynet предупреждает перед каждым запуском. Обычный Chromium сам выполняет перенаправления и переходы по твоим действиям, при которых может отправить адрес открытым HTTP.
+Адрес игрового сервера необязателен. Без него WhyNet проверит роутер, сеть провайдера и доступ в интернет. Если знаешь адрес, введи его перед замером.
 
-## Сборка из исходников
+1. Включи **«Записывать FPS»**, если хочешь сравнить задержку сети с частотой кадров.
+2. Начни замер и поиграй 2–3 минуты. **Ctrl + Alt + L** поставит отметку даже внутри игры. Можно отметить сбой с небольшим опозданием.
+3. Нажми **«Готово»**. Кнопка станет доступна через 30 секунд. Если не остановить запись вручную, она завершится через час.
+4. Нажми **«Пик задержки»** или наведи указатель на график. Пинг и FPS показаны для одного момента. Во время записи видна текущая оценка FPS, в результате — минимум за каждый интервал. Пробел в линии FPS может означать, что игра была свёрнута.
 
-Нужны Go, Node.js и [Wails v2](https://wails.io).
+Если пинг подскочил, а FPS остался ровным, посмотри, на каком участке выросла задержка. Если упал только FPS, проверь загрузку процессора и зависания кадров. В **«Подробнее»** есть «Полосы» и «Линии», потери пакетов, маршрут и данные Wi-Fi, когда они доступны. Если на пинги отвечает сам VPN-клиент, результат может быть неполным.
 
+После изменения подключения нажми **«Проверить ещё раз и сравнить»**. Например, так можно сравнить Wi-Fi с кабелем.
+
+### Программы и звонки
+
+Обычно достаточно 15–20 секунд записи. WhyNet показывает адреса и порты серверов, владельцев сетей, ответы на TCP-подключения, пинг и признаки блокировки по имени. Если используется zapret, в подробностях можно проверить, какие серверы он охватывает.
+
+Для голоса в Discord и игрового трафика включи **«Проверять звонки и игры (UDP)»** до начала записи. Повтори звонок или зайди в игру. WhyNet проверит, приходят ли ответы и есть ли паузы в потоке.
+
+### Исправления Windows
+
+WhyNet проверяет адаптер, адрес и маршрут, DNS, прокси, файл `hosts`, TCP, IPv6, MTU, часы и программы, которые могут влиять на соединение. Перед подтверждением виден список изменений. После исправления WhyNet повторяет проверку. Если ты перешёл сюда из результата проверки сайта, можно сразу проверить исходный адрес ещё раз.
+
+**«Вернуть как было»** восстанавливает только настройки, для которых сохранились прежние значения. Очистку кэшей, получение нового адреса по DHCP и корректировку времени отменить нельзя.
+
+## Отчёт и приватность
+
+Нажми **«Сохранить отчёт для ИИ»**, проверь содержимое и сохрани Markdown-файл или скопируй текст. В начале отчёта уже есть вопрос для ИИ. Если хочешь, прикрепи файл к чату с ChatGPT или Claude. WhyNet сам отчёт не отправляет.
+
+- По умолчанию скрыты внешний IP, имя компьютера и пользователя. В адресах отчёта о сайте скрыты параметры, фрагменты и данные для входа. **Домен и путь остаются видны.** Проверь их перед отправкой. В консоли `-json` выводит данные без маскирования, включая исходный адрес и адреса перенаправлений.
+- Запись HAR разбирается локально. WhyNet использует адреса без параметров, типы запросов, статусы, ошибки и время. Cookies, заголовки и содержимое страниц из HAR не читаются. Скрытый браузер работает без входа и синхронизации. После проверки WhyNet удаляет временный профиль.
+- Телеметрии нет. Во время проверки WhyNet обращается к проверяемым серверам, независимым DNS-серверам (1.1.1.1 и 8.8.8.8) и Cloudflare для определения внешнего IP и провайдера. При запуске он проверяет обновления на GitHub. Установка требует подтверждения и сверки SHA-256 с релизом.
+- Если TLS не сработал, WhyNet может запросить корень сайта по HTTP для распознавания страницы блокировки. Встроенная проверка и скрытый браузер останавливают переходы с HTTPS на HTTP. В отдельном окне браузер может отправить адрес по незашифрованному HTTP. Перед каждым запуском этого режима появится предупреждение.
+
+## Сборка и консоль
+
+Для сборки в Windows нужны Go 1.26 или новее, Node.js 22.12+ с npm, [Wails v2](https://wails.io) и WebView2. [Подготовка окружения и команды](docs/development.md).
+
+```powershell
+go test ./...
+go vet ./...
+node --test frontend/src/series.test.mjs
+wails build
 ```
-go test ./...                              # тесты, включая лабораторию с имитацией поломок
-go run ./cmd/whynet-cli -save youtube.com  # консольная версия, сохраняет отчёт для ИИ
-go run ./cmd/whynet-cli -app [-udp] -for 20s discord  # проверка программы из консоли (-udp: и UDP, права администратора)
-go run ./cmd/whynet-cli -live [-frames] -for 3m        # стабильность из консоли (-frames: и кадры игры, права администратора)
-go run ./cmd/whynet-cli -health                         # сеть Windows из консоли (только проверка, чинить — в окне)
-wails build                                # build/bin/whynet.exe
+
+Готовый файл — `build/bin/whynet.exe`. Проверки можно запустить и из консоли.
+
+```powershell
+go run ./cmd/whynet-cli -save example.org
+go run ./cmd/whynet-cli -app -for 20s discord
+go run ./cmd/whynet-cli -live -for 3m
+go run ./cmd/whynet-cli -health
 ```
 
-Код разделён на пробы (собирают факты), правила (`rules/diagnoses.yaml` превращают факты в диагноз) и тексты (`locales/ru.yaml`). Устройство описано в [CLAUDE.md](CLAUDE.md) и [docs/](docs/) (на английском): замысел, архитектура, каталог диагнозов, известные подводные камни.
+Для записи UDP добавь `-udp` после `-app`, для кадров — `-frames` после `-live`. В консоли `-health` только проверяет настройки. Исправления доступны в окне приложения.
 
-## Лицензии
+[Архитектура](docs/architecture.md) · [Каталог диагнозов](docs/diagnoses.md) · [Известные проблемы](docs/bugs.md) · [Лицензия MIT](LICENSE)
 
-MIT, см. [LICENSE](LICENSE). Собрано на [Wails](https://wails.io). Список рекламы и трекеров — [StevenBlack/hosts](https://github.com/StevenBlack/hosts) (MIT, `rules/ads-LICENSE.txt`). Шрифты Golos Text и JetBrains Mono (SIL OFL) входят через Fontsource.
+Список рекламы и трекеров — [StevenBlack/hosts](https://github.com/StevenBlack/hosts) ([MIT](rules/ads-LICENSE.txt)). Шрифты Golos Text и JetBrains Mono поставляются через Fontsource по лицензии SIL OFL.
 
 ---
 
 <a id="english"></a>
 
-<div align="center">
+# WhyNet — English
 
-# whynet — English
+**A website won’t load, a game freezes or a call keeps cutting out? WhyNet checks the connection, explains the likely cause and suggests what to try next.**
 
-**Why doesn't this site open? whynet finds where the path breaks and explains it in plain words.**
+**[Download whynet.exe](https://github.com/tchme/whynet/releases/latest/download/whynet.exe)** · [Release notes](https://github.com/tchme/whynet/releases/latest) · [Русский](#whynet)
 
-[Русский](#whynet) · **English**
+![WhyNet 1.1.0 in dark mode with all four checks and the theme switch next to the version number](docs/screenshot.png)
 
-</div>
+Run **whynet.exe** on Windows 10 or 11 without installing it. The interface is in Russian. Dark mode is on by default. Click the sun next to the version number to switch to light mode. WhyNet remembers your choice.
 
-WhyNet runs from one `.exe` without installation. Recording UDP or game frames and applying certain Windows network fixes require administrator rights. The app checks the path from your computer to a site and shows which step failed. Technical details are under "Подробнее" (Details). The interface is in Russian.
+The executable is unsigned, so Windows may display an “unknown publisher” warning. Basic checks run without administrator rights. Windows asks for elevation when recording FPS or UDP traffic and for some network repairs.
 
-## Download
+## Where to start
 
-Take `whynet.exe` from the [Releases](../../releases/latest) page and run it. Windows may show an "unknown publisher" warning: the exe is not code-signed. Edge, Chrome, Brave or Vivaldi is needed only for the content checks (Edge ships with Windows 10/11; Yandex Browser and Opera don't work for it). The app finds new versions itself and offers to update.
+| Symptom | Choose | What to do |
+|---|---|---|
+| A page or its images won’t load | **Сайт** (Website) | Enter the address and click “Проверить”. |
+| Ping spikes or the game freezes | **Игры** (Games) | Click “Начать замер”, return to the game and press **Ctrl + Alt + L** when it lags. |
+| A Discord call, game or launcher fails | **Программа** (App) | Open the app, select it, click “Начать запись” and reproduce the issue. |
+| Several sites or apps are offline | **Windows** | Click “Проверить Windows”. The check itself changes nothing. |
 
-## What it does
+WhyNet can identify more than 70 causes of connection problems. Start with the result and advice. Open **“Подробнее”** (Details) for measurements and technical evidence. WhyNet flags incomplete checks and explains what it could not verify.
 
-| | |
-|---|---|
-| **Site check** | Computer and network, DNS, connection, TLS, the site's answer. Finds blocking by site name (DPI), DNS spoofing, ISP block pages (any ISP's, recognised by the blocking law's text), proxies, rate limits, bad certificates, a wrong clock, a broken bypass tool. |
-| **Page content** | The page opens in a hidden Edge/Chrome and every request is recorded. For each server the page loads images, video and scripts from: ping (5 tries, packet loss), speed, freezes after the first KB. Ads and trackers are listed but never blamed. |
-| **Slow files** | Which exact file loaded slowly or not at all, from which address, and where the time went: DNS, connect, TLS, the server's answer or download. |
-| **Your own browser** | When blocks hang for you but whynet finds nothing, copy a network record from your browser (F12 → Network → Copy all as HAR). whynet compares it with its own check and shows what your browser stopped itself, such as an ad blocker. Cookies in the record are never read. |
-| **Browser window** | A plain window you use yourself (pass a bot check, log in, play a video) while whynet records what the page loads. |
-| **Stability for games** | Pings the router, the ISP, the internet and a game server at once and shows which link makes the ping jump. Ctrl+Alt+L (works inside a game too) marks the moment it lagged. The CPU load is recorded alongside, and with the "И кадры игры" (game frames) checkbox (Windows asks for admin rights) so is every frame's time: whynet finds the game by itself, counts the picture's freezes and can say "the computer lags, not the network"; a lag mark names the freeze just before it. If a VPN client on this PC answers the pings itself, whynet notices and doesn't claim "all stable". |
-| **App check** | Pick a running program (Discord, a launcher, a game), repeat in it what fails, and whynet records which servers it connects to over TCP and checks each one: does it answer, is it cut by name, does zapret cover it. TCP needs no admin rights; with the "И UDP" checkbox (Windows asks for them) whynet sees UDP too: Discord voice and the game itself, whether the server answers and whether its stream freezes. |
-| **Windows network** | Checks the adapter, DNS, proxy, `hosts` entries, TCP, IPv6, MTU, clock and other settings. For `hosts`, it identifies the entries it could check. It offers targeted fixes and checks again after applying them. "Вернуть как было" (undo) is available for reversible changes with a saved prior state. Cache flushes, renewed DHCP addresses and adjustments to the clock are permanent. If a site result points to Windows settings, you can open this check and then run the site check again for the original address. |
-| **AI report** | One button saves everything whynet learned into a single Markdown file with an instruction for the AI at the top. Drop it into ChatGPT or Claude and ask nothing. |
+### Websites and browsers
 
-More than 70 diagnoses, each with a plain explanation and what to do. When whynet can't tell, it says "probably" and why.
+WhyNet checks local connectivity, DNS, the server connection, TLS and the HTTP response. It can identify proxy issues, incorrect system time, certificate errors, DNS tampering, name-based filtering (DPI), ISP block pages and rate limits. Site checks use HTTPS on port 443.
 
-## The AI report
+- **Missing files.** Details shows which files were slow or failed and which stage took time. WhyNet checks up to 20 content servers per page, prioritizing those with problems. The table shows ping, losses over five attempts, speed and request failures. Ads and trackers are marked separately.
+- **Sign-in, bot checks or video playback.** Enable “Открыть в отдельном окне” before the test and repeat the action in the browser window.
+- **Only your browser has the problem.** Click “Разобрать мой браузер”. In your browser, open **F12 → Network → All**, reload and copy all requests as HAR. Paste the record or drop a `.har` file into the comparison window. It includes instructions for Chromium and Firefox.
 
-Your public IP, computer name and Windows user name are hidden by default. You see exactly what goes into the file before saving, and can switch hiding off.
+Automatic page loading requires Edge, Chrome, Brave or Vivaldi. Other site checks still work without them. You can import HAR records from Opera and Yandex Browser.
 
-## Privacy
+### Games, ping and FPS
 
-whynet sends nothing anywhere except what a check needs: DNS-over-HTTPS lookups of the checked domain (1.1.1.1, 8.8.8.8), a request to Cloudflare to learn your public IP and provider, and the page itself. On start it asks GitHub for the latest version number and offers to update; it updates only when you press "Yes" (the new exe is checked against the release's SHA-256). No telemetry. The hidden browser uses a throwaway profile with sign-in and sync switched off, deleted afterwards. A browser record (HAR) is read on your computer only: addresses without queries, type, status, error and timings are taken from it.
+The game server address is optional. Without it, WhyNet checks the router, ISP and internet. If you know the address, enter it before starting.
 
-By default, the site's Markdown report hides query strings, fragments and user information in URLs. The domain and path remain visible. Check the path before sharing if it contains private details. CLI `-json` prints the collected evidence without masking, including the original input and the HTTP probe's redirect URLs. If TLS fails, whynet requests the site's root over HTTP to look for an ISP block page. The Go HTTP probe and hidden browser stop HTTPS-to-HTTP redirects before sending the HTTP request. whynet asks for confirmation before every visible browser check. Plain Chromium handles redirects and the person's own navigation and can send a URL over unencrypted HTTP.
+1. Enable **“Записывать FPS”** to compare frame rate with network latency.
+2. Start a measurement and play for 2–3 minutes. **Ctrl + Alt + L** marks a hitch even in-game. You can mark it a few seconds late.
+3. Click **“Готово”** (Done). This becomes available after 30 seconds. Recording stops automatically after one hour.
+4. Click **“Пик задержки”** (Peak latency) or hover over the graph to read ping and FPS at the same time. Live FPS is an estimate. The final graph shows the minimum FPS per interval. Gaps can indicate the game was in the background.
 
-## Build from source
+If ping spikes while FPS stays steady, check where the delay first appeared. If only FPS drops, check CPU load and frame stalls. **“Подробнее”** includes lane and line views, packet loss, route and Wi-Fi data when available. Results may be inconclusive if a local VPN client answers the pings itself.
 
-Needs Go, Node.js and [Wails v2](https://wails.io).
+After changing your connection, click **“Проверить ещё раз и сравнить”** to repeat the measurement and compare results, for example on Wi-Fi and Ethernet.
 
+### Apps and calls
+
+Usually 15–20 seconds of recording is enough. WhyNet shows server addresses and ports, network owners, TCP connection outcomes, ping and signs of name-based filtering. If you use zapret, Details shows its server coverage.
+
+For Discord voice or game traffic, enable **“Проверять звонки и игры (UDP)”** before recording. Start a call or join a game. WhyNet checks for replies and pauses in the stream.
+
+### Windows repairs
+
+WhyNet checks the adapter, address and route, DNS, proxy, `hosts` file, TCP, IPv6, MTU, clock and software that may affect the connection. Review the proposed changes before confirming. WhyNet checks again after repairs. If you arrived from a website result, you can retry the original address.
+
+**“Вернуть как было”** (Undo) restores settings whose previous values were saved. It cannot reverse cache flushes, DHCP address renewal or clock adjustments.
+
+## Reports and privacy
+
+Click **“Сохранить отчёт для ИИ”**, review the preview and save the Markdown file or copy its text. The report starts with a prompt. You can attach it to a ChatGPT or Claude conversation yourself. WhyNet does not send the report automatically.
+
+- The public IP, computer name and username are hidden by default. Website reports also mask URL queries, fragments and credentials. **Domains and paths remain visible.** Check them before sharing. CLI `-json` output is unmasked, including the original URL and redirect targets.
+- HAR records are processed locally. WhyNet reads URLs without queries, request types, status codes, errors and timings. It ignores cookies, headers and response bodies in HAR files. The hidden browser uses a temporary profile with sign-in and sync disabled. WhyNet deletes it after the check.
+- There is no telemetry. Checks contact the target servers, independent DNS resolvers (1.1.1.1 and 8.8.8.8) and Cloudflare to identify your public IP and ISP. At startup WhyNet checks GitHub for updates. Installation requires your confirmation and a matching release SHA-256 digest.
+- If TLS fails, WhyNet may request the site root over HTTP to detect an ISP block page. The built-in probe and hidden browser stop HTTPS-to-HTTP redirects. A visible browser can send a URL over unencrypted HTTP. WhyNet warns you before every visible check.
+
+## Build and CLI
+
+On Windows, install Go 1.26 or later, Node.js 22.12+ with npm, [Wails v2](https://wails.io) and WebView2. See [development instructions](docs/development.md).
+
+```powershell
+go test ./...
+go vet ./...
+node --test frontend/src/series.test.mjs
+wails build
 ```
-go test ./...                              # tests, including a lab of simulated failures
-go run ./cmd/whynet-cli -save youtube.com  # console version, saves the AI report
-go run ./cmd/whynet-cli -app [-udp] -for 20s discord  # app check from the console (-udp: UDP too, admin rights)
-go run ./cmd/whynet-cli -live [-frames] -for 3m        # stability from the console (-frames: game frames too, admin rights)
-go run ./cmd/whynet-cli -health                         # Windows network from the console (checks only; fixing is in the window)
-wails build                                # build/bin/whynet.exe
+
+The executable is written to `build/bin/whynet.exe`. You can also run checks from the command line.
+
+```powershell
+go run ./cmd/whynet-cli -save example.org
+go run ./cmd/whynet-cli -app -for 20s discord
+go run ./cmd/whynet-cli -live -for 3m
+go run ./cmd/whynet-cli -health
 ```
 
-The code is split into probes (collect facts), rules (`rules/diagnoses.yaml` turn facts into a diagnosis) and texts (`locales/ru.yaml`). See [CLAUDE.md](CLAUDE.md) and [docs/](docs/): design, architecture, the catalog of diagnoses, known pitfalls.
+Add `-udp` after `-app` for UDP capture or `-frames` after `-live` for frame recording. The `-health` command only checks settings. Repairs are available in the desktop app.
 
-## Credits and licenses
+[Architecture](docs/architecture.md) · [Diagnosis catalog](docs/diagnoses.md) · [Known issues](docs/bugs.md) · [MIT license](LICENSE)
 
-MIT, see [LICENSE](LICENSE). Built with [Wails](https://wails.io). The ad and tracker list is [StevenBlack/hosts](https://github.com/StevenBlack/hosts) (MIT, `rules/ads-LICENSE.txt`). Fonts Golos Text and JetBrains Mono (SIL OFL) are bundled via Fontsource.
+The ad and tracker list comes from [StevenBlack/hosts](https://github.com/StevenBlack/hosts) ([MIT](rules/ads-LICENSE.txt)). Golos Text and JetBrains Mono are bundled through Fontsource under the SIL OFL.
