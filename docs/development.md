@@ -16,6 +16,8 @@ WebView2 ships with Windows 11.
 ```powershell
 go test ./...                                # unit tests and the failure lab (~5 s)
 go vet ./...
+node --test frontend/src/series.test.mjs     # graph selection and missing samples
+npm --prefix frontend run build              # production frontend
 go run ./cmd/whynet-cli youtube.com          # progress + verdict
 go run ./cmd/whynet-cli -json youtube.com    # raw facts and evidence, with no report masking
 go run ./cmd/whynet-cli -save youtube.com    # also writes the AI report .md here

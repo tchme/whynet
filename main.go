@@ -39,16 +39,16 @@ func main() {
 	}
 	err = wails.Run(&options.App{
 		Title:            "whynet",
-		Width:            860,
-		Height:           150, // starts as an address bar; the page grows it to fit each result
+		Width:            1080,
+		Height:           680,
 		MinWidth:         560,
-		MinHeight:        120,
+		MinHeight:        400,
 		AssetServer:      &assetserver.Options{Assets: assets},
-		BackgroundColour: &options.RGBA{R: 0x16, G: 0x1d, B: 0x24, A: 255}, // the page's own background: no white flash
+		BackgroundColour: &options.RGBA{R: 0x15, G: 0x1f, B: 0x32, A: 255}, // the page's own background: no white flash
 		OnStartup:        app.startup,
 		OnShutdown:       app.shutdown,
 		Bind:             []interface{}{app},
-		Windows:          &windows.Options{Theme: windows.Dark},      // dark title bar too, whatever the Windows theme
+		Windows:          &windows.Options{Theme: windows.Dark},      // the frontend restores the saved theme
 		DragAndDrop:      &options.DragAndDrop{EnableFileDrop: true}, // a browser record (.har) dropped on the window
 	})
 	if err != nil {

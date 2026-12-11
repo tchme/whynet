@@ -1,22 +1,32 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" class="dark">
 <head>
     <meta charset="UTF-8"/>
     <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-    <title>whynet</title>
+    <title>WhyNet</title>
 </head>
 <body>
-<form class="ask" id="ask" autocomplete="off">
-    <div class="seg" id="mode" role="tablist" hidden>
+<aside>
+    <div id="brand"></div>
+    <div id="mode" role="tablist" hidden>
         <button type="button" role="tab" data-mode="site" aria-selected="true"></button>
         <button type="button" role="tab" data-mode="live" aria-selected="false"></button>
         <button type="button" role="tab" data-mode="app" aria-selected="false"></button>
         <button type="button" role="tab" data-mode="health" aria-selected="false"></button>
     </div>
-    <input id="site" spellcheck="false" aria-label="Адрес сайта">
+    <button id="help"></button>
+    <footer><span id="version"></span><button id="theme"></button></footer>
+</aside>
+<div id="workspace">
+<header id="hero" hidden></header>
+<form class="ask" id="ask" autocomplete="off">
+    <input id="site" spellcheck="false">
     <button class="btn primary" id="check" type="submit"></button>
+    <button class="btn" type="button" id="settings" hidden></button>
 </form>
 <main id="out"></main>
+</div>
+<dialog id="guide" class="m" aria-labelledby="guide-title"></dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="./src/main.js" type="module"></script>
 </body>

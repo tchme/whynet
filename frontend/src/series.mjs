@@ -1,0 +1,26 @@
+// Negative samples mean no response or a game in the background. Never join across a gap.
+export function segments(values, count, width, y) {
+  const parts = [];
+  let points = [];
+  values.forEach((v, i) => {
+    if (v == null || v < 0) {
+      if (points.length) parts.push(points);
+      points = [];
+      return;
+    }
+    const x = count > 1 ? (i + count - values.length) * width / (count - 1) : 0;
+    points.push(`${x.toFixed(1)},${y(v).toFixed(1)}`);
+  });
+  if (points.length) parts.push(points);
+  return parts;
+}
+
+export function overviewLink(links, series) {
+  const ids = links.map(l => l.id);
+  return ['server', 'ctl_ru', 'ctl_world', ...ids].find(id =>
+    ids.includes(id) && series[id]?.ms?.some(v => v >= 0)) ?? ids[0];
+}
+
+export function peakIndex(values) {
+  return values.reduce((best, v, i) => v > values[best] ? i : best, 0);
+}

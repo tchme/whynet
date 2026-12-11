@@ -3,11 +3,13 @@ import '@fontsource/golos-text/500.css';
 import '@fontsource/golos-text/600.css';
 import '@fontsource/jetbrains-mono/400.css';
 import './style.css';
+import { icon, landscape, logo } from './art';
+import { segments, overviewLink, peakIndex } from './series.mjs';
 
 import { Info, Check, RepeatSiteCheck, CheckInBrowser, FinishBrowser, Report, SaveReport, CopyReport, CheckUpdate, Update,
   StartLive, FinishLive, CancelLive, MarkLag, ReadHAR, PasteHAR, ReadHARFile, PickHAR, CompareHAR,
   ListPrograms, RecordApp, FinishApp, CancelApp, FitWindow, CheckHealth, FixHealth, UndoHealth } from '../wailsjs/go/main/App';
-import { EventsOn, OnFileDrop, WindowGetSize } from '../wailsjs/runtime/runtime';
+import { EventsOn, OnFileDrop, WindowGetSize, WindowSetDarkTheme, WindowSetLightTheme } from '../wailsjs/runtime/runtime';
 
 const GLYPH = { ok: '✓', fail: '✗', error: '✗', warn: '!', skip: '—', wait: '', run: '' };
 const TONE = { ok: '✓', warn: '!', bad: '✗' };
@@ -20,7 +22,7 @@ const form = $('ask'), input = $('site'), checkBtn = $('check'), out = $('out'),
 const freshLive = () => ({
   phase: 'idle', // idle | starting | recording | stopping | done
   target: '', links: [], seconds: 0, lags: 0, hotkey: true,
-  series: {}, now: {}, own: {}, view: null, error: '', chart: 'lanes',
+  series: {}, fps: [], now: {}, own: {}, view: null, error: '', chart: 'lanes',
 });
 
 const freshApp = () => ({
@@ -43,7 +45,7 @@ const state = {
   phase: 'idle', // idle | running | done
   host: '', verdict: null, error: '',
   details: false, modal: false, reveal: false,
-  visible: false, progress: null, // a check with a visible browser window
+  openBrowser: false, visible: false, progress: null, // a check with a visible browser window
   update: null, updating: false, // a newer release offered at the top
   live: freshLive(),
   liveFrames: (() => { try { return localStorage.getItem('live-frames') === '1'; } catch { return false; } })(),
@@ -82,6 +84,7 @@ function rightHTML() {
   if (state.phase === 'running') {
     const n = state.steps.findIndex(s => s.status === 'run');
     return `<section class="verdict waiting" aria-live="polite"><strong>${esc(fill(ui.checking, { host: state.host }))}</strong>
+      <progress max="${state.steps.length}" value="${n < 0 ? state.steps.length : n + 0.5}"></progress>
       <span>${esc(fill(ui.step_of, { n: n < 0 ? state.steps.length : n + 1, total: state.steps.length }))}${n >= 0 ? `: ${esc(state.steps[n].name.toLowerCase())}` : ''}</span></section>`;
   }
   const local = ['hosts_entry', 'proxy_in_way', 'clock_wrong', 'isp_dns_down'].includes(state.verdict.id);
@@ -216,7 +219,7 @@ function ownModalHTML() {
 
 /* ---------- Stability check ---------- */
 
-const LINK_COLOR = { router: '#f07468', beyond: '#e6ae52', ctl_ru: '#8fa3b3', ctl_world: '#c2cdd6', server: '#6fb6ff' };
+const LINK_COLOR = { router: 'var(--router)', beyond: 'var(--beyond)', ctl_ru: 'var(--ping)', ctl_world: 'var(--world)', server: 'var(--fps)' };
 const ENOUGH = 180, MIN_SECONDS = 30, LIVE_POINTS = 240; // 3 minutes; 2 minutes of 0.5 s ticks on the live chart
 const CPU_BUSY = 90; // live.CPUBusy
 const STALLS_BAR = 3; // live.stallsBar: this many stalls make a verdict
@@ -226,19 +229,85 @@ const ms = v => (v == null || v < 0) ? '—' : `${num(v)} ${state.L.ms}`;
 const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const linkName = id => state.live.links.find(l => l.id === id)?.name ?? id;
 
+function plotLine(values, count, width, y, color, weight) {
+  return segments(values, count, width, y).map(points => {
+    if (points.length === 1) {
+      const [x, cy] = points[0].split(',');
+      return `<circle cx="${x}" cy="${cy}" r="2" fill="${color}"/>`;
+    }
+    return `<polyline fill="none" stroke="${color}" stroke-width="${weight}" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${points.join(' ')}"/>`;
+  }).join('');
+}
+
+function metricSVG(values, n, color, stalls = [], marks = []) {
+  const max = Math.max(20, Math.ceil((Math.max(...values) + 1) / 20) * 20);
+  const x = i => 900 * i / Math.max(1, n - 1);
+  const events = stalls.map((stall, i) => stall ? `<path d="M${x(i)} 0v100" stroke="${STALL_COLOR}" stroke-width="3"/>` : '').join('');
+  const flags = marks.map(i => `<path d="M${x(i)} 0v100" stroke="var(--lag)" stroke-width="2" stroke-dasharray="5 3"/>`).join('');
+  return `<div class="metric" data-max="${max}"><span>${max}</span><span>${max / 2}</span><span>0</span>
+    <i style="background:${color}"></i><svg viewBox="0 0 900 100" preserveAspectRatio="none" aria-hidden="true">${events}${flags}
+    ${plotLine(values, n, 900, v => 100 - v * 100 / max, color, 2)}</svg></div>`;
+}
+
+function overviewHTML(v) {
+  const { chart, links } = v, L = state.L;
+  const id = overviewLink(links, chart.series), ping = chart.series[id]?.ms || [];
+  const n = ping.length;
+  if (!n) return '';
+  const marks = (v.lags || []).map(m => Math.min(n - 1, Math.round(m.at / chart.step)));
+  const peak = peakIndex(ping);
+  const fps = chart.fps?.length ? `<div class="metric-title fps">${esc(L.fps_label)} <b id="fps-value"></b></div>
+    ${metricSVG(chart.fps, n, 'var(--fps)', chart.stall, marks)}` : '';
+  return `<div class="overview" data-link="${esc(id)}">
+    <div class="charthead"><output id="elapsed"></output>
+      ${ping[peak] >= 0 ? `<button class="btn link" data-act="peak" data-index="${peak}">${esc(L.chart_peak)} · ${clock(Math.floor(peak * chart.step))}</button>` : ''}</div>
+    <div class="graphs"><div class="metric-title">${esc(linkName(id))} <b id="ping-value"></b></div>
+      ${metricSVG(ping, n, 'var(--ping)', [], marks)}${fps}
+      <input id="seek" type="range" min="0" max="${n - 1}" value="${state.live.index ?? peak}" aria-label="${esc(L.chart_time)}">
+    </div>
+    <div class="axis">${[0, .25, .5, .75, 1].map(f => `<span>${clock(Math.floor(f * (n - 1) * chart.step))}</span>`).join('')}</div>
+    ${!fps && !state.live.frames ? `<small>${esc(L.fps_off)}</small>` : ''}
+  </div>`;
+}
+
+function showSample(i) {
+  const seek = $('seek');
+  if (!seek) return;
+  const panel = seek.closest('.overview'), chart = state.live.view.chart, L = state.L;
+  seek.value = i;
+  i = state.live.index = +seek.value;
+  const pos = 100 * i / Math.max(1, +seek.max) + '%';
+  panel.style.setProperty('--pos', pos);
+  $('full-fps')?.style.setProperty('--pos', pos);
+  const ping = chart.series[panel.dataset.link].ms[i];
+  panel.querySelectorAll('.metric').forEach((band, j) => {
+    const v = j ? chart.fps[i] : ping, dot = band.querySelector('i');
+    dot.hidden = v == null || v < 0;
+    if (!dot.hidden) dot.style.top = (100 - 100 * v / band.dataset.max) + '%';
+  });
+  $('elapsed').textContent = clock(Math.floor(i * chart.step));
+  $('ping-value').textContent = ping < 0 ? L.lost : ms(ping);
+  if ($('fps-value')) {
+    const f = chart.fps[i];
+    $('fps-value').textContent = f == null || f < 0 ? L.tip_game_away : fill(L.frames_now, { fps: Math.round(f) });
+  }
+  seek.setAttribute('aria-valuetext', [$('elapsed'), $('ping-value'), $('fps-value')].filter(Boolean).map(el => el.textContent).join(' · '));
+  const cur = $('cursor');
+  if (cur) {
+    const x = 900 * i / Math.max(1, +seek.max);
+    cur.setAttribute('x1', x);
+    cur.setAttribute('x2', x);
+  }
+}
+
+
 // Lines: one per link, ms on a fixed scale to 550 (game pings and the spikes above them).
 function linesSVG(series, ids, n, w, marks = []) {
   const H = 180, max = 550, y = v => H - 8 - (Math.min(v, max) / max) * (H - 16);
-  const x = i => n > 1 ? (i / (n - 1)) * w : 0;
   let svg = '';
-  for (const g of [100, 250, 500]) svg += `<line x1="0" x2="${w}" y1="${y(g)}" y2="${y(g)}" stroke="#2a353f"/><text x="4" y="${y(g) - 3}" fill="#6d7a85" font-size="10" font-family="JetBrains Mono, monospace">${g}</text>`;
+  for (const g of [100, 250, 500]) svg += `<line x1="0" x2="${w}" y1="${y(g)}" y2="${y(g)}" stroke="var(--line)"/><text x="4" y="${y(g) - 3}" fill="var(--muted)" font-size="10" font-family="JetBrains Mono, monospace">${g}</text>`;
   for (const id of [...ids].reverse()) {
-    const s = series[id] || [], off = n - s.length;
-    let pts = [], segs = [];
-    s.forEach((v, i) => { if (v < 0) { if (pts.length) segs.push(pts); pts = []; } else pts.push(`${x(i + off).toFixed(1)},${y(v).toFixed(1)}`); });
-    if (pts.length) segs.push(pts);
-    svg += segs.map(p => p.length === 1 ? `<circle cx="${p[0].split(',')[0]}" cy="${p[0].split(',')[1]}" r="1.5" fill="${LINK_COLOR[id]}"/>`
-      : `<polyline fill="none" stroke="${LINK_COLOR[id]}" stroke-width="${id === 'router' ? 1.6 : 1.1}" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${p.join(' ')}"/>`).join('');
+    svg += plotLine(series[id] || [], n, w, y, LINK_COLOR[id], id === 'router' ? 1.8 : 1.4);
   }
   return svg + lagSVG(marks, n, w);
 }
@@ -378,6 +447,7 @@ function liveRecHTML() {
       <div class="prog" id="live-prog">${progressHTML(sec)}</div>
       <div class="chartbox"><svg class="chart" id="live-chart" viewBox="0 0 600 180" preserveAspectRatio="none"></svg></div>
       <div class="legend">${legendHTML('lines')}<span>· ${esc(L.chart_live)}</span></div>
+      ${lv.framesState === 'recorded' ? `<div id="live-fps" class="muted"></div>` : ''}
       <p class="muted" id="live-hint"></p>
       ${lv.hotkey ? '' : `<p class="muted">${esc(L.hotkey_busy)}</p>`}
       ${lv.framesState === 'declined' || lv.framesState === 'failed' ? `<p class="muted">${esc(L['frames_' + lv.framesState])}</p>` : ''}
@@ -404,6 +474,9 @@ function updateLiveRec() {
   const n = Math.min(LIVE_POINTS, Math.max(0, ...Object.values(lv.series).map(s => s.length)));
   const recent = Object.fromEntries(Object.entries(lv.series).map(([id, s]) => [id, s.slice(-LIVE_POINTS)]));
   $('live-chart').innerHTML = linesSVG(recent, lv.links.map(l => l.id), n, 600);
+  if ($('live-fps') && lv.game) {
+    $('live-fps').innerHTML = esc(L.fps_live) + metricSVG(lv.fps, lv.fps.length, 'var(--fps)');
+  }
   fitWindow(); // the hint changes length once the verdict is available: the window follows
 }
 
@@ -435,11 +508,10 @@ function compareHTML(c) {
 
 function liveDoneHTML() {
   const v = state.live.view, L = state.L, ui = state.ui, d = v.verdict;
-  return `<div class="grid"><div><ol class="chain">${liveDoneChainHTML(v)}</ol>
-      <div class="version">whynet ${esc(state.version)} · ${clock(v.seconds)}</div></div>
-    <section class="verdict tone-${esc(d.tone)}" aria-live="polite">
-      <div class="top"><span class="big" aria-hidden="true">${TONE[d.tone] ?? '!'}</span><span class="pill">${esc(d.confidence)}</span></div>
-      <h2>${esc(d.title)}</h2><p>${esc(d.explain)}</p>
+  return `<section class="verdict summary tone-${esc(d.tone)}">
+      <div class="top"><span class="big" aria-hidden="true">${TONE[d.tone] ?? '!'}</span><span class="pill">${esc(d.confidence)}</span><span class="muted">${clock(v.seconds)}</span></div>
+      <h2 aria-live="polite">${esc(d.title)}</h2><p>${esc(d.explain)}</p>
+      ${overviewHTML(v)}
       ${v.extras?.length ? `<div class="extras">${v.extras.map(x => `<span>${esc(x)}</span>`).join('')}</div>` : ''}
       ${v.note ? `<p class="muted">${esc(v.note)}</p>` : ''}
       ${v.compare ? compareHTML(v.compare) : ''}
@@ -448,8 +520,9 @@ function liveDoneHTML() {
         <button class="btn primary" data-act="open">${esc(ui.save_report)}</button>
         <button class="btn" data-act="live-again">${esc(L.again)}</button>
         <button class="btn" data-act="copy">${esc(ui.copy)}</button>
-        <button class="btn link" data-act="details" aria-expanded="${state.details}">${esc(state.details ? ui.hide_details : ui.details)} ${state.details ? '▴' : '▾'}</button>
-      </div></section></div>
+        <button class="btn link" data-act="live-settings">${esc(ui.settings)}</button>
+      </div></section>
+    ${moreBarHTML(L.chart_more)}
     ${state.details ? liveDetailsHTML(v) : ''}`;
 }
 
@@ -485,9 +558,11 @@ function liveDetailsHTML(v) {
     <div class="charthead"><div class="details-title">${esc(L.chart_title)}</div>
       <div class="seg small" role="tablist"><button type="button" data-act="view-lanes" aria-selected="${view === 'lanes'}">${esc(L.view_lanes)}</button>
         <button type="button" data-act="view-lines" aria-selected="${view === 'lines'}">${esc(L.view_lines)}</button></div></div>
-    <div class="chartbox hover" id="full-box"><svg class="chart" id="full-chart" viewBox="0 0 900 180" preserveAspectRatio="none"></svg><div class="tip" id="tip" hidden></div></div>
+    <div class="chartbox hover" id="full-box"><svg class="chart" id="full-chart" viewBox="0 0 900 180" preserveAspectRatio="none"></svg>${view === 'lines' && v.chart.fps?.length ? `<div id="full-fps"><div class="metric-title fps">${esc(L.fps_label)}</div>${metricSVG(v.chart.fps, v.chart.fps.length, 'var(--fps)', v.chart.stall)}</div>` : ''}
+      <div class="tip" id="tip" hidden></div></div>
     <div class="legend">${legendHTML(view)}</div>
-    <div class="details-title">${esc(L.links_title)}</div>${links}${trace}
+    <div class="details-title">${esc(L.links_title)}</div>
+    <ol class="chain results">${liveDoneChainHTML(v)}</ol>${links}${trace}
     ${frames || wifi || cpu || lags ? `<div class="details-grid">${frames}${wifi}${cpu}${lags}</div>` : ''}</div>`;
 }
 
@@ -498,7 +573,7 @@ function drawFullChart() {
   const marks = (v.lags || []).map(m => ({ i: Math.round(m.at / v.chart.step), back: Math.round(m.back / v.chart.step) }));
   svg.innerHTML = (state.live.chart === 'lanes' ? lanesSVG(v.chart, ids, n, 900, marks)
     : linesSVG(Object.fromEntries(ids.map(id => [id, v.chart.series[id].ms])), ids, n, 900, marks))
-    + '<line id="cursor" x1="-10" x2="-10" y1="0" y2="180" stroke="#e2e8ec" opacity=".5" vector-effect="non-scaling-stroke"/>';
+    + '<line id="cursor" x1="-10" x2="-10" y1="0" y2="180" stroke="currentColor" opacity=".7" vector-effect="non-scaling-stroke"/>';
 }
 
 // Hover over the whole-session chart: the moment to the second, every link's ping, who was to blame.
@@ -506,10 +581,10 @@ function chartHover(e) {
   const v = state.live.view, svg = $('full-chart'), tip = $('tip'), box = $('full-box');
   if (!v || !svg) return;
   const L = state.L, ids = v.links.map(l => l.id), n = v.chart.series[ids[0]].ms.length;
-  const rect = svg.getBoundingClientRect();
+  const rect = (e.target.closest('#full-fps')?.querySelector('svg') || svg).getBoundingClientRect();
+  if (!n) return;
   const i = Math.max(0, Math.min(n - 1, Math.round((e.clientX - rect.left) / rect.width * (n - 1))));
-  const x = n > 1 ? i / (n - 1) * 900 : 0, cur = $('cursor');
-  cur.setAttribute('x1', x); cur.setAttribute('x2', x);
+  showSample(i);
   const time = new Date(v.chart.start + i * v.chart.step * 1000).toLocaleTimeString('ru-RU');
   const blame = ids.find(id => v.chart.series[id].state[i] === 1);
   const at = i * v.chart.step, lag = (v.lags || []).find(m => at >= m.at - m.back && at <= m.at + 1);
@@ -573,6 +648,11 @@ EventsOn('live-tick', p => {
   lv.seconds = p.seconds;
   lv.lags = p.lags;
   lv.game = p.game;
+  if (lv.framesState === 'recorded') {
+    // Live estimates arrive once a second. Settled network samples arrive later.
+    lv.fps.push(p.game?.fps > 0 ? p.game.fps : -1);
+    if (lv.fps.length > LIVE_POINTS / 2) lv.fps.shift();
+  }
   for (const l of p.links) { lv.now[l.id] = l.ms; lv.own[l.id] = l.own; }
   for (const [id, vals] of Object.entries(p.new || {})) {
     const s = (lv.series[id] ||= []);
@@ -664,7 +744,7 @@ const protoTag = s => `<span class="proto${s.proto === 'UDP' ? ' u' : ''}">${esc
 function appDoneHTML() {
   const v = state.app.view;
   const note = v.udp_note ? `<p class="hint small">${esc(v.udp_note)}</p>` : '';
-  return `<div class="grid"><div><ol class="steps">${stepsHTML(v.steps)}</ol><div class="version">whynet ${esc(state.version)}</div></div>${verdictCard(v.verdict, note)}</div>`
+  return `<div class="grid"><div><ol class="steps">${stepsHTML(v.steps)}</ol></div>${verdictCard(v.verdict, note)}</div>`
     + moreBarHTML(fill(state.A.details_hint, { name: v.program })) + (state.details ? appDetailsHTML(v) : '');
 }
 
@@ -764,7 +844,7 @@ function runListHTML(items, run) {
 function healthHTML() {
   const H = state.H, hs = state.health, v = hs.view;
   const err = hs.error ? `<p class="hint error-text" role="alert">${esc(hs.error)}</p>` : '';
-  if (hs.phase === 'idle') return `<p class="hint">${esc(H.idle)}</p>${err}`;
+  if (hs.phase === 'idle') return `<p class="hint">${esc(H.idle)}</p>${checksHTML(true)}${err}`;
   if (hs.phase === 'checking') {
     return `<div class="hbody"><div class="hhead"><span class="spin"></span><strong>${esc(H.checking)}</strong></div>${healthAreasHTML(hs.areas)}</div>`;
   }
@@ -781,7 +861,9 @@ function healthHTML() {
   const infos = v.infos?.length ? `<details class="fold"><summary><b>${esc(H.info_title)}</b> ${esc(v.infos.map(f => f.title).join('; '))}</summary>
       <div class="finds">${v.infos.map(findHTML).join('')}</div></details>` : '';
   const incomplete = v.areas?.filter(a => a.note) || [];
-  const oks = v.ok_areas?.length ? `<details class="fold"><summary><b>${esc(H.ok_title)}</b> ${esc(v.ok_areas.join(', '))}</summary>${healthAreasHTML(v.areas.filter(a => !a.note))}</details>` : '';
+  const areas = v.areas?.length ? moreBarHTML(H.facts_title) + (state.details
+    ? `<div class="details-grid">${factCards(v.areas)}</div>` : '') : '';
+  const oks = v.ok_areas?.length ? `<small class="muted">${esc(H.ok_title)} ${esc(v.ok_areas.join(', '))}</small>` : '';
   const report = `<span class="split"><button class="btn" data-act="open">${esc(state.ui.save_report)}</button><button class="btn" data-act="copy">${esc(state.ui.copy)}</button></span>`;
   const undo = v.undo ? `<button class="btn" data-act="health-undo">${esc(H.undo)}</button>` : '';
   const fixBtn = `<button class="btn primary" data-act="health-fix">${esc(v.fix_label)}</button>`;
@@ -803,8 +885,7 @@ function healthHTML() {
   return `<div class="hbody">${head}${v.tone === 'ok' && !v.after && !v.finds?.length ? `<p class="muted">${esc(H.ok_text)}</p>` : ''}
     ${incomplete.length ? healthAreasHTML(incomplete) : ''}
     ${v.finds?.length ? `<div class="finds">${v.finds.map(findHTML).join('')}</div>` : ''}${infos}${oks}
-    <div class="go">${go}</div>${err}<p class="muted small">${esc(H.heavy_note)}</p>
-    <div class="version">whynet ${esc(state.version)}</div></div>`;
+    <div class="go">${go}</div>${err}<p class="muted small">${esc(H.heavy_note)}</p>${areas}</div>`;
 }
 
 const healthBusy = () => ['checking', 'fixing'].includes(state.health.phase);
@@ -823,6 +904,12 @@ async function startHealth() {
 async function runHealthBatch(undo) {
   const hs = state.health;
   if (healthBusy() || !hs.view) return;
+  const view = hs.view, H = state.H;
+  const items = undo ? view.undo_list : view.plan;
+  const description = [...(items || []).map(x => '• ' + x.text), '', undo ? H.undo_note : view.fix_note].join('\n');
+  if (!await confirmAction('health-consent', undo ? H.confirm_undo : H.confirm_fix, description, undo ? H.undo : view.fix_label)) return;
+  if (healthBusy() || hs.view !== view) return;
+  state.details = false;
   Object.assign(hs, { phase: 'fixing', run: [], areas: [], undoing: undo, error: '' });
   render();
   try { Object.assign(hs, { phase: 'done', view: await (undo ? UndoHealth() : FixHealth()) }); }
@@ -847,17 +934,94 @@ EventsOn('health-fix', p => {
 
 /* ---------- Window ---------- */
 
+function applyTheme(light) {
+  document.documentElement.classList.toggle('dark', !light);
+  const button = $('theme');
+  button.innerHTML = icon(light ? 'moon' : 'sun');
+  button.title = light ? state.ui.theme_dark : state.ui.theme_light;
+  button.setAttribute('aria-label', button.title);
+  if (light) WindowSetLightTheme();
+  else WindowSetDarkTheme();
+}
+
+function setupWindow() {
+  const { ui, L, A, H } = state;
+  $('settings').textContent = ui.settings;
+  $('settings').onclick = () => {
+    if (state.mode === 'site') state.phase = 'idle';
+    else { state.app.phase = 'idle'; loadPrograms(); }
+    state.details = false;
+    render();
+    input.focus({ preventScroll: true });
+  };
+  $('brand').innerHTML = logo + 'WhyNet';
+  $('version').textContent = 'WhyNet  ' + state.version;
+  let light = false;
+  try { light = localStorage.getItem('theme') === 'light'; } catch { /* dark by default */ }
+  applyTheme(light);
+  $('theme').onclick = () => {
+    light = !light;
+    applyTheme(light);
+    try { localStorage.setItem('theme', light ? 'light' : 'dark'); } catch { /* session only */ }
+  };
+  const labels = [L.mode_site, L.mode_live, A.mode, H.mode];
+  const hints = [ui.idle_text, ui.guide_games, ui.guide_app, ui.health_intro];
+  modeEl.querySelectorAll('button').forEach((button, i) => {
+    button.innerHTML = icon(['globe', 'game', 'app', 'pc'][i]) + esc(labels[i]);
+    button.title = hints[i];
+  });
+  modeEl.hidden = false;
+  $('help').innerHTML = icon('help') + '<span>' + esc(ui.help) + '</span>';
+  $('help').setAttribute('aria-label', ui.help);
+  $('guide').innerHTML = `<h2 id="guide-title">${esc(ui.guide)}</h2>
+    ${labels.map((name, i) => `<p><b>${esc(name)}</b> · ${esc(hints[i])}</p>`).join('')}
+    <form method="dialog" class="actions end"><button class="btn primary">${esc(ui.close)}</button></form>`;
+  $('help').onclick = () => $('guide').showModal();
+  $('hero').innerHTML = landscape() + '<h1></h1><p></p>';
+}
+
+function updateHeader() {
+  const { mode, ui } = state;
+  const phase = mode === 'site' ? state.phase : state[mode].phase;
+  const hero = $('hero'), workspace = $('workspace');
+  hero.hidden = phase !== 'idle';
+  if (!hero.hidden) {
+    hero.querySelector('h1').textContent = ui[mode + '_title'];
+    hero.querySelector('p').textContent = mode === 'site' ? ui.idle_text : ui[mode + '_intro'];
+  }
+  const screen = mode + '-' + phase;
+  $('settings').hidden = phase !== 'done' || mode === 'health' || mode === 'live';
+  if (workspace.dataset.screen !== screen) {
+    workspace.dataset.screen = screen;
+    workspace.scrollTop = 0;
+    if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+      workspace.animate([{ opacity: .4, transform: 'translateY(7px)' }, { opacity: 1, transform: 'none' }], { duration: 230, easing: 'ease-out' });
+    }
+  }
+}
+
+function checksHTML(health = false) {
+  const ui = state.ui;
+  const checks = health ? [['wifi', 'adapter'], ['globe', 'access'], ['pc', 'clock']]
+    : [['wifi', 'network'], ['shield', 'connection'], ['page', 'content']];
+  return `<section class="checks"><h2>${esc(ui.checks)}</h2>${checks.map(([glyph, key]) =>
+    `<div><span>${icon(glyph)}</span><div><b>${esc(ui[key])}</b><small>${esc(ui[key + '_hint'])}</small></div></div>`).join('')}</section>`;
+}
+
 function render() {
   const live = state.mode === 'live', app = state.mode === 'app', hm = state.mode === 'health';
-  // Before the first check the window is just the address bar and one line of help.
-  const site = state.phase === 'idle'
-    ? `<p class="hint">${esc(state.ui.idle_text)}</p>${state.error ? `<p class="hint error-text" role="alert">${esc(state.error)}</p>` : ''}`
-    : `<div class="grid"><div><ol class="steps">${stepsHTML()}</ol><div class="version">whynet ${esc(state.version)}</div></div>${rightHTML()}</div>`
+  updateHeader();
+  const site = state.mode !== 'site' ? '' : state.phase === 'idle'
+    ? `<label class="udpopt"><input type="checkbox" id="visible-browser"${state.openBrowser ? ' checked' : ''}>
+        <span><b>${esc(state.ui.browser_option)}</b>${esc(state.ui.browser_hint)}</span></label>
+        ${checksHTML()}${state.error ? `<p class="hint error-text" role="alert">${esc(state.error)}</p>` : ''}`
+    : `<div class="grid"><div><ol class="steps">${stepsHTML()}</ol></div>${rightHTML()}</div>`
       + (state.phase === 'done' ? moreBarHTML() : '') + (state.details && state.phase === 'done' ? detailsHTML() : '');
   out.innerHTML = `<div class="content" id="content">${updateHTML()}${live ? liveHTML() : app ? appHTML() : hm ? healthHTML() : site}</div>`
     + (state.modal ? modalHTML() : '') + (state.ownModal ? ownModalHTML() : '');
   const busy = state.phase === 'running' || liveBusy() || ['recording', 'checking'].includes(state.app.phase) || healthBusy();
   checkBtn.disabled = busy;
+  input.setAttribute('aria-label', live ? state.L.placeholder : app ? state.A.placeholder : state.ui.site_title);
   input.disabled = (live || app) && busy;
   checkBtn.textContent = live ? state.L.start : app ? state.A.record : hm ? (state.health.view ? state.H.again : state.H.check) : state.ui.check;
   input.hidden = hm; // the PC itself is checked: nothing to type
@@ -868,6 +1032,7 @@ function render() {
   }
   if (live && state.live.phase === 'recording') updateLiveRec();
   if (live && state.live.phase === 'done' && state.details) drawFullChart();
+  if ($('seek')) showSample($('seek').value);
   if (state.modal) refreshPreview();
   fitWindow();
 }
@@ -906,7 +1071,7 @@ async function fitWindow(again = true) {
       w = narrowW;
       narrowW = null;
     }
-    const want = form.offsetHeight + $('content').offsetHeight + frame;
+    const want = Math.max(510, $('out').offsetTop + $('content').offsetHeight) + $('workspace').offsetTop + frame;
     const dialog = $('own-dialog');
     const h = Math.min(Math.floor(screen.availHeight * 0.9), Math.max(want, state.modal ? 620 : 0, dialog ? dialog.scrollHeight + 32 + frame : 0));
     if (Math.abs(size.h - h) <= 2 && w === size.w) return;
@@ -951,19 +1116,18 @@ EventsOn('browser-progress', p => {
   else render();
 });
 
-function confirmBrowserCheck() {
-  const ui = state.ui;
+function confirmAction(id, title, description, label) {
   const dialog = document.createElement('dialog');
-  dialog.id = 'browser-consent';
+  dialog.id = id;
   dialog.className = 'm';
   dialog.setAttribute('role', 'alertdialog');
-  dialog.setAttribute('aria-labelledby', 'browser-consent-title');
-  dialog.setAttribute('aria-describedby', 'browser-consent-risk');
-  dialog.innerHTML = `<h2 id="browser-consent-title">${esc(ui.browser_consent_title)}</h2>
-    <p id="browser-consent-risk">${esc(ui.browser_consent_risk)}</p>
+  dialog.setAttribute('aria-labelledby', 'confirm-title');
+  dialog.setAttribute('aria-describedby', 'confirm-text');
+  dialog.innerHTML = `<h2 id="confirm-title">${esc(title)}</h2>
+    <p id="confirm-text" class="health-note">${esc(description)}</p>
     <form method="dialog" class="actions end">
-      <button class="btn" value="cancel" autofocus>${esc(ui.browser_consent_cancel)}</button>
-      <button class="btn primary" value="open">${esc(ui.browser_consent_open)}</button>
+      <button class="btn" value="cancel" autofocus>${esc(state.ui.browser_consent_cancel)}</button>
+      <button class="btn primary" value="open">${esc(label)}</button>
     </form>`;
   document.body.append(dialog);
   return new Promise(resolve => {
@@ -977,7 +1141,8 @@ function confirmBrowserCheck() {
 
 async function startCheck(site, visible, repeat = false) {
   if (!site || state.phase === 'running' || $('browser-consent')) return;
-  if (visible && !await confirmBrowserCheck()) return;
+  const ui = state.ui;
+  if (visible && !await confirmAction('browser-consent', ui.browser_consent_title, ui.browser_consent_risk, ui.browser_consent_open)) return;
   running(site, visible);
   try {
     const view = await (repeat ? RepeatSiteCheck() : visible ? CheckInBrowser(site) : Check(site));
@@ -1032,7 +1197,7 @@ function setMode(mode) {
   state.details = false;
   watchPrograms(state.mode === 'app');
   render();
-  (mode === 'health' ? checkBtn : input).focus();
+  (mode === 'health' ? checkBtn : input).focus({ preventScroll: true });
 }
 modeEl.addEventListener('click', e => {
   const b = e.target.closest('button[data-mode]');
@@ -1045,7 +1210,7 @@ form.addEventListener('submit', e => {
   if (state.mode === 'live') startLive(input.value.trim(), false);
   else if (state.mode === 'app') startApp();
   else if (state.mode === 'health') startHealth();
-  else startCheck(input.value.trim(), false);
+  else startCheck(input.value.trim(), !!$('visible-browser')?.checked);
 });
 
 // In the app mode the field searches the list; typing after a result goes back to the list.
@@ -1065,6 +1230,7 @@ out.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]');
   const act = el?.dataset.act;
   if (act === 'details') { state.details = !state.details; render(); }
+  else if (act === 'peak') showSample(el.dataset.index);
   else if (act === 'update-no') { state.update = null; render(); }
   else if (act === 'update-yes') {
     state.updating = true; render();
@@ -1095,6 +1261,7 @@ out.addEventListener('click', async e => {
   else if (act === 'app-cancel') CancelApp();
   else if (act === 'live-done' || act === 'live-cancel') await stopLive(act === 'live-cancel');
   else if (act === 'live-mark') { MarkLag(); state.live.lags++; updateLiveRec(); }
+  else if (act === 'live-settings') { state.live.phase = 'idle'; state.details = false; render(); input.focus({ preventScroll: true }); }
   else if (act === 'live-again') startLive(state.live.target, true);
   else if (act === 'view-lanes' || act === 'view-lines') { state.live.chart = act.slice(5); render(); }
   else if (act === 'open') { state.modal = state.mode; state.reveal = false; render(); $('m-title')?.closest('.m').querySelector('[data-act="save"]').focus(); }
@@ -1106,15 +1273,20 @@ out.addEventListener('click', async e => {
   }
 });
 
-out.addEventListener('mousemove', e => { if (e.target.closest('#full-box')) chartHover(e); });
+out.addEventListener('input', e => { if (e.target.id === 'seek') showSample(e.target.value); });
+out.addEventListener('mousemove', e => {
+  if (e.target.closest('#full-box')) chartHover(e);
+  if (e.target.id === 'seek' && !e.buttons) {
+    const rect = e.target.getBoundingClientRect();
+    showSample(Math.round((e.clientX - rect.left) / rect.width * e.target.max));
+  }
+});
 out.addEventListener('mouseout', e => {
-  if (!e.target.closest('#full-box') || e.relatedTarget?.closest?.('#full-box')) return;
-  const tip = $('tip'), cur = $('cursor');
-  if (tip) tip.hidden = true;
-  if (cur) { cur.setAttribute('x1', -10); cur.setAttribute('x2', -10); }
+  if (e.target.closest('#full-box') && !e.relatedTarget?.closest?.('#full-box') && $('tip')) $('tip').hidden = true;
 });
 
 out.addEventListener('change', e => {
+  if (e.target.id === 'visible-browser') { state.openBrowser = e.target.checked; return; }
   if (e.target.id === 'live-frames') {
     state.liveFrames = e.target.checked;
     try { localStorage.setItem('live-frames', state.liveFrames ? '1' : '0'); } catch { /* remembered for this run only */ }
@@ -1148,13 +1320,8 @@ OnFileDrop((x, y, paths) => { if (state.ownModal && paths?.length) readOwn(ReadH
 Info().then(info => {
   Object.assign(state, { ui: info.ui, L: info.live || {}, A: info.app || {}, H: info.health || {}, version: info.version, blank: info.steps, steps: info.steps,
     appBlank: info.app_steps || [], healthAreas: info.health_areas || [], browser: info.browser || 'chromium' });
-  const [siteBtn, liveBtn, appBtn, healthBtn] = modeEl.querySelectorAll('button');
-  siteBtn.textContent = state.L.mode_site;
-  liveBtn.innerHTML = `${esc(state.L.mode_live)} <small>· ${esc(state.L.mode_live_hint)}</small>`;
-  appBtn.textContent = state.A.mode;
-  healthBtn.textContent = state.H.mode;
-  modeEl.hidden = false;
+  setupWindow();
   render();
-  input.focus();
+  input.focus({ preventScroll: true });
   CheckUpdate().then(rel => { if (rel) { state.update = rel; render(); } }).catch(() => {});
 });
