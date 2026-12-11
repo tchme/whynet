@@ -17,7 +17,7 @@ whynet/
                            adds the "own" step to the last check (checking the record's site first when it differs)
                            and matches the rules again; OwnView for the "Details" table
   app_live.go              the stability check for the window: StartLive (emits "live-tick" about once a
-                           second, "live-done" after an hour), FinishLive, CancelLive, MarkLag; Ctrl+Alt+L hotkey;
+                           second, "live-ended" requests FinishLive after an hour), FinishLive, CancelLive, MarkLag; Ctrl+Alt+L hotkey;
                            compare with the previous check; LiveView for the window
   app_health.go            the Windows network health check for the window: CheckHealth (emits "health-step" per area
                            with its status from the findings so far), FixHealth / UndoHealth (emit "health-fix" per action,
@@ -227,7 +227,7 @@ App check facts (`internal/probe/app_check.go`; steps record, names, check):
 | `app.stuck`, `app.cut` | servers with connects that waited over 3 s / were reset within 2 s of opening (no closing state) |
 | `app.fakeip` | all, some, none: servers behind a fake-ip router |
 | `app.named`, `app.dns_cache` | servers with a name; on/off: the Windows DNS cache opened |
-| `app.checked` | servers checked (20 at most) |
+| `app.checked`, `app.incomplete` | completed checks (20 at most), whether a selected check was interrupted or failed internally |
 | `app.blocked`, `app.blocked_hosts`, `app.blocked_fakeip` | a non-ad server is blocked (below) / their names / all of them behind fake-ip |
 | `app.sni`, `app.unreachable`, `app.maybe` | cut by name / no answer on its port or cut with any name / cut, the name not testable (closed, or the program's trouble on a server without name or TLS) |
 | `app.program_trouble`, `app.trouble_hosts` | the program had failed connects at least as often as working ones to a server |
@@ -237,6 +237,7 @@ App check facts (`internal/probe/app_check.go`; steps record, names, check):
 | `app.udp_servers`, `app.udp_noreply`, `app.udp_stopped` | UDP servers; ones that never answered 5+ packets; ones that answered, then went quiet 2 s+ while the program sent |
 | `app.udp_gaps`, `app.udp_worst_gap_ms`, `app.udp_freezes` | freezes of steady streams, the worst pause; true when a steady stream froze 2+ times |
 | `app.udp_main`, `app.udp_main_noreply`, `app.udp_main_ping`, `app.udp_main_lost` | the busiest UDP server: its label, no reply, ICMP answers/silent, pings lost of 5 |
+| `app.udp_confirmed` | the busiest stream was steady, with at least five packets each way and no detected gaps |
 
 A link's trouble (a spike: an answer over max(3 × median, median + 50 ms), or a loss) counts only when some link behind it shows trouble at the same tick, and is the link's own only when every nearer link was calm. A link is unstable when its own trouble is ≥ 2 % of the ticks, or (not for `beyond`, an intermediate router answering pings to itself) when p95 − median of its own view reaches 50 ms (router 20 ms).
 

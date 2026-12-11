@@ -91,11 +91,7 @@ func runLive(server string, dur time.Duration, frames, asJSON, save, hide bool) 
 		fmt.Printf("→ %s\n", locales.Fill(d.Advice, res.Facts))
 	}
 	if save {
-		name := report.LiveFileName(&res)
-		if err := os.WriteFile(name, []byte(report.LiveMarkdown(&res, v, t, hide, nil)), 0o644); err != nil {
-			return err
-		}
-		fmt.Fprintln(os.Stderr, "\nreport:", name)
+		return saveReport(report.LiveFileName(&res), report.LiveMarkdown(&res, v, t, hide, nil))
 	}
 	return nil
 }

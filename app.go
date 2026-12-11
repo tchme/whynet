@@ -406,6 +406,9 @@ func (a *App) collectSite(site string, env probe.Env, limit time.Duration) (*pro
 	res, err := probe.Run(ctx, env, site, func(s probe.Step) {
 		runtime.EventsEmit(a.ctx, "step", a.stepView(s))
 	})
+	if errors.Is(err, probe.ErrSitePort) {
+		return nil, errors.New(a.t.UI["site_port"])
+	}
 	if errors.Is(err, probe.ErrBadInput) {
 		return nil, errors.New(a.t.UI["bad_input"])
 	}

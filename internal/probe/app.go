@@ -213,7 +213,7 @@ type AppServer struct {
 
 	// whynet's own check of the server (app_check.go).
 	Ad      bool   `json:"ad,omitempty"`     // an ad or analytics server: listed, never blamed
-	Checked bool   `json:"checked"`          // false: over the limit of servers checked
+	Checked bool   `json:"checked"`          // false: over the limit or interrupted
 	Result  string `json:"result,omitempty"` // ok, open (answers; the name can't be tested), sni, closed, ip
 	Detail  string `json:"detail,omitempty"`
 	PingMs  int64  `json:"ping_ms,omitempty"` // connect time on its own port (a handshake behind fake-ip)

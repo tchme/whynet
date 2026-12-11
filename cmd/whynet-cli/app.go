@@ -119,11 +119,7 @@ func runApp(target string, dur time.Duration, withUDP, asJSON, save, hide bool) 
 		fmt.Printf("\n%s (%s)\n%s\n→ %s\n", d.Title, t.Confidence[v.Confidence], locales.Fill(d.Explain, facts), locales.Fill(d.Advice, facts))
 	}
 	if save {
-		name := report.AppFileName(res)
-		if err := os.WriteFile(name, []byte(report.AppMarkdown(res, v, t, hide)), 0o644); err != nil {
-			return err
-		}
-		fmt.Fprintln(os.Stderr, "\nreport:", name)
+		return saveReport(report.AppFileName(res), report.AppMarkdown(res, v, t, hide))
 	}
 	return nil
 }

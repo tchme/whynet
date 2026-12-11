@@ -47,3 +47,24 @@
 - **Cause:** the window saved undo after the entire batch, the helper received a batch of commands to run, and the journal was overwritten in place. Neither the journal nor the hosts write had a durable preparation step.
 - **Fix:** serialize batches through the user journal lock. Save each reversible operation and its before and expected states before allowing it to run. Check incomplete operations, active writers and outside changes before undo. Preserve unreadable journal bytes and retain legacy entries when their ownership cannot be established. For hosts, verify the original copy and full replacement and use Windows replacement semantics.
 - **Verification:** isolated Windows 11 tests exercised denied journal replacement, corruption, writer contention, lost helper responses, refused elevation, the version 0.7.0 format, service start followed by resync failure, partial DNS retry, and ordered batches. Temporary hosts tests verified Windows replacement failure and recovery, byte-exact copies, mixed line endings, a BOM and an intervening edit. The actual UAC prompt and live Windows settings remain release acceptance scenarios.
+
+## Private values and repeat exports
+
+- **Symptom:** stability reports kept URL credentials and queries. Escaped Wi-Fi names could survive masking and a user named "true" could invalidate JSON. Two CLI reports in a minute could overwrite each other.
+- **Cause:** the stability target was copied verbatim, replacements ran after serialization and CLI writes truncated existing files.
+- **Fix:** clean the exported target, mask detached JSON strings in every mode and create CLI reports exclusively with a suffix on collision.
+- **Verification:** TestLivePrivateInputAndEscapedSSID and TestSaveReportPreservesPreviousFiles.
+
+## Partial program checks and mixed page evidence
+
+- **Symptom:** one outgoing UDP packet looked healthy, an expired TCP check looked blocked, and an unrelated HAR page or a different service port could determine the diagnosis.
+- **Cause:** rules inferred success from a server count. Workers counted interrupted checks. HAR parsing pooled pages and site parsing discarded explicit ports.
+- **Fix:** require a steady bidirectional main stream, separate incomplete checks from unreachable servers, select first-page requests by pageref and reject ambiguous records and unsupported site ports. Stability still accepts game server ports.
+- **Verification:** TestAppIncompleteMeasurements, TestAppMatch, TestHARMultiplePages and TestTarget.
+
+## Stability completion could overlap cancellation
+
+- **Symptom:** a previous result could appear after cancellation.
+- **Cause:** the window still allowed cancellation and the backend released its busy flag before analysis finished.
+- **Fix:** use one stopping state for manual and automatic completion and cancellation. Keep the backend busy through cleanup.
+- **Verification:** TestLiveRemainsBusyUntilCleanup covers backend ownership. A full hour in a native window remains untested.

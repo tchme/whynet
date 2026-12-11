@@ -109,7 +109,7 @@ func TestMarkdownHidesPrivateValues(t *testing.T) {
 	if shown := Markdown(res, v, tx, false); !strings.Contains(shown, "95.24.13.7") {
 		t.Error("report with hide=false lost the public IP")
 	}
-	if got := FileName(res); got != "whynet-youtube.com-2026-11-15-2104.md" {
+	if got := FileName(res); got != "whynet-youtube.com-2026-11-15-210400.md" {
 		t.Errorf("FileName = %s", got)
 	}
 }
@@ -186,7 +186,7 @@ func TestAppMarkdown(t *testing.T) {
 			t.Errorf("app report contains %q", bad)
 		}
 	}
-	if got := AppFileName(res); got != "whynet-app-Discord-2026-11-16-2305.md" {
+	if got := AppFileName(res); got != "whynet-app-Discord-2026-11-16-230500.md" {
 		t.Errorf("AppFileName = %s", got)
 	}
 }

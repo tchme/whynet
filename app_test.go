@@ -135,3 +135,19 @@ func TestHARComparisonUsesSamePage(t *testing.T) {
 		t.Fatal("an unsupported HTTPS port was allowed in the comparison")
 	}
 }
+
+func TestLiveRemainsBusyUntilCleanup(t *testing.T) {
+	s := &live.Session{}
+	a := &App{session: s, running: true}
+	if a.takeSession() != s {
+		t.Fatal("missing session")
+	}
+	a.CancelLive()
+	if a.begin() {
+		t.Fatal("another check started while finishing")
+	}
+	a.end()
+	if !a.begin() {
+		t.Fatal("still busy after cleanup")
+	}
+}

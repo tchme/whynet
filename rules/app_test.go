@@ -50,7 +50,9 @@ func TestAppMatch(t *testing.T) {
 		{with("app.servers", "0", "app.checked", "0", "app.udp", "recorded", "app.udp_servers", "1", "app.udp_main_noreply", "true"), "app_udp_no_reply"},
 		{with("app.udp", "recorded", "app.udp_servers", "2", "app.udp_freezes", "true", "app.udp_stopped", "0"), "app_udp_freezes"},
 		{with("app.udp", "recorded", "app.udp_servers", "2", "app.udp_stopped", "1"), "app_udp_stopped"},
-		{with("app.udp", "recorded", "app.udp_servers", "2", "app.udp_stopped", "0", "app.udp_freezes", "false"), "app_udp_ok"},
+		{with("app.udp", "recorded", "app.udp_servers", "2", "app.udp_stopped", "0", "app.udp_freezes", "false"), "app_udp_partial"},
+		{with("app.udp", "recorded", "app.udp_servers", "1", "app.udp_stopped", "0", "app.udp_confirmed", "true"), "app_udp_ok"},
+		{with("app.incomplete", "true", "app.checked", "2"), "app_incomplete"},
 		{with("app.udp", "recorded", "app.udp_servers", "2", "app.udp_main_noreply", "true", "app.sni", "true", "app.blocked", "true"), "app_blocked_name"},
 	}
 	for _, c := range cases {

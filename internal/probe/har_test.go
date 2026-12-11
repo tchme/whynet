@@ -202,3 +202,17 @@ func TestHARPage(t *testing.T) {
 		}
 	}
 }
+
+func TestHARMultiplePages(t *testing.T) {
+	good := `{"pageref":"a","request":{"url":"https://cdn.example/x.js"},"response":{"status":200}},`
+	data := `{"log":{"pages":[{"id":"a","title":"https://a.example/"},{"id":"b","title":"https://b.example/"}],"entries":[` + strings.Repeat(good, 5) + `{"pageref":"b","request":{"url":"https://b.example/x.js"},"response":{"status":503}}]}}`
+	rec, err := ParseHAR([]byte(data), Markers{})
+	if err != nil || rec.Site != "a.example" || rec.Requests != 5 || len(rec.Files) != 0 {
+		t.Fatalf("%+v %v", rec, err)
+	}
+	for _, ref := range []string{"", "c"} {
+		if _, err := ParseHAR([]byte(strings.Replace(data, `"pageref":"b"`, `"pageref":"`+ref+`"`, 1)), Markers{}); !errors.Is(err, ErrHARPages) {
+			t.Fatal(err)
+		}
+	}
+}

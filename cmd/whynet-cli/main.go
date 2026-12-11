@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"whynet/internal/etw"
@@ -88,6 +89,9 @@ func run(site string, asJSON, save, hide, browser bool) error {
 		env.Browser = nil
 	}
 	res, err := probe.Run(ctx, env, site, onStep)
+	if errors.Is(err, probe.ErrSitePort) {
+		return errors.New(t.UI["site_port"])
+	}
 	if errors.Is(err, probe.ErrBadInput) {
 		return errors.New(t.UI["bad_input"])
 	}
@@ -108,11 +112,31 @@ func run(site string, asJSON, save, hide, browser bool) error {
 		fmt.Printf("\n%s (%s)\n%s\n→ %s\n", d.Title, t.Confidence[v.Confidence], locales.Fill(d.Explain, facts), locales.Fill(d.Advice, facts))
 	}
 	if save {
-		name := report.FileName(res)
-		if err := os.WriteFile(name, []byte(report.Markdown(res, v, t, hide)), 0o644); err != nil {
-			return err
-		}
-		fmt.Fprintln(os.Stderr, "\nreport:", name)
+		return saveReport(report.FileName(res), report.Markdown(res, v, t, hide))
 	}
 	return nil
+}
+
+func saveReport(name, text string) error {
+	path := name
+	for n := 2; ; n++ {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if errors.Is(err, os.ErrExist) {
+			path = fmt.Sprintf("%s-%d.md", strings.TrimSuffix(name, ".md"), n)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		_, err = f.WriteString(text)
+		if closeErr := f.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			os.Remove(path)
+			return err
+		}
+		fmt.Fprintln(os.Stderr, "\nreport:", path)
+		return nil
+	}
 }

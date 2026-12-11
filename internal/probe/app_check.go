@@ -88,6 +88,7 @@ func recordFacts(s *Step, servers []*AppServer) {
 // checkApp checks the servers, troubled ones first, ads last, and sums up what it found.
 func (p *prober) checkApp(s *Step, servers []*AppServer) {
 	if len(servers) == 0 {
+		s.Facts["app.checked"] = "0"
 		s.Status = "skip"
 		return
 	}
@@ -114,8 +115,9 @@ func (p *prober) checkApp(s *Step, servers []*AppServer) {
 	}
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, parallel)
-	for _, srv := range servers[:min(len(servers), maxAppServers)] {
-		srv.Checked = true
+	selected := servers[:min(len(servers), maxAppServers)]
+	for _, srv := range selected {
+		srv.Checked = false
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -126,7 +128,14 @@ func (p *prober) checkApp(s *Step, servers []*AppServer) {
 					srv.Result, srv.Detail = "error", "panic"
 				}
 			}()
-			p.checkAppServer(srv, gameTCP)
+			if p.ctx.Err() == nil {
+				p.checkAppServer(srv, gameTCP)
+			}
+			if p.ctx.Err() != nil {
+				srv.Result, srv.Detail = "interrupted", ""
+				return
+			}
+			srv.Checked = true
 		}()
 	}
 	wg.Wait()
@@ -134,8 +143,15 @@ func (p *prober) checkApp(s *Step, servers []*AppServer) {
 	var blocked, troubled []string
 	f := map[string]bool{}
 	allFake := true
-	for _, srv := range servers {
-		if srv.Ad || !srv.Checked {
+	checked := 0
+	for _, srv := range selected {
+		if !srv.Checked {
+			s.Facts["app.incomplete"] = "true"
+			s.Status = "warn"
+			continue
+		}
+		checked++
+		if srv.Ad {
 			continue
 		}
 		if srv.Lost >= minLost {
@@ -170,7 +186,7 @@ func (p *prober) checkApp(s *Step, servers []*AppServer) {
 			s.Facts[k] = "true"
 		}
 	}
-	s.Facts["app.checked"] = strconv.Itoa(min(len(servers), maxAppServers))
+	s.Facts["app.checked"] = strconv.Itoa(checked)
 	if len(troubled) > 0 {
 		s.Facts["app.trouble_hosts"] = shortList(troubled)
 	}

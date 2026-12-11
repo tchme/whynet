@@ -28,7 +28,7 @@ func ResolveServer(ctx context.Context, input string) (Server, error) {
 	if ip, err := netip.ParseAddr(strings.Trim(strings.TrimSpace(input), "[]")); err == nil && !ip.Is4() && !ip.Is4In6() {
 		return Server{}, ErrIPv6
 	}
-	host, _, err := Target(input)
+	host, _, err := parseTarget(input, false)
 	if err != nil {
 		return Server{}, err
 	}

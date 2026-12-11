@@ -3,6 +3,7 @@ package rules_test
 import (
 	"context"
 	"crypto/x509"
+	"net"
 	"testing"
 	"time"
 
@@ -63,5 +64,37 @@ func TestAppLab(t *testing.T) {
 				t.Errorf("%d steps, want %d", len(res.Steps), len(probe.AppStepIDs))
 			}
 		})
+	}
+}
+
+func TestAppIncompleteMeasurements(t *testing.T) {
+	rs, err := rules.LoadApp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := probe.Env{Timeout: time.Second, Local: func(context.Context, string, probe.Markers) probe.Local { return probe.Local{} }}
+	for _, tc := range []struct {
+		srv  probe.UDPServer
+		want string
+	}{
+		{probe.UDPServer{Sent: 1}, "app_udp_partial"},
+		{probe.UDPServer{Recv: 20, Steady: true}, "app_udp_partial"},
+		{probe.UDPServer{Sent: 10, Recv: 10, Steady: true, Gaps: 1}, "app_udp_partial"},
+		{probe.UDPServer{Sent: 10, Recv: 10, Steady: true}, "app_udp_ok"},
+	} {
+		tc.srv.IP, tc.srv.Port = "203.0.113.1", 5000
+		u := probe.UDPRecording{State: "recorded", Servers: []*probe.UDPServer{&tc.srv}}
+		res := probe.CheckApp(context.Background(), env, "Test.exe", nil, u, time.Second, nil, nil)
+		if got := rules.Match(rs, res.Facts()); got.ID != tc.want || res.Facts()["app.udp_main"] == "" {
+			t.Errorf("%+v: %s", tc.srv, got.ID)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	env.Dial = func(c context.Context, _, _ string) (net.Conn, error) { cancel(); return nil, c.Err() }
+	srv := &probe.AppServer{IP: "203.0.113.1", Port: 443, Conns: 1, Open: 1}
+	res := probe.CheckApp(ctx, env, "Test.exe", []*probe.AppServer{srv}, probe.UDPRecording{}, time.Second, nil, nil)
+	if f := res.Facts(); srv.Checked || srv.Blocked() || f["app.checked"] != "0" || rules.Match(rs, f).ID != "app_incomplete" {
+		t.Errorf("%v %+v", f, srv)
 	}
 }

@@ -65,6 +65,7 @@ var appTones = map[string]string{
 	"app_ok": "ok", "app_no_traffic": "warn", "app_flaky": "warn", "app_lossy": "warn", "app_router_path": "warn",
 	"app_game_filter_none": "warn", "app_dpi_conflict": "warn", "app_dpi_not_listed": "warn", "app_dpi_fails": "warn", "unknown": "warn",
 	"app_no_traffic_any": "warn", "app_udp_freezes": "warn", "app_udp_ok": "ok",
+	"app_incomplete": "warn", "app_udp_partial": "warn",
 }
 
 // ListPrograms is the picker's list: programs with a window or with connections right now.
@@ -194,7 +195,7 @@ func (a *App) appView(res *probe.AppResult, v rules.Verdict) *AppView {
 	trouble := false
 	for _, s := range res.UDP.Servers {
 		uv := a.udpView(s)
-		trouble = trouble || uv.SeenTone != "ok"
+		trouble = trouble || uv.SeenTone == "bad" || uv.SeenTone == "warn"
 		udpRows = append(udpRows, uv)
 	}
 	if trouble {
@@ -227,6 +228,8 @@ func (a *App) udpView(s *probe.UDPServer) AppServerView {
 		v.Seen, v.SeenTone = v.Seen+" — "+w["udp_seen_stopped"], "bad"
 	case s.Steady && s.Gaps > 0:
 		v.Seen, v.SeenTone = v.Seen+" · "+locales.Fill(w["udp_seen_gaps"], map[string]string{"n": n(s.Gaps), "ms": n(int(s.WorstGapMs))}), "warn"
+	case !s.Confirmed():
+		v.SeenTone = ""
 	}
 	if s.Tries == 0 {
 		return v // still recording
@@ -272,13 +275,13 @@ func (a *App) serverView(s *probe.AppServer) AppServerView {
 	if s.Name == "" {
 		v.NameFrom = w["name_none"]
 	}
-	if !s.Checked {
+	if !s.Checked && s.Result == "" {
 		v.Check, v.Tone = w["not_checked"], ""
 		return v
 	}
 	v.Check = w["result_"+s.Result]
 	switch {
-	case s.Ad:
+	case !s.Checked, s.Ad:
 		v.Tone = ""
 	case s.Blocked() && s.Result != "open":
 		v.Tone = "bad"

@@ -28,7 +28,7 @@ func cell(s string) string {
 // FileName is a file name for the report on res, safe on Windows.
 func FileName(res *probe.Result) string {
 	host := strings.NewReplacer(":", "_", "/", "_", `\`, "_").Replace(res.Host)
-	return fmt.Sprintf("whynet-%s-%s.md", host, res.Started.Format("2006-01-02-1504"))
+	return fmt.Sprintf("whynet-%s-%s.md", host, res.Started.Format("2006-01-02-150405"))
 }
 
 // Markdown renders a site report. URL fields and URL details in diagnostics are
@@ -146,30 +146,7 @@ func Markdown(res *probe.Result, v rules.Verdict, t *locales.Texts, hide bool) s
 		}
 	}
 
-	var check any = res
-	if hide {
-		text := maskSiteText(b.String())
-		b.Reset()
-		b.WriteString(text)
-		check = maskedSiteEvidence(res)
-	}
-	var raw bytes.Buffer
-	enc := json.NewEncoder(&raw)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(map[string]any{"verdict": v, "check": check}); err != nil {
-		raw.WriteString(err.Error())
-	}
-	// four backticks: the raw data may itself contain a ``` fence
-	w("\n## %s\n\n````json\n%s````\n\n%s %s\n", r["raw"], raw.String(), r["footer"], Version)
-
-	out := b.String()
-	if hide {
-		for private, shown := range res.Mask {
-			out = strings.ReplaceAll(out, private, shown)
-		}
-	}
-	return out
+	return finishReport(b.String(), r, map[string]any{"verdict": v, "check": res}, hide, res.Mask)
 }
 
 var (
@@ -210,41 +187,76 @@ func maskSiteText(text string) string {
 	return embeddedURL.ReplaceAllStringFunc(text, func(raw string) string { return maskSiteURL(raw, false) })
 }
 
-// Walk a detached JSON value so all diagnostics, including nested browser error keys, are
-// masked as strings before JSON escaping. Every numeric value retains its original precision.
-func maskedSiteEvidence(res *probe.Result) any {
-	raw, err := json.Marshal(res)
-	if err != nil {
-		return nil
+// Mask detached string values before JSON escaping, preserving numbers and booleans.
+func finishReport(text string, r map[string]string, data map[string]any, hide bool, masks ...map[string]string) string {
+	var raw bytes.Buffer
+	enc := json.NewEncoder(&raw)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if hide {
+		private := map[string]string{}
+		for _, mask := range masks {
+			maps.Copy(private, mask)
+		}
+		keys := slices.Sorted(maps.Keys(private))
+		slices.SortStableFunc(keys, func(a, b string) int { return len(b) - len(a) })
+		var pairs []string
+		for _, key := range keys {
+			if key != "" {
+				pairs = append(pairs, key, private[key])
+			}
+		}
+		replace := strings.NewReplacer(pairs...).Replace
+		site, isSite := data["check"].(*probe.Result)
+		if isSite {
+			text = maskSiteText(text)
+		}
+		text = replace(text)
+		buf, err := json.Marshal(data)
+		if err != nil {
+			return text + "\n\n" + replace(err.Error())
+		}
+		dec := json.NewDecoder(bytes.NewReader(buf))
+		dec.UseNumber()
+		var detached map[string]any
+		if err := dec.Decode(&detached); err != nil {
+			return text + "\n\n" + replace(err.Error())
+		}
+		if isSite {
+			detached["check"].(map[string]any)["input"] = maskSiteURL(strings.TrimSpace(site.Input), true)
+		}
+		data = maskValue(detached, replace, isSite).(map[string]any)
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	var check map[string]any
-	if err := dec.Decode(&check); err != nil {
-		return nil
+	if err := enc.Encode(data); err != nil {
+		raw.WriteString(err.Error())
 	}
-	check["input"] = maskSiteURL(strings.TrimSpace(res.Input), true)
-	return maskSiteValue(check)
+	return text + fmt.Sprintf("\n## %s\n\n````json\n%s````\n\n%s %s\n", r["raw"], raw.String(), r["footer"], Version)
 }
 
-func maskSiteValue(value any) any {
+func maskValue(value any, replace func(string) string, site bool) any {
 	switch value := value.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(value))
 		for key, field := range value {
-			if s, ok := field.(string); ok && (key == "to" || key == "final_url" || strings.EqualFold(key, "Location")) {
-				out[key] = maskSiteURL(s, false)
-				continue
+			if site {
+				if s, ok := field.(string); ok && (key == "to" || key == "final_url" || strings.EqualFold(key, "Location")) {
+					out[key] = replace(maskSiteURL(s, false))
+					continue
+				}
+				key = maskSiteText(key)
 			}
-			out[maskSiteText(key)] = maskSiteValue(field)
+			out[replace(key)] = maskValue(field, replace, site)
 		}
 		return out
 	case []any:
 		for i, field := range value {
-			value[i] = maskSiteValue(field)
+			value[i] = maskValue(field, replace, site)
 		}
 	case string:
-		return maskSiteText(value)
+		if site {
+			value = maskSiteText(value)
+		}
+		return replace(value)
 	}
 	return value
 }

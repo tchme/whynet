@@ -137,7 +137,7 @@ func TestTarget(t *testing.T) {
 	cases := []struct{ in, host, path string }{
 		{"youtube.com", "youtube.com", "/"},
 		{"  HTTPS://YouTube.com./watch?v=1 ", "youtube.com", "/watch?v=1"},
-		{"http://example.com:8080/a b", "example.com", "/a%20b"},
+		{"http://example.com:80/a b", "example.com", "/a%20b"},
 		{"президент.рф", "xn--d1abbgf6aiiy.xn--p1ai", "/"},
 		{"1.2.3.4", "1.2.3.4", "/"},
 	}
@@ -146,6 +146,14 @@ func TestTarget(t *testing.T) {
 		if err != nil || host != c.host || path != c.path {
 			t.Errorf("Target(%q) = %q, %q, %v; want %q, %q", c.in, host, path, err, c.host, c.path)
 		}
+	}
+	for _, raw := range []string{"http://example.org:8080/a", "example.org:8443", "https://example.org:80"} {
+		if _, _, err := Target(raw); !errors.Is(err, ErrSitePort) {
+			t.Errorf("%s: %v", raw, err)
+		}
+	}
+	if _, err := ResolveServer(context.Background(), "192.0.2.1:27015"); err != nil {
+		t.Fatal(err)
 	}
 	for _, bad := range []string{"", "   ", "hello", "http://", "a b.com"} {
 		if _, _, err := Target(bad); !errors.Is(err, ErrBadInput) {

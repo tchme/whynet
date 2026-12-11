@@ -17,7 +17,7 @@ import (
 )
 
 // The stability check in the window. The session sends "live-tick" about once a second; a
-// session that stops by itself (1 hour) sends "live-done" with the result.
+// session that stops by itself (1 hour) asks the window to finish through the same path as the button.
 
 // liveTones colour the stability verdicts; anything not listed is "bad".
 var liveTones = map[string]string{
@@ -151,8 +151,11 @@ func (a *App) StartLive(target string, compare, frames bool) (*LiveStartView, er
 		<-s.Ended()
 		select {
 		case <-s.Done():
-			if v, err := a.FinishLive(); err == nil {
-				runtime.EventsEmit(a.ctx, "live-done", v)
+			a.mu.Lock()
+			current := a.session == s
+			a.mu.Unlock()
+			if current && a.ctx.Err() == nil {
+				runtime.EventsEmit(a.ctx, "live-ended")
 			}
 		default: // stopped by "Готово" or "Отменить"
 		}
@@ -171,7 +174,6 @@ func (a *App) takeSession() *live.Session {
 	defer a.mu.Unlock()
 	s, hot := a.session, a.hotkey
 	a.session, a.hotkey = nil, nil
-	a.running = a.running && s == nil
 	hot.Close()
 	return s
 }
@@ -182,6 +184,7 @@ func (a *App) FinishLive() (*LiveView, error) {
 	if s == nil {
 		return nil, errors.New("no recording")
 	}
+	defer a.end()
 	res := s.Finish(a.ctx)
 	v := rules.Match(a.liveRules, res.Facts)
 	a.mu.Lock()
@@ -194,6 +197,7 @@ func (a *App) FinishLive() (*LiveView, error) {
 // CancelLive stops recording without a verdict.
 func (a *App) CancelLive() {
 	if s := a.takeSession(); s != nil {
+		defer a.end()
 		s.Cancel()
 	}
 }
@@ -309,9 +313,7 @@ func (a *App) compare(before, after *live.Result) *CompareView {
 
 // shutdown stops a recording when the window closes.
 func (a *App) shutdown(context.Context) {
-	if s := a.takeSession(); s != nil {
-		s.Cancel()
-	}
+	a.CancelLive()
 }
 
 // comma writes a decimal number the Russian way.

@@ -61,6 +61,8 @@ func (a *App) PickHAR() (HARInfo, error) {
 func (a *App) readHAR(b []byte) (HARInfo, error) {
 	rec, err := probe.ParseHAR(b, a.markers)
 	switch {
+	case errors.Is(err, probe.ErrHARPages):
+		return HARInfo{}, errors.New(a.t.UI["own_pages"])
 	case errors.Is(err, probe.ErrOneRequest):
 		return HARInfo{}, errors.New(a.t.UI["own_one"])
 	case errors.Is(err, probe.ErrFewRequests):

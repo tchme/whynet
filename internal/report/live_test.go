@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json"
 	"net/netip"
 	"strings"
 	"testing"
@@ -96,10 +97,36 @@ func TestLiveMarkdown(t *testing.T) {
 	if md := LiveMarkdown(res, v, tx, true, nil); !strings.Contains(md, tx.Live["frames_declined"]) || !strings.Contains(md, "not recorded: declined") {
 		t.Error("declined frames: no line why")
 	}
-	if got := LiveFileName(res); got != "whynet-stability-185.25.182.77-2026-11-16-1238.md" {
+	if got := LiveFileName(res); got != "whynet-stability-185.25.182.77-2026-11-16-123802.md" {
 		t.Errorf("LiveFileName = %s", got)
 	}
-	if got := LiveFileName(&live.Result{Started: t0}); got != "whynet-stability-chain-2026-11-16-1238.md" {
+	if got := LiveFileName(&live.Result{Started: t0}); got != "whynet-stability-chain-2026-11-16-123802.md" {
 		t.Errorf("LiveFileName without a server = %s", got)
+	}
+}
+
+func TestLivePrivateInputAndEscapedSSID(t *testing.T) {
+	tx, err := locales.Load("ru")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := liveResult(time.Now())
+	res.Input = "https://login:password@example.org/play?ticket=DEMO#fragment"
+	res.WiFi.Last.SSID = "My\"Home"
+	res.Mask[res.WiFi.Last.SSID] = "[wifi-name]"
+	res.Mask["true"] = "[user-name]"
+	md := LiveMarkdown(res, rules.Verdict{}, tx, true, nil)
+	for _, secret := range []string{"password", "DEMO", "fragment", "My\"Home", "My\\\"Home"} {
+		if strings.Contains(md, secret) {
+			t.Errorf("exposed %s", secret)
+		}
+	}
+	_, raw, _ := strings.Cut(md, "````json\n")
+	raw, _, _ = strings.Cut(raw, "````")
+	if !json.Valid([]byte(raw)) || !strings.Contains(raw, "https://example.org/play") || !strings.Contains(raw, "[wifi-name]") {
+		t.Fatal("invalid or unmasked evidence")
+	}
+	if !strings.Contains(LiveMarkdown(res, rules.Verdict{}, tx, false, nil), "ticket=DEMO") {
+		t.Fatal("raw input was changed")
 	}
 }

@@ -57,6 +57,11 @@ type UDPServer struct {
 	Tries    int    `json:"tries,omitempty"`
 }
 
+// Confirmed requires a sustained stream and evidence of traffic in both directions.
+func (s *UDPServer) Confirmed() bool {
+	return s.Steady && s.Sent >= udpNoReplyMin && s.Recv >= udpNoReplyMin && s.Gaps == 0
+}
+
 // Label is how texts name the server: its name, or its address and port.
 func (s *UDPServer) Label() string {
 	if s.Name != "" {
@@ -283,7 +288,7 @@ func (p *prober) checkUDP(s *Step, u UDPRecording, cache map[string]string) {
 	switch {
 	case s.Facts["app.udp_main_noreply"] == "true":
 		s.Status = "fail"
-	case s.Facts["app.udp_freezes"] == "true" || s.Facts["app.udp_stopped"] != "0":
+	case s.Facts["app.udp_freezes"] == "true" || s.Facts["app.udp_stopped"] != "0" || s.Facts["app.udp_confirmed"] != "true":
 		s.Status = "warn"
 	}
 }
@@ -318,6 +323,7 @@ func udpFacts(facts map[string]string, u UDPRecording) {
 	if len(u.Servers) > 0 {
 		m := u.Servers[0] // the busiest: the game server, the voice server (named by now)
 		facts["app.udp_main"] = m.Label()
+		facts["app.udp_confirmed"] = strconv.FormatBool(m.Confirmed())
 		facts["app.udp_main_noreply"] = strconv.FormatBool(m.NoReply)
 	}
 }

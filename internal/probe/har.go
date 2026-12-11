@@ -16,6 +16,7 @@ import (
 // statuses, errors and timings, and compared with whynet's check of the same site: the "own" step.
 
 var (
+	ErrHARPages   = errors.New("ambiguous HAR page references")
 	ErrNotHAR     = errors.New("not a HAR record")
 	ErrEmptyHAR   = errors.New("the HAR record has no requests")
 	ErrOneRequest = errors.New("the HAR record has one request: one row was copied, not all")
@@ -66,6 +67,7 @@ type harTimings struct {
 }
 
 type harEntry struct {
+	PageRef string  `json:"pageref"`
 	Started string  `json:"startedDateTime"`
 	Time    float64 `json:"time"`
 	Request struct {
@@ -90,6 +92,7 @@ func ParseHAR(b []byte, m Markers) (*OwnRecord, error) {
 		Log *struct {
 			Creator struct{ Name string } `json:"creator"`
 			Pages   []struct {
+				ID          string `json:"id"`
 				Title       string `json:"title"` // Chromium: the page's URL; Firefox: its title
 				PageTimings struct {
 					OnContentLoad float64 `json:"onContentLoad"`
@@ -100,6 +103,37 @@ func ParseHAR(b []byte, m Markers) (*OwnRecord, error) {
 	}
 	if json.Unmarshal(b, &h) != nil || h.Log == nil {
 		return nil, ErrNotHAR
+	}
+	// Keep the first page's requests, including resources hosted on other domains.
+	pages := h.Log.Pages
+	if len(pages) > 1 {
+		ids := map[string]bool{}
+		for _, page := range pages {
+			if page.ID == "" || ids[page.ID] {
+				return nil, ErrHARPages
+			}
+			ids[page.ID] = true
+		}
+		for _, entry := range h.Log.Entries {
+			if !ids[entry.PageRef] {
+				return nil, ErrHARPages
+			}
+		}
+		h.Log.Entries = slices.DeleteFunc(h.Log.Entries, func(e harEntry) bool { return e.PageRef != pages[0].ID })
+	} else {
+		ref := ""
+		if len(pages) == 1 {
+			ref = pages[0].ID
+		}
+		for _, entry := range h.Log.Entries {
+			if entry.PageRef == "" {
+				continue
+			}
+			if ref != "" && entry.PageRef != ref {
+				return nil, ErrHARPages
+			}
+			ref = entry.PageRef
+		}
 	}
 	switch len(h.Log.Entries) {
 	case 0:

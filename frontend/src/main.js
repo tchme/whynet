@@ -18,7 +18,7 @@ const $ = id => document.getElementById(id);
 const form = $('ask'), input = $('site'), checkBtn = $('check'), out = $('out'), toastEl = $('toast'), modeEl = $('mode');
 
 const freshLive = () => ({
-  phase: 'idle', // idle | starting | recording | done
+  phase: 'idle', // idle | starting | recording | stopping | done
   target: '', links: [], seconds: 0, lags: 0, hotkey: true,
   series: {}, now: {}, own: {}, view: null, error: '', chart: 'lanes',
 });
@@ -537,6 +537,7 @@ function liveHTML() {
   const lv = state.live, L = state.L;
   switch (lv.phase) {
     case 'starting': return `<p class="hint">${esc(lv.frames ? L.frames_wait_uac : L.starting)}</p>`;
+    case 'stopping': return '<p class="hint" role="status">' + esc(L.stopping) + '</p>';
     case 'recording': return liveRecHTML();
     case 'done': return liveDoneHTML();
   }
@@ -546,7 +547,7 @@ function liveHTML() {
 
 async function startLive(target, compare) {
   const lv = state.live;
-  if (state.phase === 'running' || lv.phase === 'starting' || lv.phase === 'recording') return;
+  if (state.phase === 'running' || liveBusy()) return;
   const chart = lv.chart;
   state.live = { ...freshLive(), phase: 'starting', target, chart, frames: state.liveFrames };
   state.details = false;
@@ -581,7 +582,25 @@ EventsOn('live-tick', p => {
   updateLiveRec();
 });
 EventsOn('live-lag', () => { if (state.live.phase === 'recording') { state.live.lags++; updateLiveRec(); } });
-EventsOn('live-done', view => { if (state.live.phase === 'recording') showLiveResult(view); }); // an hour has passed
+const liveBusy = () => ['starting', 'recording', 'stopping'].includes(state.live.phase);
+
+async function stopLive(cancel) {
+  const lv = state.live;
+  if (lv.phase !== 'recording') return;
+  lv.phase = 'stopping';
+  render();
+  try {
+    if (!cancel) return showLiveResult(await FinishLive());
+    await CancelLive();
+    state.live = { ...freshLive(), chart: lv.chart };
+  } catch (err) {
+    lv.phase = 'recording';
+    failed(err);
+  }
+  render();
+}
+
+EventsOn('live-ended', () => stopLive(false));
 
 /* ---------- App check ---------- */
 
@@ -837,7 +856,7 @@ function render() {
       + (state.phase === 'done' ? moreBarHTML() : '') + (state.details && state.phase === 'done' ? detailsHTML() : '');
   out.innerHTML = `<div class="content" id="content">${updateHTML()}${live ? liveHTML() : app ? appHTML() : hm ? healthHTML() : site}</div>`
     + (state.modal ? modalHTML() : '') + (state.ownModal ? ownModalHTML() : '');
-  const busy = state.phase === 'running' || ['starting', 'recording'].includes(state.live.phase) || ['recording', 'checking'].includes(state.app.phase) || healthBusy();
+  const busy = state.phase === 'running' || liveBusy() || ['recording', 'checking'].includes(state.app.phase) || healthBusy();
   checkBtn.disabled = busy;
   input.disabled = (live || app) && busy;
   checkBtn.textContent = live ? state.L.start : app ? state.A.record : hm ? (state.health.view ? state.H.again : state.H.check) : state.ui.check;
@@ -1074,11 +1093,7 @@ out.addEventListener('click', async e => {
   else if (act === 'health-site') setMode('site');
   else if (act === 'health-app') setMode('app');
   else if (act === 'app-cancel') CancelApp();
-  else if (act === 'live-done') {
-    el.disabled = true;
-    try { showLiveResult(await FinishLive()); } catch (err) { failed(err); }
-  }
-  else if (act === 'live-cancel') { await CancelLive(); state.live = { ...freshLive(), chart: state.live.chart }; render(); }
+  else if (act === 'live-done' || act === 'live-cancel') await stopLive(act === 'live-cancel');
   else if (act === 'live-mark') { MarkLag(); state.live.lags++; updateLiveRec(); }
   else if (act === 'live-again') startLive(state.live.target, true);
   else if (act === 'view-lanes' || act === 'view-lines') { state.live.chart = act.slice(5); render(); }

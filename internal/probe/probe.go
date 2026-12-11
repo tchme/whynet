@@ -128,6 +128,8 @@ type DoHAnswer struct {
 // ErrNXDomain is returned by Env.DoH when the domain does not exist.
 var ErrNXDomain = errors.New("no such domain")
 
+var ErrSitePort = errors.New("unsupported site port")
+
 // ErrBadInput means the input does not look like a site address.
 var ErrBadInput = errors.New("not a site address")
 
@@ -177,6 +179,10 @@ func DefaultEnv(m Markers) Env {
 
 // Target turns what the person typed into an ASCII host and a path.
 func Target(input string) (host, path string, err error) {
+	return parseTarget(input, true)
+}
+
+func parseTarget(input string, site bool) (host, path string, err error) {
 	s := strings.TrimSpace(input)
 	if !strings.Contains(s, "://") {
 		s = "https://" + s
@@ -184,6 +190,9 @@ func Target(input string) (host, path string, err error) {
 	u, err := url.Parse(s)
 	if err != nil || u.Hostname() == "" || strings.ContainsAny(u.Hostname(), " \t") {
 		return "", "", ErrBadInput
+	}
+	if port := u.Port(); site && port != "" && port != "443" && !(u.Scheme == "http" && port == "80") {
+		return "", "", ErrSitePort
 	}
 	host, err = idna.Lookup.ToASCII(strings.TrimSuffix(strings.ToLower(u.Hostname()), "."))
 	if err != nil || !strings.Contains(host, ".") && net.ParseIP(host) == nil {

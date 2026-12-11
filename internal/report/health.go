@@ -1,8 +1,6 @@
 package report
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -18,7 +16,7 @@ import (
 
 // HealthFileName is a file name for the Windows network health report.
 func HealthFileName(res *health.Result) string {
-	return fmt.Sprintf("whynet-windows-%s.md", res.Started.Format("2006-01-02-1504"))
+	return fmt.Sprintf("whynet-windows-%s.md", res.Started.Format("2006-01-02-150405"))
 }
 
 // HealthBatch is one fix (or undo) batch as the report tells it.
@@ -292,20 +290,9 @@ func HealthMarkdown(res *health.Result, finds []rules.Rule, batches []HealthBatc
 		}
 	}
 
-	var raw bytes.Buffer
-	enc := json.NewEncoder(&raw)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(map[string]any{"findings": finds, "check": res, "fixes": batches, "after": after}); err != nil {
-		raw.WriteString(err.Error())
+	var afterMask map[string]string
+	if after != nil {
+		afterMask = after.Mask
 	}
-	w("\n## %s\n\n````json\n%s````\n\n%s %s\n", r["raw"], raw.String(), r["footer"], Version)
-
-	out := b.String()
-	if hide {
-		for private, shown := range res.Mask {
-			out = strings.ReplaceAll(out, private, shown)
-		}
-	}
-	return out
+	return finishReport(b.String(), r, map[string]any{"findings": finds, "check": res, "fixes": batches, "after": after}, hide, res.Mask, afterMask)
 }

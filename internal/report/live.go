@@ -1,8 +1,6 @@
 package report
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"net/netip"
 	"strconv"
@@ -23,7 +21,7 @@ func LiveFileName(res *live.Result) string {
 		}
 	}
 	target = strings.NewReplacer(":", "_", "/", "_", `\`, "_").Replace(target)
-	return fmt.Sprintf("whynet-stability-%s-%s.md", target, res.Started.Format("2006-01-02-1504"))
+	return fmt.Sprintf("whynet-stability-%s-%s.md", target, res.Started.Format("2006-01-02-150405"))
 }
 
 // LinkName is how the window and the report call a link.
@@ -151,6 +149,11 @@ func fmtMs(v float64) string {
 // LiveMarkdown renders the AI report of a stability check; prev (may be nil) is the check it is
 // compared with. With hide, the private values in res.Mask are replaced across the whole text.
 func LiveMarkdown(res *live.Result, v rules.Verdict, t *locales.Texts, hide bool, prev *live.Result) string {
+	if hide {
+		copy := *res
+		copy.Input = maskSiteURL(strings.TrimSpace(res.Input), true)
+		res = &copy
+	}
 	L, r := t.Live, t.Report
 	d := t.LiveDiagnoses[v.ID]
 	var b strings.Builder
@@ -292,22 +295,7 @@ func LiveMarkdown(res *live.Result, v rules.Verdict, t *locales.Texts, hide bool
 		}
 	}
 
-	var raw bytes.Buffer
-	enc := json.NewEncoder(&raw)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(map[string]any{"verdict": v, "check": res}); err != nil {
-		raw.WriteString(err.Error())
-	}
-	w("\n## %s\n\n````json\n%s````\n\n%s %s\n", r["raw"], raw.String(), r["footer"], Version)
-
-	out := b.String()
-	if hide {
-		for private, shown := range res.Mask {
-			out = strings.ReplaceAll(out, private, shown)
-		}
-	}
-	return out
+	return finishReport(b.String(), r, map[string]any{"verdict": v, "check": res}, hide, res.Mask)
 }
 
 // writeFrames is the game's frames section; a line on why there is none when they were asked for.

@@ -1,8 +1,6 @@
 package report
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -15,7 +13,7 @@ import (
 // AppFileName is a file name for the app check's report, safe on Windows.
 func AppFileName(res *probe.AppResult) string {
 	name := strings.NewReplacer(" ", "_", ":", "_", "/", "_", `\`, "_").Replace(res.Host)
-	return fmt.Sprintf("whynet-app-%s-%s.md", name, res.Started.Format("2006-01-02-1504"))
+	return fmt.Sprintf("whynet-app-%s-%s.md", name, res.Started.Format("2006-01-02-150405"))
 }
 
 // AppMarkdown renders the app check's AI report: the program (its exe name only; the window title
@@ -113,7 +111,7 @@ func AppMarkdown(res *probe.AppResult, v rules.Verdict, t *locales.Texts, hide b
 			seen := locales.Fill(a["seen"], map[string]string{"conns": strconv.Itoa(s.Conns), "cut": strconv.Itoa(s.Cut),
 				"stuck": strconv.Itoa(s.Stuck), "open": strconv.Itoa(s.Open)})
 			check := a["not_checked"]
-			if s.Checked {
+			if s.Checked || s.Result != "" {
 				check = a["result_"+s.Result]
 				if s.Detail != "" {
 					check += " (" + s.Detail + ")"
@@ -142,22 +140,7 @@ func AppMarkdown(res *probe.AppResult, v rules.Verdict, t *locales.Texts, hide b
 	}
 	writeUDP(w, t, res.UDP)
 
-	var raw bytes.Buffer
-	enc := json.NewEncoder(&raw)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(map[string]any{"verdict": v, "check": res}); err != nil {
-		raw.WriteString(err.Error())
-	}
-	w("\n## %s\n\n````json\n%s````\n\n%s %s\n", r["raw"], raw.String(), r["footer"], Version)
-
-	out := b.String()
-	if hide {
-		for private, shown := range res.Mask {
-			out = strings.ReplaceAll(out, private, shown)
-		}
-	}
-	return out
+	return finishReport(b.String(), r, map[string]any{"verdict": v, "check": res}, hide, res.Mask)
 }
 
 func orDash(s string) string {

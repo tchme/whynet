@@ -72,8 +72,16 @@
   confidence: likely
   when: {app.udp: recorded, app.udp_stopped: "!0"}
 
+- id: app_incomplete
+  confidence: likely
+  when: {app.incomplete: true}
+
 - id: app_udp_ok
   confidence: high
+  when: {app.udp: recorded, app.udp_confirmed: true}
+
+- id: app_udp_partial
+  confidence: likely
   when: {app.udp: recorded, app.udp_servers: "!0"}
 
 - id: app_ok

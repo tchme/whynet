@@ -55,11 +55,7 @@ func runHealth(asJSON, save, hide bool) error {
 		writeHealthText(os.Stdout, t, res, finds)
 	}
 	if save {
-		name := report.HealthFileName(res)
-		if err := os.WriteFile(name, []byte(report.HealthMarkdown(res, finds, nil, nil, nil, t, hide)), 0o644); err != nil {
-			return err
-		}
-		fmt.Fprintln(os.Stderr, "\nreport:", name)
+		return saveReport(report.HealthFileName(res), report.HealthMarkdown(res, finds, nil, nil, nil, t, hide))
 	}
 	return nil
 }
