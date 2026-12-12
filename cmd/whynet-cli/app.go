@@ -62,6 +62,12 @@ func runApp(target string, dur time.Duration, withUDP, asJSON, save, hide bool) 
 
 	stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
+	udp := probe.UDPRecording{State: "off"}
+	var udpRec *probe.UDPRecorder
+	stopUDP := func() probe.UDPRecording { return udp }
+	if withUDP {
+		udpRec, stopUDP = probe.StartUDP()
+	}
 	ctx, cancelRec := context.WithTimeout(stop, dur)
 	defer cancelRec()
 	if !asJSON {
@@ -80,14 +86,11 @@ func runApp(target string, dur time.Duration, withUDP, asJSON, save, hide bool) 
 		fmt.Println(locales.Fill(t.App["progress"], map[string]string{"time": fmt.Sprintf("%d:%02d", secs/60, secs%60),
 			"servers": strconv.Itoa(len(s)), "conns": strconv.Itoa(conns), "cut": strconv.Itoa(cut), "stuck": strconv.Itoa(stuck)}))
 	}
-	udp := probe.UDPRecording{State: "off"}
-	var udpRec *probe.UDPRecorder
-	stopUDP := func() probe.UDPRecording { return udp }
-	if withUDP {
-		udpRec, stopUDP = probe.StartUDP(start)
-	}
 	servers, recorded, err := probe.RecordApp(ctx, prog.Exe, markers.Browsers, udpRec, nil, progress)
 	udp = stopUDP()
+	if err == probe.ErrTCPTable {
+		return fmt.Errorf("%s", t.App["tcp_unavailable"])
+	}
 	if err != nil {
 		return err
 	}

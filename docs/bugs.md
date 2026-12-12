@@ -2,7 +2,7 @@
 
 Verified pitfalls and fixed bugs: symptom -> cause -> fix -> how it was verified.
 
-See [Bugs found while preparing 1.0](bugs-1.0.md) for newer entries.
+See [Bugs found while preparing 1.0](bugs-1.0.md) and [Diagnostics after 1.1](bugs-diagnostics.md) for newer entries.
 
 ## A VPN on the router looked like DNS spoofing
 
@@ -124,7 +124,7 @@ Windows does not always let a script bring a window to the front. Test keystroke
 
 - **Symptom (avoided):** `pattern all:frontend/dist: no matching files found` on a fresh clone.
 - **Cause:** `main.go` embeds `frontend/dist`, which the Wails scaffold's `.gitignore` excluded entirely.
-- **Fix:** `.gitignore` keeps `frontend/dist/gitkeep`.
+- **Fix:** Track `frontend/dist/gitkeep`. Vite copies the matching empty file from `frontend/public` when it rebuilds the directory.
 
 ## "All fine" while the browser's page load was reset (linkedin.com, zapret)
 

@@ -94,7 +94,7 @@ func analyze(r recording) Result {
 	for li, l := range r.links {
 		confirmed[li] = make([]bool, n)
 		for t := range n {
-			if !event[li][t] {
+			if answered[li] == 0 || !event[li][t] {
 				continue
 			}
 			behind, hit := false, false
@@ -218,14 +218,21 @@ func analyze(r recording) Result {
 	for _, id := range []string{Router, Beyond, Target} {
 		res.Facts["live."+id] = cmpOr(state[id], "none")
 	}
+	internet := "partial"
 	switch {
 	case state[CtlRU] == "unstable" && state[CtlWorld] == "unstable":
-		res.Facts["live.internet"] = "unstable"
+		for i, spike := range confirmed[idx[CtlRU]] {
+			if spike && confirmed[idx[CtlWorld]][i] {
+				internet = "unstable"
+				break
+			}
+		}
 	case state[CtlRU] == "silent" && state[CtlWorld] == "silent":
-		res.Facts["live.internet"] = "silent"
-	default:
-		res.Facts["live.internet"] = "stable"
+		internet = "silent"
+	case state[CtlRU] == "stable" && state[CtlWorld] == "stable":
+		internet = "stable"
 	}
+	res.Facts["live.internet"] = internet
 	// The internet answering in under a millisecond is not the internet: a VPN client's TUN adapter on
 	// this PC answers pings itself, so nothing past this PC is measured (Throne/sing-box, live
 	// 2026-11-17: 77.88.8.8 and 1.1.1.1 at 0.0 ms, the router at 0.5 ms, a trace of one hop).

@@ -6,18 +6,18 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 )
 
 // Action is one change of a fix batch (docs/health.md "Fixing"). Every value comes from the check's
 // own evidence, never from text the person typed; the elevated helper checks each one again (Validate).
 type Action struct {
-	ID      string   `json:"id"`
-	Adapter string   `json:"adapter,omitempty"` // the adapter's name (dhcp_renew; shown for dns_source)
-	Index   uint32   `json:"index,omitempty"`   // its IPv4 interface index (dns_source)
-	Value   string   `json:"value,omitempty"`   // the setting to set (see Validate)
-	Values  []string `json:"values,omitempty"`  // DNS servers; the WinHTTP bypass list
-	Lines   []string `json:"lines,omitempty"`   // hosts lines, exactly as in the file
+	ExpectedProxy string   `json:"expected_proxy,omitempty"`
+	ID            string   `json:"id"`
+	Adapter       string   `json:"adapter,omitempty"` // the adapter's name (dhcp_renew; shown for dns_source)
+	Index         uint32   `json:"index,omitempty"`   // its IPv4 interface index (dns_source)
+	Value         string   `json:"value,omitempty"`   // the setting to set (see Validate)
+	Values        []string `json:"values,omitempty"`  // DNS servers; the WinHTTP bypass list
+	Lines         []string `json:"lines,omitempty"`   // hosts lines, exactly as in the file
 }
 
 // The actions, in the order a batch runs them: least disruptive first, the caches last.
@@ -41,6 +41,7 @@ type Outcome struct {
 
 // Plan is a fix batch and how to take it back.
 type Plan struct {
+	Journal string   `json:"-"`
 	Actions []Action `json:"actions"`
 	// Undo[i] reverses Actions[i]; nil for what has nothing to restore (caches, a new address).
 	Undo []*Action `json:"undo"`
@@ -55,7 +56,7 @@ func MakePlan(res *Result, fixes []string) Plan {
 	for _, fix := range fixes {
 		switch fix {
 		case "proxy_off":
-			add(Action{ID: "proxy_enable", Value: "0"}, &Action{ID: "proxy_enable", Value: "1"})
+			add(Action{ID: "proxy_enable", Value: "0"}, &Action{ID: "proxy_enable", Value: "1", ExpectedProxy: f["health.proxy_server"]})
 		case "pac_off":
 			add(Action{ID: "pac_set", Value: ""}, &Action{ID: "pac_set", Value: f["health.proxy_pac_url"]})
 		case "winhttp_reset":
@@ -114,25 +115,13 @@ func MakePlan(res *Result, fixes []string) Plan {
 	return out
 }
 
-// UndoPlan is the batch that takes back what succeeded: the undo entries of the actions that went
-// through, in reverse order.
-func UndoPlan(p Plan, outs []Outcome) []Action {
-	var undo []Action
-	for i := len(p.Actions) - 1; i >= 0; i-- {
-		if i < len(p.Undo) && p.Undo[i] != nil && slices.ContainsFunc(outs, func(o Outcome) bool { return o.OK && o.Action.Equal(p.Actions[i]) }) {
-			undo = append(undo, *p.Undo[i])
-		}
-	}
-	return undo
-}
-
 // Equal compares the whole action, including the adapter and the values or lines it operates on.
 func (a Action) Equal(b Action) bool {
 	return actionEqual(a, b)
 }
 
 func actionEqual(a, b Action) bool {
-	return a.ID == b.ID && a.Adapter == b.Adapter && a.Index == b.Index && a.Value == b.Value &&
+	return a.ExpectedProxy == b.ExpectedProxy && a.ID == b.ID && a.Adapter == b.Adapter && a.Index == b.Index && a.Value == b.Value &&
 		slices.Equal(a.Values, b.Values) && slices.Equal(a.Lines, b.Lines)
 }
 
@@ -245,31 +234,6 @@ func Validate(a Action, adapterOK func(name string, index uint32) bool) error {
 		return bad("unknown action")
 	}
 	return nil
-}
-
-// commentPrefix marks the hosts lines whynet turned off, so undo finds exactly those.
-func commentPrefix(t time.Time) string { return "# [whynet " + t.Format("2006-01-02") + "] " }
-
-// commentHosts turns off the given lines (exact match, line ending kept); n is how many it changed.
-func commentHosts(content string, lines []string, now time.Time) (string, int) {
-	return editHosts(content, func(l string) (string, bool) {
-		if slices.Contains(lines, l) {
-			return commentPrefix(now) + l, true
-		}
-		return l, false
-	})
-}
-
-// uncommentHosts takes back what commentHosts did to the given lines, whatever day it was.
-func uncommentHosts(content string, lines []string) (string, int) {
-	return editHosts(content, func(l string) (string, bool) {
-		if rest, ok := strings.CutPrefix(l, "# [whynet "); ok {
-			if _, orig, ok := strings.Cut(rest, "] "); ok && slices.Contains(lines, orig) {
-				return orig, true
-			}
-		}
-		return l, false
-	})
 }
 
 func editHosts(content string, f func(string) (string, bool)) (string, int) {

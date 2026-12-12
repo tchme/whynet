@@ -38,7 +38,13 @@ func CheckApp(ctx context.Context, env Env, exe string, servers []*AppServer, ud
 			s.Status = "skip"
 			return
 		}
-		p.nameServers(servers, cache)
+		for _, srv := range servers {
+			if name := cache[srv.IP]; name != "" {
+				srv.Name, srv.NameFrom = name, "cache"
+			}
+		}
+		orderServers(servers, p.env.Markers)
+		p.nameServers(servers[:min(len(servers), maxAppServers)], cache)
 		named := 0
 		for _, srv := range servers {
 			if srv.Name != "" {
@@ -85,15 +91,10 @@ func recordFacts(s *Step, servers []*AppServer) {
 	}
 }
 
-// checkApp checks the servers, troubled ones first, ads last, and sums up what it found.
-func (p *prober) checkApp(s *Step, servers []*AppServer) {
-	if len(servers) == 0 {
-		s.Facts["app.checked"] = "0"
-		s.Status = "skip"
-		return
-	}
+// Prioritize troubled servers before spending the active lookup budget.
+func orderServers(servers []*AppServer, markers Markers) {
 	for _, srv := range servers {
-		srv.Ad = srv.Name != "" && p.env.Markers.IsAd(srv.Name)
+		srv.Ad = srv.Name != "" && markers.IsAd(srv.Name)
 	}
 	sort.SliceStable(servers, func(i, j int) bool {
 		a, b := servers[i], servers[j]
@@ -105,6 +106,16 @@ func (p *prober) checkApp(s *Step, servers []*AppServer) {
 		}
 		return a.Conns > b.Conns
 	})
+}
+
+func (p *prober) checkApp(s *Step, servers []*AppServer) {
+	if len(servers) == 0 {
+		s.Facts["app.checked"] = "0"
+		s.Status = "skip"
+		return
+	}
+	selected := servers[:min(len(servers), maxAppServers)]
+	orderServers(selected, p.env.Markers)
 	gameTCP := ""
 	if len(p.res.Steps) > 0 {
 		if ev, ok := p.res.Steps[0].Evidence["dpi_bypass"].(map[string]any); ok {
@@ -115,7 +126,6 @@ func (p *prober) checkApp(s *Step, servers []*AppServer) {
 	}
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, parallel)
-	selected := servers[:min(len(servers), maxAppServers)]
 	for _, srv := range selected {
 		srv.Checked = false
 		wg.Add(1)

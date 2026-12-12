@@ -184,6 +184,9 @@ func (c *checker) adapter(s *probe.Step) {
 	m := c.main()
 	if m == nil {
 		s.Facts["health.adapter"] = "none"
+		if active := c.physical(); len(active) > 0 {
+			s.Facts["health.adapter"] = active[0].Kind
+		}
 		return
 	}
 	s.Facts["health.adapter"] = m.Kind
@@ -419,6 +422,10 @@ func (c *checker) proxy(s *probe.Step) {
 		s.Facts["health.winhttp_server"] = ws
 		s.Evidence["winhttp"] = map[string]any{"server": ws, "bypass": bypass}
 	}
+	if c.ctx.Err() != nil {
+		s.Status = "error"
+		s.Evidence["error"] = c.ctx.Err().Error()
+	}
 }
 
 // proxyAddrs reads a proxy setting ("host:port", "http=h:p;https=h:p", "socks=h:p", with or
@@ -460,11 +467,17 @@ func proxyState(ctx context.Context, addrs []string) string {
 			return "ok"
 		}
 	}
+	if ctx.Err() != nil {
+		return "unknown"
+	}
 	return "dead"
 }
 
 // pacState fetches the proxy script directly: ok, dead. A file:// script is only checked to exist.
 func pacState(ctx context.Context, u string) string {
+	if ctx.Err() != nil {
+		return "unknown"
+	}
 	if strings.HasPrefix(strings.ToLower(u), "file:") {
 		pu, err := url.Parse(u)
 		if err != nil {
@@ -475,14 +488,17 @@ func pacState(ctx context.Context, u string) string {
 		}
 		return "ok"
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
+	req, err := http.NewRequestWithContext(requestCtx, "GET", u, nil)
 	if err != nil {
 		return "dead"
 	}
 	resp, err := (&http.Client{Transport: &http.Transport{Proxy: nil}}).Do(req)
 	if err != nil {
+		if ctx.Err() != nil {
+			return "unknown"
+		}
 		return "dead"
 	}
 	resp.Body.Close()

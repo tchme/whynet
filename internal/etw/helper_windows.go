@@ -52,7 +52,7 @@ func jobs(h Handlers) string {
 // Stream records what h asks for until stop is called, or for limit at most: in this process when
 // it runs as administrator, otherwise through an elevated copy of this exe started with a UAC
 // prompt (ErrDeclined when the person refuses). h's funcs are called from one goroutine at a time.
-func Stream(h Handlers, limit time.Duration) (stop func(), err error) {
+func Stream(h Handlers, limit time.Duration) (stop func() error, err error) {
 	if h.Packet == nil && h.Frame == nil {
 		return nil, errors.New("etw: nothing to record")
 	}
@@ -61,20 +61,34 @@ func Stream(h Handlers, limit time.Duration) (stop func(), err error) {
 		if err != nil {
 			return nil, err
 		}
-		return s.Stop, nil
+		return func() error { s.Stop(); return nil }, nil
 	}
 	conn, rd, err := Elevate(jobs(h), limit)
 	if err != nil {
 		return nil, err
 	}
-	var once sync.Once
+	return receiveStream(conn, rd, h)
+}
+
+func receiveStream(conn net.Conn, rd *bufio.Reader, h Handlers) (func() error, error) {
+	conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	ready, err := rd.ReadString('\n')
+	if err != nil || ready != "ready\n" {
+		conn.Close()
+		return nil, errors.New("etw: recording did not start")
+	}
+	conn.SetReadDeadline(time.Time{})
+	var streamErr error
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		dec := json.NewDecoder(rd)
 		for {
 			var l line
-			if dec.Decode(&l) != nil {
+			if err := dec.Decode(&l); err != nil {
+				if !errors.Is(err, net.ErrClosed) {
+					streamErr = err
+				}
 				return
 			}
 			if l.U != nil && h.Packet != nil {
@@ -85,12 +99,11 @@ func Stream(h Handlers, limit time.Duration) (stop func(), err error) {
 			}
 		}
 	}()
-	return func() {
-		once.Do(func() {
-			conn.Close() // the helper sees it and exits
-			<-done
-		})
-	}, nil
+	return sync.OnceValue(func() error {
+		conn.Close()
+		<-done
+		return streamErr
+	}), nil
 }
 
 // Elevate starts an elevated copy of this exe as the helper for job (UAC prompt; ErrDeclined when
@@ -215,6 +228,7 @@ func runHelper(addr, key string, jobs []string, limit time.Duration) error {
 	w := bufio.NewWriter(conn)
 	enc := json.NewEncoder(w)
 	var mu sync.Mutex
+	mu.Lock() // Keep events behind the ready line, even if the buffer fills.
 	send := func(l line) {
 		mu.Lock()
 		enc.Encode(l)
@@ -233,9 +247,15 @@ func runHelper(addr, key string, jobs []string, limit time.Duration) error {
 	}
 	s, err := Start(sessionName(), h)
 	if err != nil {
+		mu.Unlock()
 		return err
 	}
 	defer s.Stop()
+	_, err = conn.Write([]byte("ready\n"))
+	mu.Unlock()
+	if err != nil {
+		return err
+	}
 	flush := time.NewTicker(200 * time.Millisecond)
 	defer flush.Stop()
 	for {

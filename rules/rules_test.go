@@ -43,7 +43,9 @@ func TestMatch(t *testing.T) {
 		{with("tls.status", "reset", "tls.control", "closed", "http.stub", "true"), "isp_stub"},                     // ER-Telecom: linkedin.com
 		{with("tls.status", "eof", "tls.control", "closed", "http.class", "fail", "http.status", "eof"), "unknown"}, // closes every name: not DPI
 		{with("tls.intercepted", "true"), "https_intercepted"},
-		{with("local.proxy", "on"), "proxy_in_way"},
+		{with("local.proxy", "on"), "all_ok"},
+		{with("br.problem", "true", "br.worst", "quic"), "unknown"},
+		{with("br.visible", "true", "br.status", "ok", "br.requests", "0"), "unknown"},
 		{with("http.class", "3xx", "http.status", "307", "http.redirect_blocked", "true", "local.proxy", "on", "br.status", "off"), "unknown"},
 		{with("http.class", "4xx", "http.status", "403", "http.challenge", "true"), "bot_check"},
 		{with("dns.system", "nxdomain", "dns.doh", "unavailable", "tcp.status", "skip", "tls.status", "skip"), "no_such_site"},
@@ -85,7 +87,7 @@ func TestMatch(t *testing.T) {
 		{with("http.challenge", "true", "br.antibot", "true", "br.slow_load", "true"), "bot_check"},
 		{with("br.blocked_page", "true", "br.page_title", "Похоже, нет соединения", "br.visible", "true"), "site_blocks_you"},
 		// a plain window loaded the page: whynet's own request meeting an anti-bot check doesn't matter
-		{with("http.class", "4xx", "http.status", "403", "http.challenge", "true", "br.visible", "true", "br.status", "ok", "br.requests", "903", "br.failed", "3"), "browser_ok"},
+		{with("http.class", "4xx", "http.status", "403", "http.challenge", "true", "br.visible", "true", "br.status", "ok", "br.main_response", "true", "br.requests", "903", "br.failed", "3"), "browser_ok"},
 		// files that came late: where the time went decides the advice; failures outrank lateness
 		{with("br.late", "true", "br.late_phase", "connect"), "content_late_loss"},
 		{with("br.late", "true", "br.late_phase", "tls"), "content_late_loss"},

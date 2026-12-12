@@ -127,11 +127,9 @@
   confidence: likely
   when: {tls.intercepted: true}
 
-# A system proxy is on and the direct way works: the browser goes through the proxy, so its
-# failures (ERR_PROXY_CONNECTION_FAILED, a reset) are the proxy's before anything else.
 - id: proxy_in_way
   confidence: likely
-  when: {local.proxy: "on", tls.status: ok, http.class: [2xx, 3xx], http.redirect_blocked: "!true"}
+  when: {local.proxy: "on", br.error: [net::ERR_PROXY_CONNECTION_FAILED, net::ERR_TUNNEL_CONNECTION_FAILED], tls.status: ok, http.class: [2xx, 3xx], http.redirect_blocked: "!true"}
 
 # The handshake passes, then the connection is reset on the request: DPI that lets the name through
 # and cuts later, or not on every connection. Live 2026-11-16, Flex Ltd. (AS21453): linkedin.com
@@ -228,6 +226,14 @@
   confidence: likely
   when: {own.clean: true}
 
+- id: unknown
+  confidence: likely
+  when: {br.visible: true, br.main_response: "!true"}
+
+- id: unknown
+  confidence: likely
+  when: {res.incomplete: true}
+
 # The browser's only failures are names no DNS knows: dead links in the page (youtube.com, live).
 - id: all_ok
   confidence: high
@@ -266,6 +272,10 @@
   confidence: high
   when: {tls.status: ok, http.class: [2xx, 3xx], http.redirect_blocked: "!true", br.status: [off, unavailable, error]}
 
+- id: unknown
+  confidence: likely
+  when: {br.problem: true}
+
 - id: all_ok
   confidence: high
   when: {tls.status: ok, http.class: [2xx, 3xx], http.redirect_blocked: "!true"}
@@ -273,7 +283,7 @@
 # The person's plain window loaded the page: whynet's own request being turned away doesn't matter.
 - id: browser_ok
   confidence: high
-  when: {br.visible: true, br.status: ok}
+  when: {br.visible: true, br.status: ok, br.main_response: true}
 
 # An anti-bot check (Cloudflare, Ozon, DDoS-Guard): a real browser passes it, so the site is reachable.
 - id: bot_check

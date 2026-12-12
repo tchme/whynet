@@ -208,9 +208,7 @@ func finishReport(text string, r map[string]string, data map[string]any, hide bo
 		}
 		replace := strings.NewReplacer(pairs...).Replace
 		site, isSite := data["check"].(*probe.Result)
-		if isSite {
-			text = maskSiteText(text)
-		}
+		text = maskSiteText(text)
 		text = replace(text)
 		buf, err := json.Marshal(data)
 		if err != nil {
@@ -225,7 +223,7 @@ func finishReport(text string, r map[string]string, data map[string]any, hide bo
 		if isSite {
 			detached["check"].(map[string]any)["input"] = maskSiteURL(strings.TrimSpace(site.Input), true)
 		}
-		data = maskValue(detached, replace, isSite).(map[string]any)
+		data = maskValue(detached, replace).(map[string]any)
 	}
 	if err := enc.Encode(data); err != nil {
 		raw.WriteString(err.Error())
@@ -233,29 +231,25 @@ func finishReport(text string, r map[string]string, data map[string]any, hide bo
 	return text + fmt.Sprintf("\n## %s\n\n````json\n%s````\n\n%s %s\n", r["raw"], raw.String(), r["footer"], Version)
 }
 
-func maskValue(value any, replace func(string) string, site bool) any {
+func maskValue(value any, replace func(string) string) any {
 	switch value := value.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(value))
 		for key, field := range value {
-			if site {
-				if s, ok := field.(string); ok && (key == "to" || key == "final_url" || strings.EqualFold(key, "Location")) {
-					out[key] = replace(maskSiteURL(s, false))
-					continue
-				}
-				key = maskSiteText(key)
+			if s, ok := field.(string); ok && (key == "to" || key == "final_url" || strings.EqualFold(key, "Location")) {
+				out[key] = replace(maskSiteURL(s, false))
+				continue
 			}
-			out[replace(key)] = maskValue(field, replace, site)
+			key = maskSiteText(key)
+			out[replace(key)] = maskValue(field, replace)
 		}
 		return out
 	case []any:
 		for i, field := range value {
-			value[i] = maskValue(field, replace, site)
+			value[i] = maskValue(field, replace)
 		}
 	case string:
-		if site {
-			value = maskSiteText(value)
-		}
+		value = maskSiteText(value)
 		return replace(value)
 	}
 	return value

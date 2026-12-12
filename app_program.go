@@ -83,7 +83,7 @@ func (a *App) RecordApp(exe string, udp bool) (*AppView, error) {
 		return nil, errors.New(a.t.UI["busy"])
 	}
 	done := make(chan struct{})
-	ctx, cancel := context.WithTimeout(a.ctx, appMaxRecord)
+	ctx, cancel := context.WithCancel(a.ctx)
 	a.running, a.appDone, a.appCancel, a.appCanceled = true, done, cancel, false
 	a.mu.Unlock()
 	defer func() {
@@ -93,14 +93,16 @@ func (a *App) RecordApp(exe string, udp bool) (*AppView, error) {
 		a.mu.Unlock()
 	}()
 
-	start := time.Now()
 	udpRes := probe.UDPRecording{State: "off"}
 	var udpRec *probe.UDPRecorder
 	stopUDP := func() probe.UDPRecording { return udpRes }
 	if udp {
-		udpRec, stopUDP = probe.StartUDP(start) // waits for the UAC answer
+		udpRec, stopUDP = probe.StartUDP() // waits for the UAC answer
 	}
-	servers, recorded, err := probe.RecordApp(ctx, exe, a.markers.Browsers, udpRec, done, func(s []probe.AppServer) {
+	start := time.Now()
+	recCtx, stopRec := context.WithTimeout(ctx, appMaxRecord)
+	defer stopRec()
+	servers, recorded, err := probe.RecordApp(recCtx, exe, a.markers.Browsers, udpRec, done, func(s []probe.AppServer) {
 		t := a.appTick(s, time.Since(start))
 		if udpRec != nil {
 			t.UDP = true
@@ -112,6 +114,9 @@ func (a *App) RecordApp(exe string, udp bool) (*AppView, error) {
 		runtime.EventsEmit(a.ctx, "app-tick", t)
 	})
 	udpRes = stopUDP()
+	if errors.Is(err, probe.ErrTCPTable) {
+		return nil, errors.New(a.t.App["tcp_unavailable"])
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s", locales.Fill(a.t.App["not_running"], map[string]string{"name": exe}))
 	}
@@ -231,15 +236,14 @@ func (a *App) udpView(s *probe.UDPServer) AppServerView {
 	case !s.Confirmed():
 		v.SeenTone = ""
 	}
-	if s.Tries == 0 {
-		return v // still recording
-	}
 	v.NameFrom = w["name_"+s.NameFrom]
 	if s.Name == "" {
 		v.NameFrom = w["name_none"]
 	}
 	v.Check, v.Tone = "—", v.SeenTone // whynet can't ask a UDP server itself: the dot follows what the program saw
 	switch {
+	case s.Tries == 0:
+		v.Ping = "—"
 	case s.Lost == s.Tries:
 		v.Ping = w["udp_ping_silent"]
 	default:

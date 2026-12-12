@@ -617,9 +617,6 @@ func (s *Session) Finish(ctx context.Context) Result {
 	case <-time.After(3 * time.Second):
 		errs["computer"] = "the computer's details did not come in time"
 	}
-	if res.WiFi != nil && len(res.WiFi.Last.SSID) >= 3 { // a shorter name would mask unrelated text
-		res.Mask[res.WiFi.Last.SSID] = "[wifi-name]"
-	}
 	if len(errs) > 0 {
 		res.Errors = errs
 	}

@@ -1,0 +1,46 @@
+# Diagnostics after 1.1
+
+## Windows changes and consent
+
+An older window could undo a newer change because it rebuilt the batch after confirmation.
+The window now retains a digest of the displayed journal. The executor checks it under the journal lock.
+Failure to acquire the lock stops every command, including DHCP and cache cleanup.
+An enabled proxy can change addresses between checks. Compare the address and the enabled flag.
+A cancelled proxy check provides no evidence for disabling it. Check physical connectivity separately
+from gateway selection so a missing route does not look like a disconnected cable.
+
+Verified with temporary journals, competing locks and synthetic adapter and proxy states in
+`internal/health/guards_windows_test.go`. Hosts round trips now use the production edit path.
+
+## Reports and window actions
+
+PAC queries survived export outside site mode. Clean URLs in every masked report, including JSON.
+Global SSID substitution missed short names and damaged unrelated text. Mask the Wi-Fi field
+on an export copy. The four modes are covered by `TestPACAndSSIDPrivacy`.
+
+An update could restart a busy window and a delayed HAR import could start a check after dismissal.
+Use the shared busy flag and check the original dialog after awaiting the read. Verified with
+`TestUpdateRespectsActiveCheck` and isolated JavaScript handlers with delayed responses.
+
+## Site and game evidence
+
+Timeouts looked like dead links, and empty logs or unexplained failures could give an all-clear.
+Require both resolvers to confirm a missing domain and a successful main response in visible mode.
+Require proxy-specific evidence before blaming the proxy. Include HTTP errors from HAR files
+without inferring that another browser succeeded. See `rules/site_evidence_test.go` and `TestMatch`.
+
+Independent spikes looked simultaneous. Disagreeing controls now give a partial result.
+Silent links cannot explain a lag or improve a latency comparison. Verified with
+`TestControlCoincidence` and `TestSilentLinkComparison`.
+
+## Program recordings
+
+Waiting for elevation consumed recording time. A connected helper could fail before starting ETW.
+Start the timer after preparation, require a ready line and report an unexpected disconnect.
+Reject a recording if no TCP table read succeeded. Test the protocol with a pipe in
+`TestHelperStartAndDisconnect`. Native elevation and real ETW capture require a separate manual run.
+
+A cancelled check still attempted pings and unsupported IPv6 pings looked lost.
+Skip unsupported probes and check cancellation before each attempt. Rank before active name
+lookups to limit them to 20 servers. Verify with synthetic traffic and call counts in
+`rules/measurements_test.go`.

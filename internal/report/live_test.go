@@ -21,7 +21,7 @@ func liveResult(t0 time.Time) *live.Result {
 		WiFi:   &live.WiFiSummary{Last: live.WiFi{Signal: 54, RSSI: -71, Channel: 6, Band: "2.4", SSID: "Ivanov_Home"}, AvgSignal: 54, MinSignal: 41, Readings: 360},
 		Lags:   []live.LagMark{{At: t0.Add(69 * time.Second), Spike: true, AgoS: 2.5, Link: live.Router, WorstMs: 412}, {At: t0.Add(170 * time.Second)}},
 		Local:  map[string]any{"os": "Windows 10 Home 22H2", "public": map[string]string{"ip": "95.24.13.7", "isp": "FLEX-AS", "asn": "AS21453", "country": "RU"}},
-		Mask:   map[string]string{"95.24.13.7": "95.24.x.x", "Ivanov_Home": "[wifi-name]"},
+		Mask:   map[string]string{"95.24.13.7": "95.24.x.x"},
 		Total:  450,
 		Errors: map[string]string{"computer": "late"},
 	}
@@ -113,7 +113,7 @@ func TestLivePrivateInputAndEscapedSSID(t *testing.T) {
 	res := liveResult(time.Now())
 	res.Input = "https://login:password@example.org/play?ticket=DEMO#fragment"
 	res.WiFi.Last.SSID = "My\"Home"
-	res.Mask[res.WiFi.Last.SSID] = "[wifi-name]"
+
 	res.Mask["true"] = "[user-name]"
 	md := LiveMarkdown(res, rules.Verdict{}, tx, true, nil)
 	for _, secret := range []string{"password", "DEMO", "fragment", "My\"Home", "My\\\"Home"} {

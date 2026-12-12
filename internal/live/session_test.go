@@ -101,7 +101,7 @@ func TestSessionStandIn(t *testing.T) {
 	if len(res.Trace) < 3 || res.Trace[0].Addr != ipRouter.String() || res.Trace[2].Network != "TEST-NET" {
 		t.Errorf("trace: %+v", res.Trace)
 	}
-	if res.WiFi == nil || res.WiFi.AvgSignal != 54 || res.Mask["HomeNet"] == "" {
+	if res.WiFi == nil || res.WiFi.AvgSignal != 54 || res.Mask["HomeNet"] != "" || res.WiFi.Last.SSID != "HomeNet" {
 		t.Errorf("wifi: %+v mask %v", res.WiFi, res.Mask)
 	}
 	if len(res.Lags) != 1 || res.Local["os"] != "test" || res.Errors != nil {

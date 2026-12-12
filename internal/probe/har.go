@@ -229,7 +229,7 @@ func ownFiles(entries []harEntry, m Markers) []*OwnFile {
 				continue // beacons and long polls stay open by design
 			}
 			f.What = "none" // still open when the record was copied, or never sent (Firefox)
-		case e.Response.Status >= 500:
+		case e.Response.Status >= 400:
 			f.What, f.Error = "failed", "HTTP "+strconv.Itoa(e.Response.Status)
 		case float64(f.Ms) >= lateAfter*1000 && slices.Contains(lateKinds, f.Kind) && f.Kind != "media":
 			f.What, f.Phases = "late", ph

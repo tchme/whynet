@@ -7,6 +7,10 @@
   confidence: high
   when: {live.too_short: true}
 
+- id: live_partial
+  confidence: high
+  when: {live.internet: partial}
+
 - id: live_router_silent
   confidence: likely
   when: {live.router: [silent, none]}

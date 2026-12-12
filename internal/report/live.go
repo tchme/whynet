@@ -151,6 +151,11 @@ func fmtMs(v float64) string {
 func LiveMarkdown(res *live.Result, v rules.Verdict, t *locales.Texts, hide bool, prev *live.Result) string {
 	if hide {
 		copy := *res
+		if res.WiFi != nil {
+			wifi := *res.WiFi
+			wifi.Last.SSID = "[wifi-name]"
+			copy.WiFi = &wifi
+		}
 		copy.Input = maskSiteURL(strings.TrimSpace(res.Input), true)
 		res = &copy
 	}

@@ -197,9 +197,9 @@ func programPIDs(exe string, browsers []string) map[uint32]bool {
 
 // StartUDP starts recording UDP through package etw: a UAC prompt unless whynet already runs as
 // administrator. Pass rec to RecordApp (nil when it could not start); stop ends it and returns
-// the recording, with State "declined" or "failed" when it never started.
-func StartUDP(start time.Time) (rec *UDPRecorder, stop func() UDPRecording) {
-	rec = NewUDPRecorder(start)
+// the recording. A failed start or an unexpected disconnect is reported as failed.
+func StartUDP() (rec *UDPRecorder, stop func() UDPRecording) {
+	rec = NewUDPRecorder(time.Time{})
 	end, err := etw.Stream(etw.Handlers{Packet: func(p etw.Packet) { rec.Add(p.Time, p.PID, p.Remote, p.Size, p.Recv) }},
 		3*time.Minute) // a recording is 2 minutes at most; the helper must outlive it
 	if err != nil {
@@ -210,10 +210,14 @@ func StartUDP(start time.Time) (rec *UDPRecorder, stop func() UDPRecording) {
 		return nil, func() UDPRecording { return UDPRecording{State: state, Error: err.Error()} }
 	}
 	return rec, func() UDPRecording {
-		end()
+		if err := end(); err != nil {
+			return UDPRecording{State: "failed", Error: err.Error()}
+		}
 		return UDPRecording{State: "recorded", Servers: rec.Result()}
 	}
 }
+
+var ErrTCPTable = errors.New("could not read TCP connections")
 
 // RecordApp follows the program's TCP connections until done closes or ctx ends, reading the
 // table every 250 ms; progress (may be nil) gets the servers so far about once a second. udp (may
@@ -225,9 +229,18 @@ func RecordApp(ctx context.Context, exe string, browsers []string, udp *UDPRecor
 		return nil, 0, errors.New("the program is not running: " + exe)
 	}
 	if udp != nil {
-		udp.SetPIDs(pids)
+		udp.mu.Lock()
+		udp.start, udp.pids = start, pids
+		udp.mu.Unlock()
 	}
 	r := newRecorder()
+	sampled := false
+	finish := func() ([]*AppServer, time.Duration, error) {
+		if !sampled {
+			return nil, 0, ErrTCPTable
+		}
+		return r.result(time.Now()), time.Since(start), nil
+	}
 	tick := time.NewTicker(appPoll)
 	defer tick.Stop()
 	lastProcs, lastProgress := start, start
@@ -243,6 +256,7 @@ func RecordApp(ctx context.Context, exe string, browsers []string, udp *UDPRecor
 			lastProcs = now
 		}
 		if rows, err := tcpTable(); err == nil {
+			sampled = true
 			r.add(now, rows, pids)
 		}
 		if progress != nil && now.Sub(lastProgress) >= time.Second {
@@ -251,9 +265,9 @@ func RecordApp(ctx context.Context, exe string, browsers []string, udp *UDPRecor
 		}
 		select {
 		case <-ctx.Done():
-			return r.result(time.Now()), time.Since(start), nil
+			return finish()
 		case <-done:
-			return r.result(time.Now()), time.Since(start), nil
+			return finish()
 		case <-tick.C:
 		}
 	}

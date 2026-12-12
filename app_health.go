@@ -77,7 +77,7 @@ func (h *healthState) latest() (*health.Result, []rules.Rule) {
 }
 
 func (a *App) healthReport(h *healthState, hide bool) (string, string) {
-	_, issues, _ := health.InspectUndo()
+	_, issues, _, _ := health.InspectUndo()
 	return report.HealthMarkdown(h.res, h.finds, h.batches, h.after, h.afterF, a.t, hide, issues...), report.HealthFileName(h.res)
 }
 
@@ -214,7 +214,8 @@ func (a *App) healthView(h *healthState, bt report.HealthBatch, previous []rules
 	cur, finds := h.latest()
 	facts := cur.Facts()
 	v := &HealthView{After: after, Declined: bt.Declined}
-	actions, issues, available := health.InspectUndo()
+	actions, issues, available, version := health.InspectUndo()
+	h.plan.Journal = version
 	issues = append(issues, bt.UndoIssues...)
 	for _, act := range actions {
 		v.UndoList = append(v.UndoList, HealthOutcomeView{Text: report.HealthAction(a.t, act, facts, false),

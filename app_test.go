@@ -151,3 +151,18 @@ func TestLiveRemainsBusyUntilCleanup(t *testing.T) {
 		t.Fatal("still busy after cleanup")
 	}
 }
+
+func TestUpdateRespectsActiveCheck(t *testing.T) {
+	a, err := NewApp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.running = true
+	if err := a.Update(); err == nil || err.Error() != a.t.UI["busy"] || !a.running {
+		t.Fatal("update entered a busy app")
+	}
+	a.running = false
+	if err := a.Update(); err == nil || a.running {
+		t.Fatal("failed update kept the app busy")
+	}
+}

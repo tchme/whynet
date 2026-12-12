@@ -53,9 +53,13 @@ const state = {
   health: freshHealth(),
 };
 
+function checkBusy() {
+  return state.phase === 'running' || liveBusy() || ['recording', 'checking'].includes(state.app.phase) || healthBusy() || !!state.ownModal;
+}
+
 function updateHTML() {
   const u = state.update, ui = state.ui;
-  if (!u) return '';
+  if (!u || checkBusy()) return '';
   if (state.updating) return `<div class="update" role="status">${esc(fill(ui.update_busy, u))}</div>`;
   return `<div class="update" role="status"><span>${esc(fill(ui.update_text, u))}</span>
     <span class="actions"><button class="btn primary" data-act="update-yes">${esc(ui.update_yes)}</button>
@@ -1019,7 +1023,7 @@ function render() {
       + (state.phase === 'done' ? moreBarHTML() : '') + (state.details && state.phase === 'done' ? detailsHTML() : '');
   out.innerHTML = `<div class="content" id="content">${updateHTML()}${live ? liveHTML() : app ? appHTML() : hm ? healthHTML() : site}</div>`
     + (state.modal ? modalHTML() : '') + (state.ownModal ? ownModalHTML() : '');
-  const busy = state.phase === 'running' || liveBusy() || ['recording', 'checking'].includes(state.app.phase) || healthBusy();
+  const busy = state.updating || checkBusy();
   checkBtn.disabled = busy;
   input.setAttribute('aria-label', live ? state.L.placeholder : app ? state.A.placeholder : state.ui.site_title);
   input.disabled = (live || app) && busy;
@@ -1169,12 +1173,18 @@ function showView(view) {
 }
 
 // A record pasted, picked or dropped: read it, then compare it with whynet's check (of its site, first, when needed).
-async function readOwn(reading) {
+let ownReadPending = false;
+async function readOwn(read) {
   const m = state.ownModal;
-  if (!m || m.status === 'reading') return;
+  if (!m || m.status === 'reading' || ownReadPending) return;
+  ownReadPending = true;
   let info;
-  try { info = await reading; } catch (err) { Object.assign(m, { status: 'warn', msg: err?.message ?? String(err) }); render(); return; }
-  if (!info?.site) return; // the file dialog was cancelled
+  try { info = await read(); }
+  catch (err) {
+    if (m === state.ownModal) { Object.assign(m, { status: 'warn', msg: err?.message ?? String(err) }); render(); }
+    return;
+  } finally { ownReadPending = false; }
+  if (m !== state.ownModal || !info?.site) return;
   if (info.recheck) { state.ownModal = null; running(info.site, false); }
   else { Object.assign(m, { status: 'reading', msg: fill(state.ui.own_reading, info) }); render(); }
   try {
@@ -1233,6 +1243,7 @@ out.addEventListener('click', async e => {
   else if (act === 'peak') showSample(el.dataset.index);
   else if (act === 'update-no') { state.update = null; render(); }
   else if (act === 'update-yes') {
+    if (checkBusy() || state.updating || !state.update) return;
     state.updating = true; render();
     try { await Update(); } // on success the app restarts into the new version
     catch (err) { const v = state.update.version; Object.assign(state, { update: null, updating: false }); render(); toast(fill(state.ui.update_failed, { error: err?.message ?? err, version: v })); }
@@ -1243,8 +1254,8 @@ out.addEventListener('click', async e => {
   else if (act === 'own-close' || (act === 'own-backdrop' && e.target === el)) {
     if (state.ownModal?.status !== 'reading') { state.ownModal = null; render(); }
   }
-  else if (act === 'own-paste') readOwn(PasteHAR());
-  else if (act === 'own-pick') readOwn(PickHAR());
+  else if (act === 'own-paste') readOwn(PasteHAR);
+  else if (act === 'own-pick') readOwn(PickHAR);
   else if (act === 'finish') { el.disabled = true; FinishBrowser(); }
   else if (act === 'app-pick') {
     const p = state.app.list.find(x => x.exe === el.dataset.exe);
@@ -1311,11 +1322,12 @@ document.addEventListener('keydown', e => {
 document.addEventListener('paste', e => {
   if (!state.ownModal) return;
   e.preventDefault();
-  readOwn(ReadHAR(e.clipboardData?.getData('text') ?? ''));
+  const text = e.clipboardData?.getData('text') ?? '';
+  readOwn(() => ReadHAR(text));
 });
 
 // A .har file dropped on the window while the record dialog is open.
-OnFileDrop((x, y, paths) => { if (state.ownModal && paths?.length) readOwn(ReadHARFile(paths[0])); }, false);
+OnFileDrop((x, y, paths) => { if (state.ownModal && paths?.length) readOwn(() => ReadHARFile(paths[0])); }, false);
 
 Info().then(info => {
   Object.assign(state, { ui: info.ui, L: info.live || {}, A: info.app || {}, H: info.health || {}, version: info.version, blank: info.steps, steps: info.steps,

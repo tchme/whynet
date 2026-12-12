@@ -61,7 +61,7 @@ const testNetlog = `{"constants":{"logEventTypes":{"REQUEST_ALIVE":2,"URL_REQUES
 "events": [
 {"params":{"url":"https://edge.microsoft.com/x","network_isolation_key":"null null"},"phase":1,"source":{"id":1,"type":1},"time":"1000","type":136},
 {"params":{"url":"https://ozon.ru/","network_isolation_key":"https://ozon.ru https://ozon.ru","request_type":"main frame"},"phase":1,"source":{"id":2,"type":1},"time":"1000","type":136},
-{"params":{},"phase":0,"source":{"id":2,"type":1},"time":"1100","type":245},
+{"params":{"headers":["HTTP/1.1 200 OK"]},"phase":0,"source":{"id":2,"type":1},"time":"1100","type":245},
 {"params":{"byte_count":5000},"phase":0,"source":{"id":2,"type":1},"time":"1200","type":150},
 {"params":{},"phase":2,"source":{"id":2,"type":1},"time":"1300","type":2},
 {"params":{"url":"https://cdn.ozone.ru/a.js","network_isolation_key":"https://ozon.ru https://ozon.ru"},"phase":1,"source":{"id":3,"type":1},"time":"1400","type":136},
@@ -76,6 +76,9 @@ func TestNetlogParser(t *testing.T) {
 	n := newNetlogParser("www.ozon.ru")
 	for _, l := range strings.Split(testNetlog, "\n") {
 		n.line([]byte(l))
+	}
+	if !n.mainOK || n.mainID != "2" {
+		t.Fatal("missing main document response")
 	}
 	r := n.agg.result()
 	if r.Requests != 4 || r.Failed != 2 {

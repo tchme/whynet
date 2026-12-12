@@ -20,19 +20,20 @@ import (
 
 // BrowserResult is what a real browser saw while loading the page: every request and how it ended.
 type BrowserResult struct {
-	Status   string              `json:"status"` // ok, nav_failed, unavailable, error
-	Browser  string              `json:"browser,omitempty"`
-	Error    string              `json:"error,omitempty"`
-	Title    string              `json:"title,omitempty"` // the page title the browser ended on
-	text     string              // start of the page's visible text: matched against markers, never reported (may be personal)
-	Visible  bool                `json:"visible,omitempty"`
-	DomMs    int64               `json:"dom_ms,omitempty"`  // navigation to "page parsed and shown"; 0: never
-	LoadMs   int64               `json:"load_ms,omitempty"` // navigation to the load event; 0: never
-	Requests int                 `json:"requests"`
-	Failed   int                 `json:"failed"`
-	Hosts    []*BrowserHost      `json:"hosts,omitempty"`
-	Slow     []*SlowFile         `json:"slow,omitempty"` // failed first, then the slowest
-	files    map[string]fileSeen // by address without the query: for comparing with the person's own browser
+	MainResponse bool                `json:"main_response,omitempty"`
+	Status       string              `json:"status"` // ok, nav_failed, unavailable, error
+	Browser      string              `json:"browser,omitempty"`
+	Error        string              `json:"error,omitempty"`
+	Title        string              `json:"title,omitempty"` // the page title the browser ended on
+	text         string              // start of the page's visible text: matched against markers, never reported (may be personal)
+	Visible      bool                `json:"visible,omitempty"`
+	DomMs        int64               `json:"dom_ms,omitempty"`  // navigation to "page parsed and shown"; 0: never
+	LoadMs       int64               `json:"load_ms,omitempty"` // navigation to the load event; 0: never
+	Requests     int                 `json:"requests"`
+	Failed       int                 `json:"failed"`
+	Hosts        []*BrowserHost      `json:"hosts,omitempty"`
+	Slow         []*SlowFile         `json:"slow,omitempty"` // failed first, then the slowest
+	files        map[string]fileSeen // by address without the query: for comparing with the person's own browser
 }
 
 type fileSeen struct {
@@ -158,6 +159,9 @@ func (p *prober) browser(s *Step) {
 	}
 	switch {
 	case r.Visible:
+		if r.MainResponse {
+			s.Facts["br.main_response"] = "true"
+		}
 		s.Facts["br.visible"] = "true" // a plain window has no page timings: the person saw them
 	case r.DomMs == 0:
 		s.Facts["br.loaded"] = "false"

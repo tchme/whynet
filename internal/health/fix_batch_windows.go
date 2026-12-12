@@ -1,6 +1,7 @@
 package health
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -58,15 +59,23 @@ func elevatedFixSession() (fixSession, error) {
 	}}, nil
 }
 
+func journalVersion(entries []undoEntry) string {
+	raw, err := json.Marshal(entries)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(raw))
+}
+
 // InspectUndo reports the batch that an undo would consider, including any journal problems.
-func InspectUndo() (actions []Action, issues []UndoIssue, available bool) {
+func InspectUndo() (actions []Action, issues []UndoIssue, available bool, version string) {
 	path, err := undoPath()
 	if err != nil {
-		return nil, []UndoIssue{{Reason: err.Error()}}, false
+		return nil, []UndoIssue{{Reason: err.Error()}}, false, ""
 	}
 	entries, err := readUndo(path)
 	if err != nil {
-		return nil, []UndoIssue{{Reason: err.Error()}}, false
+		return nil, []UndoIssue{{Reason: err.Error()}}, false, ""
 	}
 	seen := map[string]bool{}
 	live := false
@@ -84,7 +93,7 @@ func InspectUndo() (actions []Action, issues []UndoIssue, available bool) {
 			available = true
 		}
 	}
-	return actions, issues, available && !live
+	return actions, issues, available && !live, journalVersion(entries)
 }
 
 func (e undoEntry) pendingLive() bool { return e.Pending != "" && e.Owner.PID != 0 && e.Owner.live() }
@@ -96,16 +105,22 @@ func Execute(plan Plan, undo bool, m probe.Markers, progress func(int, Outcome))
 	if err != nil {
 		return nil, false, []UndoIssue{{Reason: err.Error()}}
 	}
+	if undo && plan.Journal == "" {
+		return nil, false, []UndoIssue{{Reason: "missing undo confirmation"}}
+	}
 	return executeBatch(path, plan, undo, localFixSession(m), elevatedFixSession, etw.Elevated(), undoEligibility, progress)
 }
 
 func executeBatch(path string, plan Plan, undo bool, local fixSession, elevate func() (fixSession, error), elevated bool,
 	eligible func(undoEntry) (string, error), progress func(int, Outcome)) (outs []Outcome, declined bool, issues []UndoIssue) {
 	unlock, storageErr := lockUndo(path)
-	var entries []undoEntry
-	if storageErr == nil {
-		defer unlock()
-		entries, storageErr = readUndo(path)
+	if storageErr != nil {
+		return nil, false, []UndoIssue{{Reason: storageErr.Error()}}
+	}
+	defer unlock()
+	entries, storageErr := readUndo(path)
+	if undo && storageErr == nil && plan.Journal != "" && plan.Journal != journalVersion(entries) {
+		return nil, false, []UndoIssue{{Reason: "undo journal changed since confirmation"}}
 	}
 	if storageErr != nil {
 		issues = append(issues, UndoIssue{Reason: storageErr.Error()})

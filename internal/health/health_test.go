@@ -186,17 +186,18 @@ func TestStaleLines(t *testing.T) {
 }
 
 func TestHostsCommentRoundTrip(t *testing.T) {
-	now := time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC)
-	off, n := commentHosts(hostsSample, []string{"149.154.167.220 telegram.me", "absent line"}, now)
-	if n != 1 || !strings.Contains(off, "# [whynet 2026-11-17] 149.154.167.220 telegram.me\r\n") {
-		t.Fatalf("comment: %d\n%s", n, off)
+	marker := "# [whynet test] "
+	lines := []string{"149.154.167.220 telegram.me"}
+	off, ok := prepareHostEdit([]byte(hostsSample), lines, marker, false)
+	if !ok || !strings.Contains(string(off), "# [whynet test] 149.154.167.220 telegram.me\r\n") {
+		t.Fatalf("comment: %t\n%s", ok, off)
 	}
-	if parseHosts(off)[1].Names[0] == "telegram.me" {
+	if parseHosts(string(off))[1].Names[0] == "telegram.me" {
 		t.Error("the commented line must not be active")
 	}
-	back, n := uncommentHosts(off, []string{"149.154.167.220 telegram.me"})
-	if n != 1 || back != hostsSample {
-		t.Errorf("uncomment must give the file back byte for byte: %d\n%q", n, back)
+	back, ok := prepareHostEdit(off, lines, marker, true)
+	if !ok || string(back) != hostsSample {
+		t.Errorf("round trip: %q", back)
 	}
 }
 
@@ -282,12 +283,7 @@ func TestMakePlan(t *testing.T) {
 	if p := MakePlan(fakeResult(), []string{"proxy_off"}); len(p.Actions) != 2 || slices.ContainsFunc(p.Actions, Action.Admin) {
 		t.Errorf("proxy only: %+v", p.Actions)
 	}
-	// Undo takes back only what went through, newest first.
-	outs := []Outcome{{Action: p.Actions[0], OK: true}, {Action: p.Actions[1], OK: false}, {Action: p.Actions[2], OK: true}}
-	undo := UndoPlan(p, outs)
-	if len(undo) != 2 || undo[0].ID != "tcp_global" || undo[1].ID != "proxy_enable" || undo[1].Value != "1" {
-		t.Errorf("undo plan: %+v", undo)
-	}
+
 }
 
 func TestValidate(t *testing.T) {

@@ -289,7 +289,7 @@ func (a *App) compare(before, after *live.Result) *CompareView {
 		return ctl
 	}
 	b, n := pick(before), pick(after)
-	if b == nil || n == nil || b.ID != n.ID {
+	if b == nil || n == nil || b.ID != n.ID || b.Addr != n.Addr || b.StandIn != n.StandIn {
 		return nil
 	}
 	ms := func(v float64) string {
@@ -307,6 +307,17 @@ func (a *App) compare(before, after *live.Result) *CompareView {
 	if before.Frames != nil && after.Frames != nil {
 		cv.Rows = append(cv.Rows, row("row_stalls", float64(before.Frames.StallsTotal), float64(after.Frames.StallsTotal),
 			func(v float64) string { return strconv.Itoa(int(v)) }))
+	}
+	for i := range 2 {
+		row := &cv.Rows[i]
+		if b.State == "silent" || b.Sent == b.Lost {
+			row.Before = "—"
+			row.Better, row.Worse = false, false
+		}
+		if n.State == "silent" || n.Sent == n.Lost {
+			row.After = "—"
+			row.Better, row.Worse = false, false
+		}
 	}
 	return cv
 }

@@ -225,8 +225,8 @@ func (p *prober) checkUDP(s *Step, u UDPRecording, cache map[string]string) {
 	if u.State != "recorded" || len(u.Servers) == 0 {
 		udpFacts(s.Facts, u)
 		s.Status = "skip"
-		if u.State == "recorded" {
-			s.Status = "warn" // recorded, and the program sent no UDP at all
+		if u.State == "recorded" || u.State == "failed" {
+			s.Status = "warn"
 		}
 		return
 	}
@@ -261,11 +261,15 @@ func (p *prober) checkUDP(s *Step, u UDPRecording, cache map[string]string) {
 			if ip != "" && p.env.ASN != nil {
 				srv.ASN, srv.Owner = p.env.ASN(p.ctx, ip)
 			}
-			if p.env.Echo != nil {
+			ipAddr, err := netip.ParseAddr(srv.IP)
+			if p.env.Echo != nil && err == nil && ipAddr.Is4() {
 				var rtts []float64
 				for range pingTries {
+					if p.ctx.Err() != nil {
+						break
+					}
 					srv.Tries++
-					if d, ok := p.env.Echo(netip.MustParseAddr(srv.IP), time.Second); ok {
+					if d, ok := p.env.Echo(ipAddr, time.Second); ok {
 						rtts = append(rtts, float64(d.Milliseconds()))
 					} else {
 						srv.Lost++

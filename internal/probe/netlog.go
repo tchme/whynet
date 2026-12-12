@@ -27,7 +27,9 @@ type netlogParser struct {
 	ready                                 bool
 	urlRequest, start, alive, headers, rd int // source and event type ids from the log's constants
 	errNames                              map[int]string
-	site                                  string       // registrable domain of the page under check
+	site                                  string // registrable domain of the page under check
+	mainOK                                bool
+	mainID                                string
 	ignored                               map[int]bool // requests of other top sites: the browser's own traffic
 	agg                                   *cdpAgg
 }
@@ -82,11 +84,12 @@ func (n *netlogParser) line(b []byte) {
 	ts := ms / 1000
 	n.agg.lastTs = max(n.agg.lastTs, ts)
 	var p struct {
-		URL         string `json:"url"`
-		NIK         string `json:"network_isolation_key"`
-		RequestType string `json:"request_type"`
-		NetError    int    `json:"net_error"`
-		ByteCount   int64  `json:"byte_count"`
+		URL         string   `json:"url"`
+		NIK         string   `json:"network_isolation_key"`
+		RequestType string   `json:"request_type"`
+		Headers     []string `json:"headers"`
+		NetError    int      `json:"net_error"`
+		ByteCount   int64    `json:"byte_count"`
 	}
 	json.Unmarshal(ev.Params, &p)
 	id := strconv.Itoa(ev.Source.ID)
@@ -106,6 +109,10 @@ func (n *netlogParser) line(b []byte) {
 			r = &cdpReq{start: ts}
 			n.agg.reqs[id] = r
 			n.agg.order = append(n.agg.order, id)
+		}
+		if p.RequestType == "main frame" {
+			n.mainID = id
+			n.mainOK = false
 		}
 		r.url, r.host, r.kind = p.URL, strings.ToLower(u.Hostname()), urlKind(u, p.RequestType) // a redirect moves on to the new URL
 		return
@@ -128,6 +135,13 @@ func (n *netlogParser) line(b []byte) {
 			r.done, r.end = true, ts
 		}
 	case n.headers:
+		if id == n.mainID && len(p.Headers) > 0 {
+			fields := strings.Fields(p.Headers[0])
+			if len(fields) > 1 {
+				code, _ := strconv.Atoi(fields[1])
+				n.mainOK = code >= 200 && code < 300 || code == 304
+			}
+		}
 		r.responded, r.headers = true, ts
 	case n.rd:
 		r.bytes += p.ByteCount
@@ -246,6 +260,9 @@ wait:
 	}
 	tail.read()
 	res = tail.p.agg.result()
+	if main := tail.p.agg.reqs[tail.p.mainID]; main != nil {
+		res.MainResponse = tail.p.mainOK && main.responded && !main.aborted && main.failed == ""
+	}
 	res.Browser, res.Visible, res.Title = filepath.Base(exe), true, pageTitle(title)
 	return res
 }

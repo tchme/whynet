@@ -99,6 +99,15 @@ func (a *App) CheckUpdate() *update.Release {
 // Update installs the release CheckUpdate found and restarts into it. When that fails, it opens
 // the release page for a manual download and returns the error; the old exe keeps working.
 func (a *App) Update() error {
+	if !a.begin() {
+		return errors.New(a.t.UI["busy"])
+	}
+	installed := false
+	defer func() {
+		if !installed {
+			a.end()
+		}
+	}()
 	a.mu.Lock()
 	rel := a.pending
 	a.mu.Unlock()
@@ -126,6 +135,7 @@ func (a *App) Update() error {
 		}
 		return err
 	}
+	installed = true
 	runtime.Quit(a.ctx)
 	return nil
 }

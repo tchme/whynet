@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"errors"
 	"io"
 	"maps"
 	"net"
@@ -246,6 +247,9 @@ func (p *prober) content(s *Step) {
 			continue
 		}
 		switch {
+		case h.Result == "error" && !browserOK[h.Host]:
+			s.Facts["res.incomplete"] = "true"
+			s.Status = "warn"
 		case h.Result == "stall":
 			stalled = append(stalled, h.Host)
 		case h.Result == "slow":
@@ -337,8 +341,10 @@ func (p *prober) checkHost(h *HostCheck) {
 	if dnsClass(ips, err) != "ok" {
 		if doh, derr := p.env.DoH(p.ctx, h.Host); derr == nil && len(doh.IPs) > 0 {
 			h.Result, h.Detail = "dns", "system DNS: "+dnsClass(ips, err)+"; DoH: "+doh.IPs[0]
+		} else if dnsClass(ips, err) == "nxdomain" && errors.Is(derr, ErrNXDomain) {
+			h.Result, h.Detail = "gone", errText(err)
 		} else {
-			h.Result, h.Detail = "gone", errText(err) // a dead link, not a network problem
+			h.Result, h.Detail = "error", errText(err)
 		}
 		return
 	}

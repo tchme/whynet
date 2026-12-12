@@ -204,6 +204,9 @@ func desiredState(a Action, s fixState) fixState {
 }
 
 func stateMatchesAction(s fixState, a Action) bool {
+	if a.ID == "proxy_enable" && a.ExpectedProxy != "" && s.Target != a.ExpectedProxy {
+		return false
+	}
 	x := desiredState(a, s)
 	return s.Value == x.Value && slices.Equal(s.Values, x.Values) && (a.ID != "pac_set" || a.Value != "" || s.Kind == 0)
 }
