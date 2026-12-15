@@ -89,6 +89,15 @@ func TestLiveMarkdown(t *testing.T) {
 	if n := len(md); n > 150<<10 {
 		t.Errorf("1-hour report with a comparison is %d KB", n>>10)
 	}
+	// A recording that broke off says so under any verdict, and the report names the second.
+	res.Frames.EndS = 754
+	if cut := LiveExtras(tx, res, "live_pc_frames"); !strings.Contains(strings.Join(cut, "\n"), "прервалась на 12:34") {
+		t.Errorf("no line about the break: %v", cut)
+	}
+	if md := LiveMarkdown(res, v, tx, true, nil); !strings.Contains(md, "broke off at 754.0 s") {
+		t.Error("the report does not name the break")
+	}
+	res.Frames.EndS = 0
 	// The computer's verdict says it all: no extra frames line. Frames asked for but declined: a line why.
 	if pc := LiveExtras(tx, res, "live_pc_frames"); strings.Contains(strings.Join(pc, "\n"), "cs2.exe") {
 		t.Errorf("extras repeat the verdict: %v", pc)

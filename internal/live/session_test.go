@@ -175,6 +175,62 @@ func TestSessionNoRouterAndCancel(t *testing.T) {
 	s.Cancel() // twice is fine
 }
 
+// A frame stream whose stop gives an error broke off: the error is kept and the analysis told; a clean
+// stop leaves both alone.
+func TestSessionBrokenFrames(t *testing.T) {
+	for _, broken := range []bool{true, false} {
+		env := testEnv(fakeNet{}, wifiAdapter, 5)
+		var onFrame func(uint32, time.Time)
+		stopped := 0
+		env.Foreground = func() string { return "game.exe" }
+		env.ExeName = func(uint32) string { return "game.exe" }
+		env.Frames = func(f func(uint32, time.Time)) (func() error, error) {
+			onFrame = f
+			return func() error {
+				stopped++
+				if broken {
+					return errors.New("EOF")
+				}
+				return nil
+			}, nil
+		}
+		s, err := Start(context.Background(), env, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitTicks(s, 20)
+		onFrame(1, time.Now())
+		res := s.Finish(context.Background())
+		if stopped != 1 {
+			t.Errorf("broken %v: the stream was stopped %d times", broken, stopped)
+		}
+		if got := strings.Contains(res.Errors["frames"], "broke off: EOF"); got != broken {
+			t.Errorf("broken %v: errors %v", broken, res.Errors)
+		}
+		want := map[bool]string{true: "failed", false: "no_game"}[broken] // no game in front for 30 s either way
+		if res.Facts["live.frames"] != want {
+			t.Errorf("broken %v: live.frames = %q, want %q", broken, res.Facts["live.frames"], want)
+		}
+	}
+}
+
+// The live fps goes away when no frame of any program came for a few seconds.
+func TestUpdateDropsStaleFPS(t *testing.T) {
+	for _, c := range []struct {
+		last time.Duration
+		want bool
+	}{{9 * time.Second, true}, {2 * time.Second, false}} {
+		var got Progress
+		s := &Session{env: Env{Tick: 500 * time.Millisecond, Timeout: time.Second}, started: time.Now().Add(-10 * time.Second), lastFrame: c.last,
+			runFrames: map[string]*runFrames{"game.exe": {front: 100, avgMs: 7}}, fgNow: "game.exe", running: running{own: map[string]int{}},
+			onUpdate: func(p Progress) { got = p }}
+		s.update(1)
+		if got.Game == nil || (got.Game.FPS > 0) != c.want {
+			t.Errorf("last frame at %v: %+v", c.last, got.Game)
+		}
+	}
+}
+
 func TestReadRoute(t *testing.T) {
 	hops := []Hop{
 		{TTL: 1, Addr: "192.168.1.1", Sent: 100, Median: 2},

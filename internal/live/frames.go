@@ -20,6 +20,7 @@ const (
 	minFront    = 30 * time.Second // less time in front with frames: no game was seen
 	stallsBar   = 3                // this many stalls make a verdict
 	dwmExe      = "dwm.exe"        // the desktop compositor presents all the time; never the game
+	framesStale = 3 * time.Second  // no frame of any program for this long: the live fps is dropped (ETW flushes every second)
 )
 
 // FramesSummary is the game's frames over the session.
@@ -36,6 +37,7 @@ type FramesSummary struct {
 	StallsNet   int     `json:"stalls_net"` // at a moment the network jumped too
 	StallsCPU   int     `json:"stalls_cpu"` // at CPU ≥ CPUBusy
 	Pauses      []Stall `json:"pauses,omitempty"`
+	EndS        float64 `json:"end_s,omitempty"` // the recording broke off here (seconds from the start); 0 when it ran to the end
 }
 
 // Stall is a moment the game's picture froze (or a pause: a gap over 2 s).
@@ -67,7 +69,14 @@ func analyzeFrames(r recording, n int, netTrouble []bool, facts map[string]strin
 		return nil, nil
 	}
 	tickOf := func(d time.Duration) int { return int(d / r.tick) }
-	front := func(exe string, t int) bool { return t >= 0 && t < n && t < len(r.fg) && r.fg[t] == exe }
+	// A stream that ended before the recording did (the helper died) says nothing about the game after
+	// its last frame: those ticks count as "unknown", like a game not in front. A stream that ended
+	// within the last tick (the one-hour cap, a late finish) is no break.
+	end, cut := n, r.framesCut && tickOf(r.framesEnd) < n
+	if cut {
+		end = tickOf(r.framesEnd) // the last, partial tick is left out
+	}
+	front := func(exe string, t int) bool { return t >= 0 && t < end && t < len(r.fg) && r.fg[t] == exe }
 
 	// The game: the most frames presented while its own window was in front.
 	game, best := "", 0
@@ -99,6 +108,9 @@ func analyzeFrames(r recording, n int, netTrouble []bool, facts map[string]strin
 	}
 	if game == "" || time.Duration(frameTicksN)*r.tick < minFront {
 		facts["live.frames"] = "no_game"
+		if cut { // the game may have been in front after the break: that is not "no game"
+			facts["live.frames"] = "failed"
+		}
 		return nil, nil
 	}
 
@@ -161,7 +173,10 @@ func analyzeFrames(r recording, n int, netTrouble []bool, facts map[string]strin
 		}
 	}
 
-	s := &FramesSummary{Exe: game, FrontPct: pct(frontTicks, n), Frames: len(gaps)}
+	s := &FramesSummary{Exe: game, FrontPct: pct(frontTicks, end), Frames: len(gaps)} // end > 0: a game was found in front before it
+	if cut {
+		s.EndS = float64(end) * r.tick.Seconds()
+	}
 	if len(all) > 0 {
 		sum := 0.0
 		for _, v := range all {
@@ -220,6 +235,9 @@ func analyzeFrames(r recording, n int, netTrouble []bool, facts map[string]strin
 	facts["live.frames_fps_median"] = strconv.Itoa(int(math.Round(s.FPSMedian)))
 	facts["live.frames_fps_low1"] = strconv.Itoa(int(math.Round(s.FPSLow1)))
 	facts["live.frames_worst_ms"] = FmtMs(s.WorstMs)
+	if cut {
+		facts["live.frames_end_s"] = strconv.Itoa(int(s.EndS))
+	}
 	facts["live.frames_stalls"] = strconv.Itoa(s.StallsTotal)
 	facts["live.frames_stalls_net"] = strconv.Itoa(s.StallsNet)
 	facts["live.frames_stalls_cpu"] = strconv.Itoa(s.StallsCPU)

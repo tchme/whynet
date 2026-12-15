@@ -26,3 +26,21 @@ func TestSilentLinkComparison(t *testing.T) {
 		t.Error("loss increase missing")
 	}
 }
+
+// A recording that broke off saw less, so its fewer stalls are no improvement: no stalls row.
+func TestCompareSkipsCutFrames(t *testing.T) {
+	a, err := NewApp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := []live.LinkStats{{Link: live.Link{ID: live.CtlRU}, State: "stable", Median: 15, Worst: 22, Sent: 60}}
+	before := live.Result{Links: link, Frames: &live.FramesSummary{StallsTotal: 9}}
+	after := live.Result{Links: link, Frames: &live.FramesSummary{StallsTotal: 2}}
+	if c := a.compare(&before, &after); c == nil || len(c.Rows) != 5 {
+		t.Fatalf("whole recordings: %+v", c)
+	}
+	after.Frames.EndS = 300
+	if c := a.compare(&before, &after); c == nil || len(c.Rows) != 4 {
+		t.Fatalf("a cut recording kept the stalls row: %+v", c)
+	}
+}

@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"whynet/internal/health"
 	"whynet/internal/live"
@@ -213,5 +216,103 @@ func TestUnreadableHARFile(t *testing.T) {
 	}
 	if _, err := a.ReadHARFile(t.TempDir()); err == nil || err.Error() != a.t.UI["own_unreadable"] || err.Error() == "" {
 		t.Fatalf("a folder: %v", err)
+	}
+}
+
+// closingApp is an App whose window can be closed through shutdown, as Wails does.
+func closingApp() *App {
+	a := &App{}
+	a.ctx, a.stop = context.WithCancel(context.Background())
+	return a
+}
+
+// Closing the window cancels a running check and waits for its cleanup; afterwards nothing may start.
+func TestShutdownWaitsForCleanup(t *testing.T) {
+	a := closingApp()
+	if !a.begin() {
+		t.Fatal("begin refused")
+	}
+	go func() {
+		<-a.ctx.Done()
+		time.Sleep(100 * time.Millisecond) // the cleanup: kill the browser, remove the profile
+		a.end()
+	}()
+	start := time.Now()
+	a.shutdown(context.Background())
+	if time.Since(start) < 100*time.Millisecond {
+		t.Error("shutdown returned before the cleanup ended")
+	}
+	if a.begin() {
+		t.Error("a check started after the window closed")
+	}
+}
+
+// Work that never ends cannot keep the process alive for ever.
+func TestShutdownIsBounded(t *testing.T) {
+	a := closingApp()
+	a.running = true
+	start := time.Now()
+	a.waitIdle(100*time.Millisecond, time.Minute)
+	if d := time.Since(start); d < 100*time.Millisecond || d > 3*time.Second {
+		t.Errorf("waited %v for work that never ends", d)
+	}
+}
+
+// A fix batch is never cut short by the short limit: closing the window waits for it to finish.
+func TestShutdownLetsFixFinish(t *testing.T) {
+	a := closingApp()
+	a.running, a.fixing = true, true
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		a.mu.Lock()
+		a.running, a.fixing = false, false
+		a.mu.Unlock()
+	}()
+	start := time.Now()
+	a.waitIdle(50*time.Millisecond, 5*time.Second)
+	if d := time.Since(start); d < 300*time.Millisecond || d > 3*time.Second {
+		t.Errorf("waited %v for a fix that ends after 300 ms", d)
+	}
+}
+
+// A stability check still inside its prompt when the window closes sets its session later: the wait
+// cancels it all the same, and its frame recording is stopped.
+func TestShutdownCancelsLateSession(t *testing.T) {
+	a := closingApp()
+	a.running = true
+	stopped := make(chan struct{}, 2)
+	env := live.Env{
+		Echo: func(ip netip.Addr, _ int, _ time.Duration) (live.Reply, bool, error) {
+			return live.Reply{From: ip, RTT: time.Millisecond, Kind: "reply"}, true, nil
+		},
+		Adapters: func() ([]probe.Adapter, error) {
+			return []probe.Adapter{{Name: "Ethernet", Kind: "cable", Gateways: []string{"192.168.1.1"}, Index: 5}}, nil
+		},
+		RouteIf: func(netip.Addr) (uint32, error) { return 5, nil },
+		Local:   func(context.Context) probe.Local { return probe.Local{} },
+		ASN:     func(context.Context, string) (string, string) { return "", "" },
+		Frames: func(func(uint32, time.Time)) (func() error, error) {
+			return func() error { stopped <- struct{}{}; return nil }, nil
+		},
+		Tick: 2 * time.Millisecond, Timeout: 4 * time.Millisecond, TraceEvery: 5, MaxTicks: 100000,
+	}
+	s, err := live.Start(a.ctx, env, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		a.mu.Lock()
+		a.session = s
+		a.mu.Unlock()
+	}()
+	a.shutdown(context.Background())
+	select {
+	case <-stopped:
+	default:
+		t.Error("the late session's frame recording was not stopped")
+	}
+	if a.running || a.session != nil {
+		t.Errorf("still busy: running %v, session %v", a.running, a.session)
 	}
 }

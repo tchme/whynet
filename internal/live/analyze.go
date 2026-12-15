@@ -36,6 +36,8 @@ type recording struct {
 	framesState string                     // off, recorded, declined, failed
 	fg          []string                   // per tick: the exe whose window was in front, "" unknown
 	frames      map[string][]time.Duration // per exe: its frames, since the start (only exes that were in front)
+	framesCut   bool                       // the recording broke off; framesEnd is the latest frame of any program
+	framesEnd   time.Duration              // since the start
 }
 
 // nearer lists, for each link, the links between it and this computer.

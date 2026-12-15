@@ -41,6 +41,7 @@ func main() {
 		println("whynet:", err.Error())
 		os.Exit(1)
 	}
+	go probe.SweepProfiles() // folders of browsers an earlier run could not remove
 	err = wails.Run(&options.App{
 		Title:            "whynet",
 		Width:            1080,

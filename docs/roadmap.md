@@ -17,13 +17,13 @@ Every finding is to be fixed, on `claude/audit-fixes`. Fixed bugs are described 
 
 | # | Finding | Plan | State |
 |---|---|---|---|
-| 1 | Closing the window mid-check leaves the hidden Edge running | cancel the work on close and wait for its cleanup; Windows takes the browser down when whynet dies | planned |
+| 1 | Closing the window mid-check leaves the hidden Edge running | cancel the work on close and wait for its cleanup; Windows takes the browser down when whynet dies | done in code; killing the CLI ends its Edge (measured); the real window's close and a run as administrator are for the owner to check |
 | 2 | A working hosts line can be called stale (port 443 closed) | call a line stale only on positive evidence | planned |
 | 3 | A yellow warning stays forever when a fixed setting changed later | stop warning about entries with nothing left to undo; hosts undo by whynet's own marker lines | planned |
 | 4 | The program list jumps to the top every 4 s | keep the scroll and the focus, skip a render when nothing changed | done |
-| 5 | The elevated helper's key check and jobs have no tests | tests without UAC | planned |
+| 5 | The elevated helper's key check and jobs have no tests | tests without UAC | done (and the key check's line is bounded) |
 | 6 | CI builds call themselves the release | the commit in the version | done |
-| 7 | A frame recording that dies may look like 0 fps | check the path, keep the error | planned |
+| 7 | A frame recording that dies may look like 0 fps | check the path, keep the error | done, in tests; not seen with a real helper |
 | 8 | A short user name breaks words and addresses in the report | replace whole words only | done |
 | 9 | Dead branches in the fix code | remove | planned |
 | 10 | The "Лагнуло" button can never appear | always show it | done |

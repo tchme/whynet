@@ -6,6 +6,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
@@ -106,13 +107,9 @@ type LiveStartView struct {
 // previous stability check is kept to show before / after. With frames, the game's frames are
 // recorded too: Windows asks for admin rights first (UAC), and StartLive returns after the answer.
 func (a *App) StartLive(target string, compare, frames bool) (*LiveStartView, error) {
-	a.mu.Lock()
-	if a.running {
-		a.mu.Unlock()
+	if !a.begin() {
 		return nil, errors.New(a.t.UI["busy"])
 	}
-	a.running = true
-	a.mu.Unlock()
 
 	env := live.DefaultEnv(a.markers)
 	if frames {
@@ -122,9 +119,7 @@ func (a *App) StartLive(target string, compare, frames bool) (*LiveStartView, er
 		runtime.EventsEmit(a.ctx, "live-tick", p)
 	})
 	if err != nil {
-		a.mu.Lock()
-		a.running = false
-		a.mu.Unlock()
+		a.end()
 		switch {
 		case errors.Is(err, probe.ErrBadInput):
 			return nil, errors.New(a.t.UI["bad_input"])
@@ -303,7 +298,7 @@ func (a *App) compare(before, after *live.Result) *CompareView {
 		row("row_spikes", float64(b.Events), float64(n.Events), func(v float64) string { return strconv.Itoa(int(v)) }),
 		row("row_loss", b.LossPct, n.LossPct, func(v float64) string { return comma(strconv.FormatFloat(v, 'f', 1, 64)) + " %" }),
 	}}
-	if before.Frames != nil && after.Frames != nil {
+	if before.Frames != nil && after.Frames != nil && before.Frames.EndS == 0 && after.Frames.EndS == 0 { // a cut recording has fewer stalls only because it saw less
 		cv.Rows = append(cv.Rows, row("row_stalls", float64(before.Frames.StallsTotal), float64(after.Frames.StallsTotal),
 			func(v float64) string { return strconv.Itoa(int(v)) }))
 	}
@@ -321,9 +316,30 @@ func (a *App) compare(before, after *live.Result) *CompareView {
 	return cv
 }
 
-// shutdown stops a recording when the window closes.
+// shutdown runs when the window is gone: it cancels every check and waits for its cleanup (the
+// browser is killed and its profile removed, a recording's helper exits), so nothing outlives the window.
 func (a *App) shutdown(context.Context) {
-	a.CancelLive()
+	a.cancelAll()
+	a.waitIdle(10*time.Second, 5*time.Minute)
+}
+
+// waitIdle waits until no check runs, for check at most; a fix or undo batch is never cut short, it
+// gets fix (the limit of the helper's own session). Cancelling first and then reading running under the
+// mutex begin uses means a check either saw the cancelled context and refused, or is waited for.
+// CancelLive runs on every turn: a StartLive still inside its UAC prompt may set its session later.
+func (a *App) waitIdle(check, fix time.Duration) {
+	for start := time.Now(); ; time.Sleep(50 * time.Millisecond) {
+		a.CancelLive()
+		a.mu.Lock()
+		running, limit := a.running, check
+		if a.fixing {
+			limit = fix
+		}
+		a.mu.Unlock()
+		if !running || time.Since(start) >= limit {
+			return
+		}
+	}
 }
 
 // comma writes a decimal number the Russian way.

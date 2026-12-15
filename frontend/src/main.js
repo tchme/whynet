@@ -327,6 +327,12 @@ function overviewHTML(v) {
   </div>`;
 }
 
+// What a point with no fps says: the game was not in front, or the frame recording had already broken off.
+function awayText(v, i) {
+  const end = v.frames?.end_s;
+  return end && i * v.chart.step >= end ? state.L.tip_game_cut : state.L.tip_game_away;
+}
+
 function showSample(i) {
   const seek = $('seek');
   if (!seek) return;
@@ -346,7 +352,7 @@ function showSample(i) {
   $('ping-value').textContent = ping < 0 ? L.lost : ms(ping);
   if ($('fps-value')) {
     const f = chart.fps[i];
-    $('fps-value').textContent = f == null || f < 0 ? L.tip_game_away : fill(L.frames_now, { fps: Math.round(f) });
+    $('fps-value').textContent = f == null || f < 0 ? awayText(state.live.view, i) : fill(L.frames_now, { fps: Math.round(f) });
   }
   seek.setAttribute('aria-valuetext', [$('elapsed'), $('ping-value'), $('fps-value')].filter(Boolean).map(el => el.textContent).join(' · '));
   const cur = $('cursor');
@@ -648,7 +654,7 @@ function chartHover(e) {
     const val = v.chart.series[l.id].ms[i];
     return `<div class="row"><span><span class="key" style="background:${LINK_COLOR[l.id]}"></span>${esc(l.name)}</span><span>${val < 0 ? esc(L.lost) : ms(val)}</span></div>`;
   }).join('') + (v.chart.cpu?.length ? `<div class="row"><span><span class="key" style="background:#4f6a85"></span>${esc(L.cpu_title)}</span><span>${v.chart.cpu[i] < 0 ? '—' : `${v.chart.cpu[i]} %`}</span></div>` : '')
-    + (v.chart.fps?.length ? `<div class="row"><span><span class="key" style="background:${FPS_COLOR}"></span>${esc(L.tip_game)}</span><span>${v.chart.fps[i] < 0 ? esc(L.tip_game_away) : esc(fill(L.frames_now, { fps: Math.round(v.chart.fps[i]) }))}</span></div>` : '')
+    + (v.chart.fps?.length ? `<div class="row"><span><span class="key" style="background:${FPS_COLOR}"></span>${esc(L.tip_game)}</span><span>${v.chart.fps[i] < 0 ? esc(awayText(v, i)) : esc(fill(L.frames_now, { fps: Math.round(v.chart.fps[i]) }))}</span></div>` : '')
     + (v.chart.stall?.[i] ? stallTip(v, at) : '')
     + (lag ? `<div class="why lag">${esc(L.tip_lag)} ${esc(lag.time)}: ${esc(lag.text)}</div>` : '')
     + (blame ? `<div class="why">${fill(esc(L.tip_blame), { link: `<b>${esc(linkName(blame))}</b>` })}</div>` : `<div class="why calm">${esc(L.tip_calm).replace(/:\s*(.+)$/, ': <b>$1</b>')}</div>`);

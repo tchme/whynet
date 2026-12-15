@@ -82,6 +82,9 @@ func LiveExtras(t *locales.Texts, res *live.Result, verdict string) []string {
 		default:
 			out = append(out, locales.Fill(L["frames_ok"], vars))
 		}
+		if f.EndS > 0 { // whatever the verdict: what came after the break is unknown
+			out = append(out, locales.Fill(L["frames_cut"], map[string]string{"at": fmt.Sprintf("%d:%02d", int(f.EndS)/60, int(f.EndS)%60)}))
+		}
 	} else if s := res.Facts["live.frames"]; s == "no_game" || s == "declined" || s == "failed" {
 		out = append(out, L["frames_"+s])
 	}
@@ -301,6 +304,9 @@ func writeFrames(w func(string, ...any), t *locales.Texts, res *live.Result) {
 	}
 	w("\n## %s\n\n", t.Live["report_frames"])
 	w("- game: %s (its window in front %s %% of the recording; picked as the program with the most frames while in front)\n", f.Exe, fmtPct1(f.FrontPct))
+	if f.EndS > 0 {
+		w("- the frame recording broke off at %s s: nothing after it is known about the game (the chart shows it as not in front), and the share above counts only the time before\n", strconv.FormatFloat(f.EndS, 'f', 1, 64))
+	}
 	w("- frames counted: %d; fps median %s, average %s, 1 %% low %s; worst frame %s ms\n", f.Frames,
 		fmtPct1(f.FPSMedian), fmtPct1(f.FPSAvg), fmtPct1(f.FPSLow1), live.FmtMs(f.WorstMs))
 	w("- stalls (a frame over max(3 × the median frame of the 2 s before, 100 ms); within 1 s = one): %d; at a moment the network jumped: %d; at CPU ≥ %d %%: %d\n",

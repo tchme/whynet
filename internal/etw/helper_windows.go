@@ -49,19 +49,14 @@ func jobs(h Handlers) string {
 	return strings.Join(j, ",")
 }
 
-// Stream records what h asks for until stop is called, or for limit at most: in this process when
-// it runs as administrator, otherwise through an elevated copy of this exe started with a UAC
-// prompt (ErrDeclined when the person refuses). h's funcs are called from one goroutine at a time.
+// Stream records what h asks for until stop is called, or for limit at most, always through an
+// elevated copy of this exe (a UAC prompt; none when this process already runs as administrator;
+// ErrDeclined when the person refuses). Never in this process: the helper stops its session when the
+// connection breaks, however this process died, so a kill cannot leave a session behind.
+// h's funcs are called from one goroutine at a time.
 func Stream(h Handlers, limit time.Duration) (stop func() error, err error) {
 	if h.Packet == nil && h.Frame == nil {
 		return nil, errors.New("etw: nothing to record")
-	}
-	if Elevated() {
-		s, err := Start(sessionName(), h)
-		if err != nil {
-			return nil, err
-		}
-		return func() error { s.Stop(); return nil }, nil
 	}
 	conn, rd, err := Elevate(jobs(h), limit)
 	if err != nil {
@@ -135,6 +130,9 @@ func Elevate(job string, limit time.Duration) (net.Conn, *bufio.Reader, error) {
 
 // accept waits for the helper: the first line must be the key; anything else is dropped. The
 // reader carries on after the key: packets may already sit behind it.
+// shortcut: one connection at a time, so a silent local program can use up 2 s of the 15 s (the
+// recording then fails with "the helper did not connect", nobody gets in); read them in parallel
+// if a report shows the helper losing to another program.
 func accept(ln *net.TCPListener, key string, wait time.Duration) (net.Conn, *bufio.Reader, error) {
 	ln.SetDeadline(time.Now().Add(wait))
 	for {
@@ -144,8 +142,9 @@ func accept(ln *net.TCPListener, key string, wait time.Duration) (net.Conn, *buf
 		}
 		c.SetReadDeadline(time.Now().Add(2 * time.Second))
 		rd := bufio.NewReader(c)
-		line, err := rd.ReadString('\n')
-		if err == nil && strings.TrimSpace(line) == key {
+		// ReadSlice stops at bufio's 4 KB (ErrBufferFull): a local program cannot make us hold more.
+		line, err := rd.ReadSlice('\n')
+		if err == nil && strings.TrimSpace(string(line)) == key {
 			c.SetReadDeadline(time.Time{})
 			return c, rd, nil
 		}
@@ -208,6 +207,8 @@ func runJob(addr, key string, job Job, limit time.Duration) error {
 
 // runHelper is the elevated side: it connects to the window, proves itself with the key and sends
 // every UDP packet and / or frame until the window closes the connection (or exits), or limit passes.
+// shortcut: a killed helper (needs administrator rights) leaves its session until reboot; stop old
+// ones with QueryAllTraces if it is ever seen.
 func runHelper(addr, key string, jobs []string, limit time.Duration) error {
 	udp, frames := slices.Contains(jobs, "udp"), slices.Contains(jobs, "frames")
 	if !udp && !frames {
@@ -262,6 +263,8 @@ func runHelper(addr, key string, jobs []string, limit time.Duration) error {
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-s.done: // the session was stopped from outside: close the connection so the window notices
+			return errors.New("etw: the recording session ended")
 		case <-flush.C:
 			mu.Lock()
 			err := w.Flush()

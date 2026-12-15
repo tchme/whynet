@@ -39,8 +39,9 @@ func DefaultEnv(m probe.Markers) Env {
 }
 
 // SystemFrames streams every frame on this computer through package etw (a UAC prompt unless
-// whynet runs as administrator). Set it as Env.Frames to record the game's frames.
-func SystemFrames(onFrame func(pid uint32, at time.Time)) (stop func(), err error) {
+// whynet runs as administrator). Set it as Env.Frames to record the game's frames. stop returns the
+// stream's error when the recording broke off.
+func SystemFrames(onFrame func(pid uint32, at time.Time)) (stop func() error, err error) {
 	end, err := etw.Stream(etw.Handlers{Frame: func(f etw.Frame) { onFrame(f.PID, f.Time) }},
 		time.Hour+time.Minute) // a recording stops by itself after an hour
 	if errors.Is(err, etw.ErrDeclined) {
@@ -49,7 +50,7 @@ func SystemFrames(onFrame func(pid uint32, at time.Time)) (stop func(), err erro
 	if err != nil {
 		return nil, err
 	}
-	return func() { _ = end() }, nil
+	return end, nil
 }
 
 var (

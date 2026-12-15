@@ -219,6 +219,7 @@ func netlogSession(ctx context.Context, exe, dir, host, target string, opts Brow
 		res.Status, res.Error = "error", err.Error()
 		return res
 	}
+	defer dieWithUs(cmd.Process)()
 	exited := make(chan struct{})
 	go func() { cmd.Wait(); close(exited) }()
 

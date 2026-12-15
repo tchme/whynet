@@ -77,20 +77,20 @@ func (a *App) ListPrograms() ([]probe.Program, error) {
 // FinishApp (or 2 minutes), sending "app-tick" once a second, then checks its servers, sending each
 // step as "app-step". CancelApp ends it without a check: the result is then nil.
 func (a *App) RecordApp(exe string, udp bool) (*AppView, error) {
-	a.mu.Lock()
-	if a.running {
-		a.mu.Unlock()
+	if !a.begin() {
 		return nil, errors.New(a.t.UI["busy"])
 	}
 	done := make(chan struct{})
 	ctx, cancel := context.WithCancel(a.ctx)
-	a.running, a.appDone, a.appCancel, a.appCanceled = true, done, cancel, false
+	a.mu.Lock()
+	a.appDone, a.appCancel, a.appCanceled = done, cancel, false
 	a.mu.Unlock()
 	defer func() {
 		cancel()
 		a.mu.Lock()
-		a.running, a.appDone, a.appCancel = false, nil, nil
+		a.appDone, a.appCancel = nil, nil
 		a.mu.Unlock()
+		a.end()
 	}()
 
 	udpRes := probe.UDPRecording{State: "off"}

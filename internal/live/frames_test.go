@@ -132,6 +132,58 @@ func TestFramesSmallHitches(t *testing.T) {
 	}
 }
 
+// The helper died halfway: the frames end at 100 s of a 200 s recording while the game's window is
+// still in front. What the game did after the last frame is unknown (-1), not 0 fps and not "ran evenly".
+func TestFramesCut(t *testing.T) {
+	rs, err := rules.LoadLive()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Three real stalls before the break, then nothing.
+	r := framed(400, 10, gameFrames(100, 144, []float64{20, 50, 80}, []float64{250, 300, 400}))
+	r.framesCut, r.framesEnd = true, 100*time.Second
+	res := analyze(r)
+	wantFacts(t, res, map[string]string{"live.frames": "recorded", "live.frames_end_s": "100", "live.frames_stalls": "3",
+		"live.frames_front_pct": "95.0", "live.frames_stalled": "true"})
+	if f := res.Frames; f == nil || f.EndS != 100 || f.StallsTotal != 3 {
+		t.Fatalf("frames %+v", f)
+	}
+	if c := res.Chart; len(c.FPS) != 400 || c.FPS[70] < 140 || c.FPS[300] != -1 || c.FPS[399] != -1 {
+		t.Errorf("chart: fps at 35 s %.0f, at 150 s %.0f", c.FPS[70], c.FPS[300])
+	}
+	if got := rules.Match(rs, res.Facts); got.ID != "live_pc_frames" { // the stalls before the break are real
+		t.Errorf("verdict %s", got.ID)
+	}
+	// The same recording whose stream did not break: the game hangs after 100 s, and that stays 0.
+	r.framesCut = false
+	res = analyze(r)
+	if c := res.Chart; c.FPS[300] != 0 || res.Facts["live.frames_end_s"] != "" || res.Frames.EndS != 0 {
+		t.Errorf("not cut: fps at 150 s %.0f, facts %v", c.FPS[300], res.Facts)
+	}
+	// A stream that ended with the recording (the one-hour cap, finished late) is no break.
+	r = framed(400, 10, gameFrames(200, 144, nil, nil))
+	r.framesCut, r.framesEnd = true, 200*time.Second
+	if res := analyze(r); res.Frames == nil || res.Frames.EndS != 0 || res.Facts["live.frames_end_s"] != "" {
+		t.Errorf("a stream that ran to the end counted as cut: %v", res.Facts)
+	}
+	r.framesEnd = 5 * time.Hour
+	if res := analyze(r); res.Frames == nil || res.Frames.EndS != 0 {
+		t.Errorf("an end past the recording counted as cut: %v", res.Facts)
+	}
+	// Cut before a game could be seen: failed, not "no game".
+	r = framed(400, 10, gameFrames(20, 144, nil, nil))
+	r.framesCut, r.framesEnd = true, 20*time.Second
+	res = analyze(r)
+	wantFacts(t, res, map[string]string{"live.frames": "failed"})
+	if res.Frames != nil {
+		t.Errorf("a game from 20 s: %+v", res.Frames)
+	}
+	// No frame at all and a cut at 0: no panic.
+	r = framed(400, 10, nil)
+	r.framesCut, r.framesEnd = true, 0
+	wantFacts(t, analyze(r), map[string]string{"live.frames": "failed"})
+}
+
 func TestFramesNoGame(t *testing.T) {
 	// The game was in front for 20 s only, the desktop (no frames) before it: no game, no frame
 	// facts beyond the state.
@@ -159,7 +211,7 @@ func TestSessionFramesByExe(t *testing.T) {
 	names := map[uint32]string{100: "msedge.exe", 200: "msedge.exe", 300: "discord.exe"}
 	s := &Session{env: Env{ExeName: func(pid uint32) string { return names[pid] }, Foreground: func() string { return "msedge.exe" }},
 		frames: map[string][]time.Duration{}, runFrames: map[string]*runFrames{}, pidExe: map[uint32]string{},
-		started: t0, stopFrames: func() {}, errs: map[string]string{}}
+		started: t0, stopFrames: func() error { return nil }, errs: map[string]string{}}
 	s.onFrame(200, t0.Add(time.Second)) // before the first tick: nobody was in front yet
 	s.readForeground()
 	for i := range 100 {

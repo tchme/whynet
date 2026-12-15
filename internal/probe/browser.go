@@ -577,6 +577,7 @@ func BrowserSession(ctx context.Context, target string, opts BrowserOpts) (res B
 	fail := func(err error) BrowserResult {
 		return BrowserResult{Status: "error", Browser: filepath.Base(exe), Error: err.Error()}
 	}
+	SweepProfiles()
 	dir, err := os.MkdirTemp("", "whynet-browser-*")
 	if err != nil {
 		return fail(err)
@@ -611,6 +612,7 @@ func BrowserSession(ctx context.Context, target string, opts BrowserOpts) (res B
 	if err := cmd.Start(); err != nil {
 		return fail(err)
 	}
+	defer dieWithUs(cmd.Process)()
 	defer func() {
 		cmd.Process.Kill()
 		cmd.Wait()

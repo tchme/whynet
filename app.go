@@ -29,8 +29,11 @@ type App struct {
 	markers probe.Markers
 	t       *locales.Texts
 
+	stop context.CancelFunc // cancels ctx: the window is closing (or an update was installed)
+
 	mu          sync.Mutex
 	running     bool
+	fixing      bool          // a fix or undo batch is applying changes: closing the window waits for it
 	browserDone chan struct{} // closed by FinishBrowser to end a visible browser check
 	pending     *update.Release
 	last        *probe.Result
@@ -90,7 +93,7 @@ func NewApp() (*App, error) {
 }
 
 func (a *App) startup(ctx context.Context) {
-	a.ctx = ctx
+	a.ctx, a.stop = context.WithCancel(ctx) // shutdown cancels it, and every check ends through it
 }
 
 // CheckUpdate returns a newer release from GitHub, or nil when there's none or GitHub can't be asked.
@@ -111,12 +114,7 @@ func (a *App) Update() error {
 	if !a.begin() {
 		return errors.New(a.t.UI["busy"])
 	}
-	installed := false
-	defer func() {
-		if !installed {
-			a.end()
-		}
-	}()
+	defer a.end()
 	a.mu.Lock()
 	rel := a.pending
 	a.mu.Unlock()
@@ -139,12 +137,12 @@ func (a *App) Update() error {
 		case errors.Is(err, update.ErrDigest):
 			err = errors.New(a.t.UI["update_missing_digest"])
 		}
-		if rel.Page != "" {
+		if rel.Page != "" && !a.closing() { // the window is closing: no browser pops up behind it
 			runtime.BrowserOpenURL(a.ctx, rel.Page)
 		}
 		return err
 	}
-	installed = true
+	a.cancelAll() // installed: no check may start any more, and the old process does not wait for itself
 	runtime.Quit(a.ctx)
 	return nil
 }

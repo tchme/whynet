@@ -281,6 +281,55 @@ func TestFixHelperNeverAppliesBeforeAcknowledgement(t *testing.T) {
 	}
 }
 
+// A window that sends garbage, the wrong type or a cut-off request ends the helper with an error:
+// nothing is prepared for a made-up action and no work runs.
+func TestFixHelperSurvivesMalformedInput(t *testing.T) {
+	valid := `{"Action":{"ID":"flush_arp"}}` + "\n"
+	for name, input := range map[string]string{
+		"garbage":           "\x00\xff not json at all\n",
+		"wrong type":        `{"Action":"flush_arp"}` + "\n",
+		"not an object":     "[1,2,3]\n",
+		"cut-off request":   `{"Action":{"ID":"flush_a`,
+		"approval not bool": valid + `"yes"` + "\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			client, helper := net.Pipe()
+			defer helper.Close()
+			go io.Copy(io.Discard, client) // the helper's answers, so its writes do not block
+			go func() {
+				client.Write([]byte(input))
+				time.Sleep(100 * time.Millisecond) // the helper judges the input before the line drops
+				client.Close()
+			}()
+			prepared, ran := 0, 0
+			done := make(chan error, 1)
+			go func() {
+				done <- serveFix(bufio.NewReadWriter(bufio.NewReader(helper), bufio.NewWriter(helper)), func(req fixRequest) (fixPrepared, fixWork) {
+					prepared++
+					if req.Action.ID != "flush_arp" {
+						t.Errorf("prepared a made-up action %+v", req.Action)
+					}
+					return fixPrepared{}, func() fixResult { ran++; return fixResult{} }
+				})
+			}()
+			select {
+			case err := <-done:
+				if err == nil || errors.Is(err, io.ErrClosedPipe) { // a closed pipe would mean it was not the input that failed
+					t.Errorf("malformed input: error %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("the helper hangs on malformed input")
+			}
+			if ran != 0 {
+				t.Errorf("work ran %d times", ran)
+			}
+			if name != "approval not bool" && prepared != 0 {
+				t.Errorf("prepared %d requests from broken input", prepared)
+			}
+		})
+	}
+}
+
 func TestHostsReplacementBackupAndPartialUndo(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "hosts")
 	first, second := "192.0.2.1 a.example", "192.0.2.2 b.example"

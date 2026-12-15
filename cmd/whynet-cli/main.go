@@ -82,6 +82,8 @@ func run(site string, asJSON, save, hide, browser bool) error {
 	if err != nil {
 		return err
 	}
+	// shortcut: no Ctrl+C handling here: killing the CLI ends its hidden browser (a job object) and the next
+	// run removes its profile folder; add signal.NotifyContext if a half-finished verdict is ever wanted.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 

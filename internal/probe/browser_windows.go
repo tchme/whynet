@@ -4,13 +4,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"whynet/internal/etw"
 )
 
 // browsers in order of preference, all Chromium (the same switches and DevTools protocol): Edge,
@@ -104,6 +108,72 @@ func closeWindows(pid uint32) {
 // hideWindow keeps the browser from flashing a console or window.
 func hideWindow(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000} // CREATE_NO_WINDOW
+}
+
+// dieWithUs ties the running browser to whynet: the job's last handle closes when whynet ends, even by
+// a crash or a kill, and Windows then ends the browser; its helper processes follow it by themselves.
+// What the person starts from the visible window stays outside the job (silent breakaway).
+// On an error the check goes on without the job: release then does nothing.
+// shortcut: whynet run as administrator: Edge may restart itself without the rights, outside the job;
+// look for it by its profile folder if a run as administrator ever leaves one.
+func dieWithUs(p *os.Process) (release func()) {
+	job, err := windows.CreateJobObject(nil, nil) // not inheritable: a child would keep the job alive
+	if err != nil {
+		return func() {}
+	}
+	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | windows.JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+		windows.CloseHandle(job)
+		return func() {}
+	}
+	assigned := false
+	if err := p.WithHandle(func(h uintptr) {
+		assigned = windows.AssignProcessToJobObject(job, windows.Handle(h)) == nil
+	}); err != nil || !assigned {
+		windows.CloseHandle(job)
+		return func() {}
+	}
+	return sync.OnceFunc(func() { windows.CloseHandle(job) })
+}
+
+// profileName is what os.MkdirTemp("", "whynet-browser-*") makes.
+var profileName = regexp.MustCompile(`^whynet-browser-\d+$`)
+
+// SweepProfiles removes browser profile folders an earlier run left behind (a killed whynet cannot
+// remove its own). Safe to call from a goroutine; never panics.
+// shortcut: not when whynet runs as administrator: an administrator must not delete recursively in a
+// folder an unprivileged process can swap; look the folders up by hand if they pile up there.
+func SweepProfiles() {
+	defer func() { _ = recover() }()
+	if etw.Elevated() {
+		return
+	}
+	sweepProfiles(os.TempDir(), time.Now())
+}
+
+// sweepProfiles deletes the folders of root that are certainly nobody's: a real directory (not a link
+// or a junction) named like ours, untouched for twice the longest check, and renameable (Windows
+// refuses to rename a folder while any process has a file open in it). Anything else stays, silently.
+// Deleting happens under the new name, so a half-deleted folder still matches next time.
+func sweepProfiles(root string, now time.Time) {
+	entries, err := os.ReadDir(root) // not Glob: the temp path may contain brackets
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() || !profileName.MatchString(e.Name()) {
+			continue
+		}
+		if info, err := e.Info(); err != nil || now.Sub(info.ModTime()) <= 2*maxVisible {
+			continue
+		}
+		old := filepath.Join(root, e.Name())
+		if os.Rename(old, old+"0") == nil {
+			os.RemoveAll(old + "0")
+		}
+	}
 }
 
 // DefaultBrowserFamily is "firefox" when Firefox opens web links on this PC, else "chromium".

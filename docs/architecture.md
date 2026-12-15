@@ -6,7 +6,7 @@ whynet/
   app.go                   what the window calls: Info, Check (emits a "step" event per finished step),
                            CheckInBrowser + FinishBrowser (visible window, "browser-progress" events),
                            Report / SaveReport (native Save dialog) / CopyReport (clipboard); verdict tones;
-                           hostViews joins the content check and the browser per server for "Details"
+                           hostViews joins the content check and the browser per server for "Details"; close: shutdown (app_live.go) cancels the context and waits 10 s for the check's cleanup, a fix batch up to 5 min (never cut short), begin() then refuses
   frontend/                vanilla JS + Vite; index.html (navigation and input bar), src/main.js (state -> render, fitWindow
                            sizes the window to the content after every render),
                            src/style.css and src/art.js (day/night UI and inline SVG). The version footer
@@ -75,7 +75,7 @@ whynet/
                            --log-net-log; the log is tailed live and parsed into the same per-server totals;
                            the page's own requests are those whose network_isolation_key top site is the page's
     browser_windows.go     find Edge, else Chrome, Brave, Vivaldi (App Paths, Program Files, LocalAppData); hide its window;
-                           window title and WM_CLOSE for the plain window (one shared EnumWindows callback)
+                           window title and WM_CLOSE for the plain window (one shared EnumWindows callback); dieWithUs: a job object (kill on close, silent breakaway) holds the main browser process, so Windows ends it and its helpers when whynet dies; SweepProfiles removes old `whynet-browser-<n>` folders from temp (not as administrator)
     resources.go           "res" step: content servers from the HTML (x/net/html), from markers' `related`
                            and from the browser's failures and late files, then the rest it used (ads last); DNS/TCP/TLS/control + one sample file per server,
                            6 at a time, up to 20; stall watchdog and speed; ping = 5 TCP connects (TLS
@@ -250,8 +250,8 @@ Stability check facts (`internal/live/analyze.go`; ids: router, beyond, ctl_ru, 
 | `live.router_periodic_s` | 60: the router's own spikes repeat about every minute (background Wi-Fi scan) |
 | `live.wifi_signal`, `live.wifi_band`, `live.wifi_rssi` | average signal %, 2.4 / 5, last RSSI dBm |
 | `live.cpu_avg`, `live.cpu_max`, `live.cpu_busy_pct` | the whole computer's CPU load over the session: average %, max %, share of 0.5 s readings at 90 % or more (evidence; with frames, `live.frames_cause` uses the CPU at each stall) |
-| `live.frames` | the game's frames (stage 3, admin rights): off (not asked), recorded, declined (UAC "Нет"), failed, no_game (no program with frames in front for 30 s) |
-| `live.frames_exe`, `live.frames_front_pct` | the game (the exe with the most frames while its window was in front) and its share of the recording in front |
+| `live.frames` | the game's frames (stage 3, admin rights): off (not asked), recorded, declined (UAC "Нет"), failed (also: the recording broke off before a game was seen), no_game (no program with frames in front for 30 s) |
+| `live.frames_exe`, `live.frames_front_pct`, `live.frames_end_s` | the game (the exe with the most frames while its window was in front) and its share of the recording in front; `_end_s` only when the frame recording broke off (the helper died): the second of the last frame of any program, after it the game is "unknown" (fps -1, not 0), the stalls before it stand |
 | `live.frames_fps_median`, `live.frames_fps_low1`, `live.frames_worst_ms` | fps from the median and the 99th percentile frame time; the longest frame, pauses (gaps over 2 s) left out |
 | `live.frames_stalls`, `live.frames_stalls_per_min`, `live.frames_stalls_net`, `live.frames_stalls_cpu` | stalls (a frame over max(3 × the median of the 2 s before, 100 ms); within 1 s = one), per minute in front, at a network spike, at CPU ≥ 90 % |
 | `live.frames_stalled` | true: 3+ stalls (rules: `live_pc_cpu`, `live_pc_frames`, after every network verdict) |

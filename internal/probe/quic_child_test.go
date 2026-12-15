@@ -27,6 +27,16 @@ func TestMain(m *testing.M) {
 		case "child-hang":
 			fmt.Fprintln(os.Stderr, "hanging")
 			time.Sleep(time.Hour)
+		case "child-sleep": // a stand-in for the browser
+			time.Sleep(time.Hour)
+		case "child-job-parent", "child-nojob-parent": // starts a sleeping "browser", ties it to itself (or not), says its pid, waits to be killed
+			cmd := exec.Command(os.Args[0], "child-sleep")
+			cmd.Start()
+			if os.Args[1] == "child-job-parent" {
+				dieWithUs(cmd.Process)
+			}
+			fmt.Println(cmd.Process.Pid)
+			time.Sleep(time.Hour)
 		case "child-parent": // starts a real child, says its pid and waits to be killed
 			cmd := exec.Command(os.Args[0], QUICFlag, "192.0.2.1", "example.com")
 			in, _ := cmd.StdinPipe()

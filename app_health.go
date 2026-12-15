@@ -116,14 +116,25 @@ func (a *App) CheckHealth() (*HealthView, error) {
 	return a.healthView(h, report.HealthBatch{}, nil, ""), nil
 }
 
+// begin claims the one running check; false when another runs or the window is closing (a call
+// already on its way from the page must not raise a prompt or start a fix without a window).
 func (a *App) begin() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.running {
+	if a.running || a.closing() {
 		return false
 	}
 	a.running = true
 	return true
+}
+
+// closing reports whether the window is closing; tests have no context.
+func (a *App) closing() bool { return a.ctx != nil && a.ctx.Err() != nil }
+
+func (a *App) cancelAll() {
+	if a.stop != nil {
+		a.stop()
+	}
 }
 
 func (a *App) end() {
@@ -185,9 +196,15 @@ func (a *App) runBatch(undo bool) (*HealthView, error) {
 		}
 		h = &healthState{}
 	}
-	outs, declined, issues := health.Execute(h.plan, undo, a.markers, func(i int, o health.Outcome) {
-		runtime.EventsEmit(a.ctx, "health-fix", map[string]any{"i": i, "ok": o.OK, "error": o.Error})
-	})
+	outs, declined, issues := func() ([]health.Outcome, bool, []health.UndoIssue) {
+		a.mu.Lock()
+		a.fixing = true // never interrupted: closing the window waits for the batch (shutdown)
+		a.mu.Unlock()
+		defer func() { a.mu.Lock(); a.fixing = false; a.mu.Unlock() }()
+		return health.Execute(h.plan, undo, a.markers, func(i int, o health.Outcome) {
+			runtime.EventsEmit(a.ctx, "health-fix", map[string]any{"i": i, "ok": o.OK, "error": o.Error})
+		})
+	}()
 	res, finds := a.runHealth()
 	bt, previous := h.batch(res, finds, outs, undo, declined)
 	bt.UndoIssues = issues

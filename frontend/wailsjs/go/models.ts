@@ -82,6 +82,7 @@ export namespace live {
 	    stalls_net: number;
 	    stalls_cpu: number;
 	    pauses?: Stall[];
+	    end_s?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new FramesSummary(source);
@@ -101,6 +102,7 @@ export namespace live {
 	        this.stalls_net = source["stalls_net"];
 	        this.stalls_cpu = source["stalls_cpu"];
 	        this.pauses = this.convertValues(source["pauses"], Stall);
+	        this.end_s = source["end_s"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

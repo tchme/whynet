@@ -21,7 +21,8 @@ type Env struct {
 	// The game's frames (stage 3): Frames starts the stream (a UAC prompt; ErrDeclined when refused),
 	// nil leaves frames off. Foreground is the exe whose window is in front, ExeName a process's exe
 	// (both lower case, "" unknown).
-	Frames     func(onFrame func(pid uint32, at time.Time)) (stop func(), err error)
+	// stop returns the stream's own error: the recording broke off while it ran.
+	Frames     func(onFrame func(pid uint32, at time.Time)) (stop func() error, err error)
 	Foreground func() string
 	ExeName    func(pid uint32) string
 	Adapters   func() ([]probe.Adapter, error)
@@ -87,8 +88,10 @@ type Session struct {
 	running running
 
 	framesState string                     // off, recorded, declined, failed
-	stopFrames  func()                     //
+	stopFrames  func() error               //
 	framesOnce  sync.Once                  //
+	lastFrame   time.Duration              // the latest frame of any program, since the start
+	framesCut   bool                       // the recording broke off before the end (stop gave an error)
 	fg          []string                   // per tick: the exe in front
 	fgNow       string                     //
 	frames      map[string][]time.Duration // per exe in front at least once: its frames since the start
@@ -396,12 +399,13 @@ func (s *Session) onFrame(pid uint32, at time.Time) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	fr, kept := s.frames[exe]
-	if s.started.IsZero() || !kept {
+	if s.started.IsZero() {
 		return
 	}
 	d := at.Sub(s.started)
-	if d < 0 {
+	s.lastFrame = max(s.lastFrame, d) // any program: dwm.exe presents all the time, so this says when the stream ended
+	fr, kept := s.frames[exe]
+	if !kept || d < 0 {
 		return
 	}
 	s.frames[exe] = append(fr, d)
@@ -474,7 +478,8 @@ func (s *Session) update(t int) {
 	}
 	if game != nil {
 		p.Game.Stalls = game.stalls
-		if s.fgNow == p.Game.Exe && game.avgMs > 0 {
+		// A stream that stopped must not keep the last fps on screen for ever (ETW flushes every second).
+		if s.fgNow == p.Game.Exe && game.avgMs > 0 && time.Since(s.started)-s.lastFrame <= framesStale {
 			p.Game.FPS = fps(game.avgMs)
 		}
 	}
@@ -577,7 +582,11 @@ func (s *Session) Cancel() {
 	s.inflight.Wait()
 	s.framesOnce.Do(func() {
 		if s.stopFrames != nil {
-			s.stopFrames() // the helper exits: no frame arrives after this
+			if err := s.stopFrames(); err != nil { // the helper exits: no frame arrives after this
+				s.mu.Lock()
+				s.errs["frames"], s.framesCut = "the frame recording broke off: "+err.Error(), true
+				s.mu.Unlock()
+			}
 		}
 	})
 }
@@ -592,7 +601,7 @@ func (s *Session) Finish(ctx context.Context) Result {
 	s.mu.Lock()
 	rec := recording{links: s.links, samples: s.samples, start: s.started, tick: s.env.Tick,
 		hops: hops, wifi: s.wifi, cpu: s.cpu, lags: s.lags, pathVPN: s.pathVPN,
-		framesState: s.framesState, fg: s.fg, frames: s.frames}
+		framesState: s.framesState, fg: s.fg, frames: s.frames, framesCut: s.framesCut, framesEnd: s.lastFrame}
 	errs := maps.Clone(s.errs)
 	if s.wifiErr != nil {
 		errs["wifi"] = s.wifiErr.Error()
