@@ -46,6 +46,10 @@ func TestSitesLab(t *testing.T) {
 			return probe.DoHAnswer{Server: "lab"}, probe.ErrNXDomain
 		}
 		env.Markers = markers
+		env.QUIC = func(context.Context, string, string) probe.QUICTry {
+			t.Error("the popular sites check ran an HTTP/3 attempt")
+			return probe.QUICTry{}
+		}
 		env.Markers.Popular = []probe.PopularSite{{Host: "a.ru", Zone: "ru"}, {Host: "b.ru", Zone: "ru"}, {Host: "c.com", Zone: "world"}, {Host: "d.com", Zone: "world"}}
 		res := probe.RunSites(context.Background(), env, nil)
 		v, _ := rules.JudgeSites(siteRules, sitesRules, res)

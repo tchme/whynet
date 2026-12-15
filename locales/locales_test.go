@@ -20,6 +20,9 @@ func TestNote(t *testing.T) {
 	if got := tx.Note(map[string]string{"tls.status": "ok"}, true); got != "" {
 		t.Errorf("Note for a healthy step = %q, want empty", got)
 	}
+	if got := tx.Note(map[string]string{"quic.status": "silent"}, true); !strings.Contains(got, "HTTP/3") {
+		t.Errorf("no note for a silent HTTP/3: %q", got)
+	}
 	// info notes show on a healthy step, problem notes don't; codes become names
 	via := map[string]string{"http.via_vpn": "true", "http.seen_country": "DE", "http.seen_colo": "FRA", "http.class": "5xx", "http.status": "502"}
 	if got, want := tx.Note(via, false), "Сайт видит тебя из Германии (узел Cloudflare — Франкфурт (FRA)): к нему ты идёшь через VPN или прокси."; got != want {

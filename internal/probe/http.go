@@ -35,6 +35,12 @@ func (p *prober) http(s *Step) {
 
 	var chain []map[string]any
 	blockedDowngrade := false
+	// Browsers learn about HTTP/3 from this header of the site's own HTTPS answer.
+	// shortcut: an offer on another host or port is ignored, follow it when a site needs it.
+	offer := func(r *http.Response) {
+		u := r.Request.URL
+		p.h3Offered = p.h3Offered || u.Scheme == "https" && u.Hostname() == p.host && strings.Contains(r.Header.Get("Alt-Svc"), `h3=":443"`)
+	}
 	jar, _ := cookiejar.New(nil) // sites like ozon.ru set a cookie and redirect; without it they loop
 	cl := &http.Client{
 		Jar: jar,
@@ -52,6 +58,7 @@ func (p *prober) http(s *Step) {
 		Timeout: 2 * p.env.Timeout,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			chain = append(chain, map[string]any{"status": req.Response.StatusCode, "to": req.URL.String()})
+			offer(req.Response)
 			if req.URL.Scheme == "http" {
 				if via[len(via)-1].URL.Scheme == "https" {
 					blockedDowngrade = true
@@ -92,6 +99,7 @@ func (p *prober) http(s *Step) {
 	}
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20)) // whole pages: the content step reads their resources
 	resp.Body.Close()
+	offer(resp)
 
 	code := resp.StatusCode
 	s.Facts["http.status"] = strconv.Itoa(code)
@@ -137,7 +145,7 @@ func (p *prober) http(s *Step) {
 	s.Evidence["proto"] = resp.Proto
 	s.Evidence["body_bytes_read"] = len(body)
 	headers := map[string]string{}
-	for _, h := range []string{"Server", "Content-Type", "Location", "Via", "Cf-Ray", "Cf-Mitigated", "X-Cache"} {
+	for _, h := range []string{"Server", "Content-Type", "Location", "Via", "Cf-Ray", "Cf-Mitigated", "X-Cache", "Alt-Svc"} {
 		if v := resp.Header.Get(h); v != "" {
 			headers[h] = v
 		}

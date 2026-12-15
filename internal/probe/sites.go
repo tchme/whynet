@@ -43,6 +43,9 @@ func RunSites(ctx context.Context, env Env, onSite func(SiteCheck)) *SitesResult
 
 	env.Local = func(_ context.Context, host string, _ Markers) Local { return shared.forHost(host) }
 	env.Browser, env.NoContent, env.BrowserAlways = nil, true, false
+	// A row's HTTP/3 attempt would add a process per site and, where QUIC is dropped, more than double the time;
+	// turning it on needs tcp_cut_h3_ok in siteCut (rules/sites.go), or such a site drops out of sites_cut.
+	env.QUIC = nil
 	res := &SitesResult{Result: *p.res, Sites: make([]SiteCheck, len(env.Markers.Popular))}
 	for i, s := range env.Markers.Popular {
 		res.Sites[i] = SiteCheck{Host: s.Host, Zone: s.Zone}

@@ -114,6 +114,30 @@ func TestMarkdownHidesPrivateValues(t *testing.T) {
 	}
 }
 
+// The HTTP/3 step reaches the report with its evidence, and a crashed child's text (its path, a panic
+// trace) does not carry the user name out of a masked report.
+func TestMarkdownQUICStep(t *testing.T) {
+	tx, err := locales.Load("ru")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := &probe.Result{Input: "x.com", Host: "x.com", Mask: map[string]string{"ivan": "[user-name]"}, Steps: []probe.Step{
+		{ID: "http", Status: "ok", Facts: map[string]string{"http.status": "200"}, Evidence: map[string]any{"headers": map[string]string{"Alt-Svc": `h3=":443"; ma=86400`}}},
+		{ID: "quic", Status: "skip", Facts: map[string]string{"quic.status": "error"}, Evidence: map[string]any{"handshake": map[string]any{
+			"error":  `child: fork/exec C:\Users\ivan\whynet.exe: Access is denied.`,
+			"output": "panic: boom\n\ngoroutine 7:\nC:/Users/ivan/go/pkg/mod/golang.org/x/net/quic/conn.go:1 +0x1\n"}}},
+	}}
+	hidden := Markdown(res, rules.Verdict{ID: "all_ok", Confidence: "high"}, tx, true)
+	if strings.Contains(hidden, "ivan") {
+		t.Error("masked report leaks the user name from the HTTP/3 child's error")
+	}
+	for _, want := range []string{tx.Steps["quic"].Name, "`quic.status`: error", "Alt-Svc", "panic: boom", "[user-name]"} {
+		if !strings.Contains(hidden, want) {
+			t.Errorf("report lacks %q", want)
+		}
+	}
+}
+
 // The tables carry "×" and "—" as they are: a cp1251 round trip once turned them into "Г—" and "вЂ”".
 func TestMarkdownSymbols(t *testing.T) {
 	tx, err := locales.Load("ru")

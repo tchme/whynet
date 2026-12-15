@@ -77,6 +77,21 @@
   confidence: likely
   when: {local.dpi_tool: none, local.dpi_installed: true, tcp.status: ok, tls.status: [reset, timeout, eof], tls.control: ok}
 
+# The ordinary way is cut, but the same address answers over HTTP/3 with the site's own valid
+# certificate: the server is alive, and a browser may open the site. The eof + closed case stays out:
+# a server that closes every name is not a block.
+- id: tcp_cut_h3_ok
+  confidence: likely
+  when: {tcp.status: ok, tls.status: [reset, timeout], quic.status: ok}
+
+- id: tcp_cut_h3_ok
+  confidence: likely
+  when: {tcp.status: ok, tls.status: eof, tls.control: [ok, failed], quic.status: ok}
+
+- id: tcp_cut_h3_ok
+  confidence: likely
+  when: {tcp.status: [timeout, reset, unreachable], quic.status: ok}
+
 - id: sni_blocked
   confidence: likely
   when: {tcp.status: ok, tls.status: [reset, timeout, eof], tls.control: ok}

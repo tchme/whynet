@@ -45,6 +45,13 @@ Skip unsupported probes and check cancellation before each attempt. Rank before 
 lookups to limit them to 20 servers. Verify with synthetic traffic and call counts in
 `rules/measurements_test.go`.
 
+## HTTP/3 probe traps (x/net/quic)
+
+- **Symptom:** a handshake that simply timed out read as `CONNECTION_REFUSED`, and a handshake with a server through the lab's fake network never completed.
+- **Cause:** with the package's own handshake timeout left on, a local timeout is reported as a refusal by the peer. And the endpoint drops every datagram from a peer it did not dial: the lab dials another address than the one it was asked for.
+- **Fix:** `HandshakeTimeout: -1` so the context deadline decides, and `ep.Dial` gets `raw.RemoteAddr().String()` of the connected socket, not the requested address. A refusal by the server is told by the error text `peer closed connection` (the type is not exported).
+- **Verified:** `TestQUICLab` (silent, closed, foreign certificate) and `TestLab` cases with an HTTP/3 server on loopback.
+
 ## ISP stub pages in windows-1251 were not recognised
 
 - **Symptom:** a stub page in windows-1251 gave `sni_blocked` instead of `isp_stub`, and its title was unreadable in the report.

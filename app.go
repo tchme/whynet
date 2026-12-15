@@ -333,7 +333,7 @@ type InfoView struct {
 var tones = map[string]string{
 	"all_ok": "ok", "bot_check": "ok", "browser_ok": "ok", "http_reached": "warn",
 	"site_blocks_you": "warn", "hosts_entry": "warn", "no_such_site": "warn", "isp_dns_down": "warn", "clock_wrong": "warn",
-	"proxy_in_way": "warn", "https_intercepted": "warn", "proxy_path_broken": "warn", "sni_blocked_router": "warn", "unknown": "warn",
+	"proxy_in_way": "warn", "https_intercepted": "warn", "proxy_path_broken": "warn", "sni_blocked_router": "warn", "tcp_cut_h3_ok": "warn", "unknown": "warn",
 	"content_stall": "warn", "content_blocked": "warn", "content_slow": "warn", "content_flaky": "warn", "page_slow": "warn",
 	"content_late_loss": "warn", "content_late_server": "warn", "content_late": "warn", "content_lossy": "warn",
 	"own_blocked": "warn", "own_blocked_ads": "warn", "own_failed": "warn", "own_late": "warn", "own_clean": "warn",

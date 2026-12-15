@@ -28,6 +28,9 @@ type lab struct {
 }
 
 func (l *lab) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	if network == "udp" {
+		addr = "udp " + addr
+	}
 	to, ok := l.routes[addr]
 	switch {
 	case !ok:
@@ -42,7 +45,7 @@ func (l *lab) dial(ctx context.Context, network, addr string) (net.Conn, error) 
 
 func (l *lab) env(sys []string, sysErr error, doh []string, dohErr error) probe.Env {
 	_, markers, _ := rules.Load()
-	return probe.Env{
+	env := probe.Env{
 		Lookup: func(context.Context, string) ([]string, error) { return sys, sysErr },
 		DoH: func(context.Context, string) (probe.DoHAnswer, error) {
 			return probe.DoHAnswer{Server: "lab", IPs: doh}, dohErr
@@ -55,6 +58,10 @@ func (l *lab) env(sys []string, sysErr error, doh []string, dohErr error) probe.
 		Timeout: 300 * time.Millisecond,
 		Markers: markers,
 	}
+	env.QUIC = func(ctx context.Context, ip, host string) probe.QUICTry {
+		return probe.QUICAttempt(ctx, env, net.JoinHostPort(ip, "443"), host)
+	}
+	return env
 }
 
 func serve(t *testing.T, code int, body string) *httptest.Server {
@@ -142,6 +149,14 @@ func TestLab(t *testing.T) {
 	dpi := dpiServer(t, good.TLS.Certificates[0], "example.com", false)
 	balancer := dpiServer(t, good.TLS.Certificates[0], "example.com", true)
 
+	h3 := h3Server(t, good.TLS.Certificates[0])
+	other3, _ := labCert(t, "stop.isp.test")
+	offers := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Alt-Svc", `h3=":443"; ma=86400`)
+	}))
+	offers.StartTLS()
+	t.Cleanup(offers.Close)
+
 	l := &lab{pool: pool, routes: map[string]string{
 		"10.0.0.1:443":       good.Listener.Addr().String(),
 		"10.0.0.2:443":       dpi,
@@ -161,6 +176,13 @@ func TestLab(t *testing.T) {
 		"10.0.0.11:443":      dpi,
 		"10.0.0.11:80":       toOwn,
 		"www.example.com:80": own,
+		// HTTP/3: "udp ip:443" leads to a QUIC server on loopback
+		"10.0.0.13:443": dpi, "udp 10.0.0.13:443": h3,
+		"10.0.0.14:443": balancer, "udp 10.0.0.14:443": h3,
+		"udp 10.0.0.15:443": h3,
+		"10.0.0.16:443":     dpi, "udp 10.0.0.16:443": quicCut(t),
+		"10.0.0.17:443": dpi, "udp 10.0.0.17:443": h3Server(t, other3),
+		"10.0.0.18:443": offers.Listener.Addr().String(),
 	}}
 	ip := func(s ...string) []string { return s }
 	notFound := &net.DNSError{Err: "no such host", Name: "example.com", IsNotFound: true}
@@ -186,6 +208,12 @@ func TestLab(t *testing.T) {
 		{"no such site", "example.com", l.env(nil, notFound, nil, probe.ErrNXDomain), "no_such_site"},
 		{"ISP DNS down", "example.com", l.env(nil, &net.DNSError{Err: "timeout", IsTimeout: true}, ip("10.0.0.1"), nil), "isp_dns_down"},
 		{"wrong certificate name", "other.example.net", l.env(ip("10.0.0.1"), nil, ip("10.0.0.1"), nil), "bad_certificate"},
+		{"TCP cut by name, HTTP/3 answers", "example.com", l.env(ip("10.0.0.13"), nil, ip("10.0.0.13"), nil), "tcp_cut_h3_ok"},
+		{"the neutral name closed, HTTP/3 answers", "example.com", l.env(ip("10.0.0.14"), nil, ip("10.0.0.14"), nil), "tcp_cut_h3_ok"},
+		{"TCP silent, HTTP/3 answers", "example.com", l.env(ip("10.0.0.15"), nil, ip("10.0.0.15"), nil), "tcp_cut_h3_ok"},
+		{"TCP cut, QUIC cut too", "example.com", l.env(ip("10.0.0.16"), nil, ip("10.0.0.16"), nil), "sni_blocked"},
+		{"TCP cut, QUIC shows another certificate", "example.com", l.env(ip("10.0.0.17"), nil, ip("10.0.0.17"), nil), "sni_blocked"},
+		{"HTTPS works, offered HTTP/3 silent", "example.com", l.env(ip("10.0.0.18"), nil, ip("10.0.0.18"), nil), "http_reached"},
 		{"fake-ip proxy path broken", "example.com", l.env(ip("198.18.0.5"), nil, ip("10.0.0.1"), nil), "proxy_path_broken"},
 	}
 	rs, _, err := rules.Load()

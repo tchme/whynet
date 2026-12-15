@@ -61,6 +61,27 @@ func TestMatch(t *testing.T) {
 		{with("tls.status", "reset", "tls.control", "ok", "local.dpi_tool", "zapret", "local.dpi_listed", "false"), "dpi_not_listed"},
 		{with("tls.status", "timeout", "tls.control", "failed", "local.dpi_tool", "zapret", "local.dpi_listed", "true"), "dpi_strategy_fails"},
 		{with("tls.status", "eof", "local.dpi_tool", "goodbyedpi"), "dpi_strategy_fails"},
+		// the ordinary way is cut, but the same address answers over HTTP/3 with the site's own certificate
+		{with("tls.status", "reset", "tls.control", "ok", "quic.status", "ok"), "tcp_cut_h3_ok"},
+		{with("tls.status", "timeout", "tls.control", "closed", "quic.status", "ok"), "tcp_cut_h3_ok"},
+		{with("tls.status", "timeout", "tls.control", "failed", "quic.status", "ok"), "tcp_cut_h3_ok"},
+		{with("tls.status", "eof", "tls.control", "ok", "quic.status", "ok"), "tcp_cut_h3_ok"},
+		{with("tcp.status", "timeout", "tls.status", "skip", "quic.status", "ok"), "tcp_cut_h3_ok"},
+		{with("tls.status", "eof", "tls.control", "closed", "http.class", "fail", "http.status", "eof", "quic.status", "ok"), "unknown"}, // closes every name: not a block
+		// what already named a cause keeps winning
+		{with("tls.status", "reset", "tls.control", "closed", "http.stub", "true", "quic.status", "ok"), "isp_stub"},
+		{with("dns.match", "fakeip", "tls.status", "timeout", "tls.control", "ok", "quic.status", "ok"), "sni_blocked_router"},
+		{with("tls.status", "reset", "tls.control", "ok", "local.dpi_tool", "zapret", "local.dpi_listed", "false", "quic.status", "ok"), "dpi_not_listed"},
+		{with("tls.status", "reset", "tls.control", "ok", "local.dpi_tool", "none", "local.dpi_installed", "true", "quic.status", "ok"), "dpi_off"},
+		{with("dns.match", "differ", "tls.alt", "ok", "tls.status", "reset", "quic.status", "ok"), "dns_spoofed"},
+		// no proof from QUIC: the verdict stays what the ordinary way says
+		{with("tls.status", "reset", "tls.control", "ok", "quic.status", "silent"), "sni_blocked"},
+		{with("tls.status", "reset", "tls.control", "ok", "quic.status", "unknown"), "sni_blocked"},
+		{with("tls.status", "reset", "tls.control", "ok", "quic.status", "closed"), "sni_blocked"},
+		{with("tls.status", "reset", "tls.control", "ok", "quic.status", "cert_name"), "sni_blocked"},
+		{with("tls.status", "reset", "tls.control", "ok", "quic.status", "error"), "sni_blocked"},
+		{with("tls.status", "reset", "tls.control", "ok", "quic.status", "skip"), "sni_blocked"},
+		{with("quic.status", "silent", "quic.offered", "true"), "all_ok"},
 		{with("tls.status", "reset", "tls.control", "ok", "local.dpi_tool", "none", "local.dpi_installed", "true"), "dpi_off"},
 		{with("tls.status", "reset", "tls.control", "ok", "local.dpi_tool", "none", "local.dpi_installed", "false"), "sni_blocked"},
 		{with("tls.status", "reset", "tls.control", "ok", "local.dpi_tool", "zapret", "local.dpi_listed", "excluded"), "dpi_strategy_fails"},
@@ -157,7 +178,7 @@ func TestRulesAndTextsAgree(t *testing.T) {
 		}
 	}
 	placeholder := regexp.MustCompile(`\{([a-z_.]+)\}`)
-	known := regexp.MustCompile(`^(host|(local|dns|tcp|tls|http|br|res|own)\.[a-z_]+)$`)
+	known := regexp.MustCompile(`^(host|(local|dns|tcp|tls|http|br|res|quic|own)\.[a-z_]+)$`)
 	for id, d := range tx.Diagnoses {
 		if !used[id] {
 			t.Errorf("text %s has no rule", id)

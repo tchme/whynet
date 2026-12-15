@@ -44,7 +44,20 @@ whynet/
                            (the same file, else the same server) into `own.*` facts; DefaultBrowserFamily
                            (browser_windows.go) picks the instructions
     probe.go               Run, Step/Result, Env, Target (input -> ASCII host + path), local/dns/tcp steps
-    tls.go, http.go        tls step (real SNI, control SNI, alt address), http step
+    tls.go, http.go        tls step (real SNI, control SNI, alt address), http step; the http step also reads
+                           `Alt-Svc` (does the site's own HTTPS answer offer HTTP/3?)
+    quic.go                the "quic" step, the last one: one HTTP/3 (QUIC over UDP, golang.org/x/net/quic)
+                           handshake with the same address and name, started in the background by the tls step
+                           (startQUIC) so it hides behind the TCP timeouts, collected at the end. QUICAttempt is one
+                           attempt (also the lab's, in-process; tests only), quicPort the "version question" (a QUIC
+                           packet of a made-up version with no site name; a QUIC server answers it), quicTarget
+                           checks the child's arguments. Env.QUIC nil skips the step (the popular sites check does)
+    quic_windows.go        the child: the library runs goroutines of its own, and Go can't recover a panic in someone
+                           else's goroutine, so outside tests it never runs in the app. `whynet.exe -quic <ip> <host>`
+                           (QUICMain, the first statement of both `main` functions, like etw.HelperMain but without
+                           admin rights) makes one attempt and prints one JSON line (QUICTry). quicChild starts it:
+                           killed with the step, exits when its stdin closes (parent died) or after 12 s; a crash,
+                           a kill or garbage is class `error` with the first 2 KB of stderr in the evidence
     classify.go            error -> fact words (Windows WSA codes), fake-ip range
     doh.go                 DNS-over-HTTPS JSON client (1.1.1.1, then 8.8.8.8)
     local.go               hosts parsing, Cloudflare trace, ASN (Team Cymru over DoH), IP masking, the clock
@@ -154,6 +167,7 @@ health: health.Run(ctx, markers, onStep) -> Result{Steps per area}
       -> report.HealthMarkdown(Result, findings, batches, re-check, texts, hide) -> .md file
 ```
 
+- The steps run in the order local, dns, tcp, tls, http, browser, res, quic. The HTTP/3 attempt starts at the beginning of the tls step and runs while the TCP, HTTP, browser and content steps go on; the `quic` step only takes its answer (at most 2 x the step timeout, and not at all when the page opened and offers no HTTP/3). The popular sites check does not run it: a process per site, and where QUIC is dropped the quick check takes more than twice as long. Turning it on needs `tcp_cut_h3_ok` in `siteCut` (`rules/sites.go`).
 - The popular sites check runs the local step once, not once per site: it asks Cloudflare and Team Cymru, scans processes and services, and that is the same for every site. A site the 2-minute limit or "Остановить" interrupted is not judged (`sites.incomplete`): its timeouts would be ours. Every "all / none / only" verdict needs a complete check; no internet, a wrong clock and a block rest on evidence a missing site cannot undo.
 - The window renders only what Go sends: step names, verdict texts with placeholders filled, one-line notes under failed steps (`notes` in ru.yaml, matched by `key=value`), UI strings. The UI never builds its own diagnosis text.
 - Probes only gather facts and evidence; all judgement is in `rules/diagnoses.yaml`. Markers (`markers.yaml`) are lowercase substrings probes use to label what they saw (stub pages, geo-block texts, HTTPS interceptors, VPN adapters).
@@ -187,6 +201,9 @@ health: health.Run(ctx, markers, onStep) -> Result{Steps per area}
 | `tls.status` | ok, reset, timeout, eof, alert, cert_expired, cert_name, cert_untrusted, cert_invalid, error, skip |
 | `tls.control` | ok, closed, failed: handshake to the same address with a neutral SNI (`example.org`), only after a cut; `closed` = the server closed it cleanly (EOF: no certificate for that name), so the path is open but nothing was compared |
 | `tls.alt` | like `tls.status`: real SNI to the DoH address, only when `dns.match=differ` |
+| `quic.status` | ok (handshake over HTTP/3 with a valid certificate for the name), silent (no answer, though the server is known to speak QUIC: it offered it or answered the version question), unknown (no answer, nothing known), closed (the server refused: alive, no HTTP/3 for this name), cert_* as in `tls.status`, error (our own attempt failed, the child crashed or was killed: says nothing about the site, no rule uses it), skip (no address, the step is off, or the page opened without an offer and the attempt had not finished) |
+| `quic.offered` | true, false: the site's own HTTPS answer (or a redirect inside the same site) has `Alt-Svc` with `h3=":443"`. Absent when there was no such answer |
+| `quic.port` | open, silent: the version question, only after a silent handshake. `silent` proves nothing (Akamai never answers it) |
 | `tls.intercepted` / `tls.interceptor` | true / the marker found in the chain |
 | `http.scheme` | https (TLS worked), http (fallback, where ISP stubs show up) |
 | `http.status` / `http.class` | code or error class / 2xx..5xx, fail |

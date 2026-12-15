@@ -149,6 +149,7 @@ type Env struct {
 	Dial    func(ctx context.Context, network, addr string) (net.Conn, error)
 	Local   func(ctx context.Context, host string, m Markers) Local
 	Browser func(ctx context.Context, url string) BrowserResult // nil: skip the browser step
+	QUIC    func(ctx context.Context, ip, host string) QUICTry  // one HTTP/3 attempt; nil: skip it
 	// BrowserAlways runs the browser step even when the direct request got no page
 	// (a visible window can pass what whynet's own request could not).
 	BrowserAlways bool
@@ -180,6 +181,7 @@ func DefaultEnv(m Markers) Env {
 		Dial:    (&net.Dialer{}).DialContext,
 		Local:   localInfo,
 		Browser: browserRun,
+		QUIC:    quicRun,
 		Timeout: 6 * time.Second,
 		Markers: m,
 		PTR:     net.DefaultResolver.LookupAddr,
@@ -227,7 +229,7 @@ func Run(ctx context.Context, env Env, input string, onStep func(Step)) (*Result
 	}
 	p := &prober{ctx: ctx, env: env, host: host, path: path, onStep: onStep,
 		res: &Result{Input: input, Host: host, Started: time.Now(), Mask: map[string]string{}}}
-	fns := map[string]func(*Step){"local": p.local, "dns": p.dns, "tcp": p.tcp, "tls": p.tls, "http": p.http, "browser": p.browser, "res": p.content}
+	fns := map[string]func(*Step){"local": p.local, "dns": p.dns, "tcp": p.tcp, "tls": p.tls, "http": p.http, "browser": p.browser, "res": p.content, "quic": p.quic}
 	for _, id := range StepIDs {
 		p.step(id, fns[id])
 	}
@@ -235,7 +237,7 @@ func Run(ctx context.Context, env Env, input string, onStep func(Step)) (*Result
 }
 
 // StepIDs is the order of the steps in every check.
-var StepIDs = []string{"local", "dns", "tcp", "tls", "http", "browser", "res"}
+var StepIDs = []string{"local", "dns", "tcp", "tls", "http", "browser", "res", "quic"}
 
 type prober struct {
 	ctx        context.Context
@@ -251,6 +253,10 @@ type prober struct {
 	tcpOK     bool
 	tlsOK     bool
 	dpiLists  map[string]string // from the local step
+
+	quicDone  chan QUICTry // the background HTTP/3 attempt; nil: none was started
+	quicStop  context.CancelFunc
+	h3Offered bool // the site's own answer offers HTTP/3 on its address
 
 	pageOK        bool             // the page itself loaded: content steps have something to check
 	httpDowngrade bool             // the HTTP probe stopped at an HTTPS-to-HTTP redirect

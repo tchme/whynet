@@ -19,6 +19,9 @@ import (
 )
 
 func main() {
+	if probe.QUICMain(os.Args[1:]) { // the HTTP/3 child
+		return
+	}
 	if ran, err := etw.HelperMain(os.Args[1:], nil); ran { // the elevated helper (UDP, frames)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "whynet:", err)

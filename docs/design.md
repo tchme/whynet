@@ -92,6 +92,17 @@ On start whynet asks GitHub Releases for the latest version. When it is newer, a
 
 For a site behind Cloudflare, whynet asks the site's own `/cdn-cgi/trace` where it sees the person and compares that country with the one an independent server sees. "The site sees you from Germany (Frankfurt node): you reach it through a VPN or proxy" — or "directly". Made for people with a VPN on the router, where it's otherwise unclear which sites go where. The address the site sees is masked in the report (it may be the person's own VPS).
 
+## HTTP/3 as its own fact (2026-12-16)
+
+The checks go over TCP, browsers also use HTTP/3 over UDP 443, so whynet said `sni_blocked` for a site the person's browser opens (Beeline). The attempt starts in the background with the TLS step and a new last step collects it, so it hides behind the TCP timeouts and covers both "TCP cut, QUIC passes" and "only QUIC is cut". The other way, trying QUIC only after a TCP cut, never sees the second case and adds up to 5 s after the cut. Our own minimal QUIC client would be about 200 lines of packet protection with no certificate check ("someone answered", not "the site answered"); a real HTTP/3 request needs a package x/net does not have.
+
+- **A child process**, not the library in the app: `x/net/quic` runs its own goroutines, and a panic in someone else's goroutine can't be recovered, which the "no step may crash the app" rule forbids. The same exe started with `-quic`, 15 ms to an answer, no new file to ship, no new dependency (`golang.org/x/net` was already there).
+- **Silence alone means nothing** (measured on the author's network, 49 sites): github.com, vk.com, wikipedia.org and others are silent, and none of them offers HTTP/3. So a silent handshake is `silent` only when the site offered it (`Alt-Svc`, 18 sites, all answered) or answered the version question (a made-up QUIC version, no name in it; Google, Cloudflare, Meta and Yandex answer, Akamai never does, so its silence means nothing). Otherwise it is `unknown`.
+- **Rejected:** the HTTPS/SVCB DNS record (a new parser, and youtube.com's has no `alpn`); a control name over QUIC (unstable: cloudflare.com and instagram.com timed out for example.org). One handshake in 18 failed by chance (discord.com, three QUIC flows at once through a fake-ip router), hence "this time" in the note.
+- "QUIC alone fails" gets no verdict: browsers fall back to TCP, and on a network that drops QUIC every such site would turn from fine into a warning. The row is yellow with a note, the overall verdict stays.
+- Not in the popular sites check (see architecture.md): measured on a scratch copy, 12 sites, 2.8-3.6 s without the step, 3.2-4.0 s with it where QUIC works, 7.6-7.8 s where it is dropped.
+- A Windows or antivirus rule against a program starting itself is the risk: the fact is then `error` and the rest of the check is unaffected. Not tested with third-party antivirus.
+
 ## Checks (v1)
 
 1. **Local:** route to the internet; system proxy (registry `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`); `hosts` entry for the domain; clock skew against the `Date` header of DoH responses (alarm above 5 minutes).

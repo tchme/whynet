@@ -14,6 +14,7 @@ import (
 const controlSNI = "example.org"
 
 func (p *prober) tls(s *Step) {
+	p.startQUIC()
 	if !p.tcpOK {
 		s.Facts["tls.status"] = "skip"
 		s.Status = "skip"

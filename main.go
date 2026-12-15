@@ -12,6 +12,7 @@ import (
 
 	"whynet/internal/etw"
 	"whynet/internal/health"
+	"whynet/internal/probe"
 	"whynet/rules"
 )
 
@@ -19,6 +20,9 @@ import (
 var assets embed.FS
 
 func main() {
+	if probe.QUICMain(os.Args[1:]) { // the HTTP/3 child: no window
+		return
+	}
 	jobs := map[string]etw.Job{"fix": func(rw *bufio.ReadWriter) error { // the health fixes (docs/health.md)
 		_, m, err := rules.Load()
 		if err != nil {
