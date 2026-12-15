@@ -369,3 +369,22 @@ func TestDPITool(t *testing.T) {
 		}
 	}
 }
+
+// The server's own clock counts, not the Date of a cached page it redirects to.
+func TestServerDateIgnoresRedirectTarget(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/cached" {
+			w.Header().Set("Date", now.Add(-4*time.Minute).Format(http.TimeFormat))
+			return
+		}
+		w.Header().Set("Date", now.Format(http.TimeFormat))
+		http.Redirect(w, r, "/cached", http.StatusFound)
+	}))
+	defer srv.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(srv.Certificate())
+	if got, err := serverDate(context.Background(), srv.URL, roots); err != nil || !got.Equal(now) {
+		t.Fatalf("got %v, %v, want %v", got, err, now)
+	}
+}

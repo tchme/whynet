@@ -112,7 +112,8 @@ var cgnat = netip.MustParsePrefix("100.64.0.0/10")
 // serverDate is the clock fallback when the trace endpoint is unreachable. A wrong clock makes
 // every certificate look expired or not yet valid, which is exactly when the trace fails; so the
 // certificate is still checked (chain and name), but at a moment inside its own validity, not now.
-func serverDate(ctx context.Context, u string) (time.Time, error) {
+// Only the first answer counts: 8.8.8.8 redirects to a page served from a cache with a Date minutes old.
+func serverDate(ctx context.Context, u string, roots *x509.CertPool) (time.Time, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	pu, err := url.Parse(u)
@@ -122,12 +123,12 @@ func serverDate(ctx context.Context, u string) (time.Time, error) {
 	tr := &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{
 		InsecureSkipVerify: true, // the check is VerifyConnection below
 		VerifyConnection: func(cs tls.ConnectionState) error {
-			return verifyAnyTime(cs.PeerCertificates, pu.Hostname(), nil)
+			return verifyAnyTime(cs.PeerCertificates, pu.Hostname(), roots)
 		},
 	}}
 	defer tr.CloseIdleConnections()
 	req, _ := http.NewRequestWithContext(ctx, "HEAD", u, nil)
-	resp, err := (&http.Client{Transport: tr}).Do(req)
+	resp, err := (&http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
 	if err != nil {
 		return time.Time{}, err
 	}

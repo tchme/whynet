@@ -105,7 +105,7 @@ func localInfo(ctx context.Context, host string, m Markers) Local {
 			}
 		}
 		if date.IsZero() {
-			date, err = serverDate(ctx, "https://8.8.8.8/")
+			date, err = serverDate(ctx, "https://8.8.8.8/", nil)
 			note("clock", err)
 		}
 		if !date.IsZero() {

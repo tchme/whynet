@@ -65,3 +65,10 @@
 - **Verified:** `TestHostsUndoKeepsForeignLines` (BOM, CRLF, a changed and an added line, verified backup, journal gone), `TestHostsUndoWithDeletedLines`, `TestHostsUndoStates` (forged marks, another fix's mark), `TestJournalFrom111`, `TestInterruptedHostsUndoRecovers`, `TestSettledUndoEntryIsSilentAndKept`, `TestUnsettledUndoEntriesAreReported`, `TestUndoBatchDropsOverwrittenSettingOnce`, `TestUndoNeverDropsWhatItCannotJudge`, `TestFailedDropLeavesTheJournal`, `TestFixBatchKeepsOverwrittenEntry`, `TestW32TimeEntryOfAnotherProcessIsSilent`; `TestHostsReplacementBackupAndPartialUndo` passes unchanged. All on temporary files and a stubbed registry. Not seen: the window, the elevated helper, a real undo. Left: an undo is offered only while some entry can be restored, so an overwritten entry alone stays in the journal (silent) until another fix makes one available.
 - **Also (item 9):** the dead `proxy_enable`, `pac_set` and `time_resync` cases of `apply` are gone (the captured path in `applyCaptured` is the only writer of those settings), and the comment of a deleted `editHostsFile` is replaced by the real description above `prepareHostEdit`.
 
+
+## A correct clock was called 3 minutes off
+
+- **Symptom:** found by the live run before 1.2.0: "Часы компьютера ушли на 3 мин" on a PC whose clock agreed with time servers to 0.1 s; the next run said 82 s. 1.1.1 has it too.
+- **Cause:** when `1.1.1.1` does not answer, the time comes from `https://8.8.8.8/`. It redirects to `https://dns.google/`, a page from a cache (`max-age=300`), and Go followed: the `Date` was the page's, up to 5 minutes old.
+- **Fix:** `serverDate` does not follow redirects and takes the `Date` of the first answer.
+- **Verified:** `TestServerDateIgnoresRedirectTarget` (fails without the fix); live, `curl` shows the redirect's own `Date` equal to the local time and the cached page's 2.5-4 minutes behind.
