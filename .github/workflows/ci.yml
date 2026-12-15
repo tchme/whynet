@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm --prefix frontend ci
+      - run: node --test frontend/src/series.test.mjs
+      - run: go vet ./...
+      - run: go test ./...
+      # The Wails CLI must match the library, so its version comes from go.mod.
+      - name: Build whynet.exe
+        run: go run github.com/wailsapp/wails/v2/cmd/wails@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2) build
+      - name: The committed window bindings are up to date
+        run: git diff --exit-code -- frontend/wailsjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: whynet-unreleased
+          path: build/bin/whynet.exe
+          retention-days: 14

@@ -35,6 +35,10 @@ The window: `wails build` regenerates `frontend/wailsjs/` (bindings to `app.go`,
 
 Markdown reports are masked by default. `-no-hide` controls the Markdown written by `-save`. CLI `-json` always prints the collected result, including the original site input and HTTP redirect URLs, even when `-save` also writes a masked Markdown report.
 
+## CI
+
+`.github/workflows/ci.yml` runs on every push and pull request on a Windows runner: the frontend test, `go vet`, `go test`, `wails build` (the CLI version comes from `go.mod`), then fails if the generated `frontend/wailsjs` differs from the committed files. The exe is kept as the `whynet-unreleased` artifact for 14 days. It is not a release: releases still follow the steps below.
+
 ## Releasing
 
 1. Bump the version in `wails.json` (`info.productVersion`) and `internal/report/report.go` (`Version`).

@@ -22,6 +22,7 @@ Windows 10/11 desktop app (Go + Wails v2) that tells a non-technical person why 
 ## Docs
 
 - [docs/design.md](docs/design.md) — intent, goals, anti-goals, approaches, later stages
+- [docs/roadmap.md](docs/roadmap.md) — what is done, next and waiting for the owner
 - [docs/architecture.md](docs/architecture.md) — code map and data flow
 - [docs/diagnoses.md](docs/diagnoses.md) — every diagnosis: detection and how to reproduce
 - [docs/stability.md](docs/stability.md) — the stability check for games (design): ping chain, trace, Wi-Fi, picking a program
