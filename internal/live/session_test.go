@@ -200,6 +200,7 @@ func TestSessionBrokenFrames(t *testing.T) {
 		}
 		waitTicks(s, 20)
 		onFrame(1, time.Now())
+		waitTicks(s, 40) // the recording goes on after the last frame: an end within the last tick is no break
 		res := s.Finish(context.Background())
 		if stopped != 1 {
 			t.Errorf("broken %v: the stream was stopped %d times", broken, stopped)

@@ -62,7 +62,8 @@ const (
 	slowLinkMbps = 100             // a wired link at this speed or less
 	weakWiFiPct  = 40
 	dnsSlow      = 500 * time.Millisecond
-	pinCap       = 400 // hosts names tested at most
+	pinCap       = 400              // hosts names tested at most
+	pinJudgeWait = 10 * time.Second // asking public DNS about the failed ones, all together
 )
 
 type checker struct {
@@ -509,7 +510,7 @@ func pacState(ctx context.Context, u string) string {
 }
 
 func (c *checker) hosts(s *probe.Step) {
-	c.readHosts(s, hostsPath(), pinCheck{Dial: (&net.Dialer{}).DialContext, Wait: 4 * time.Second, Cap: pinCap, Par: 16})
+	c.readHosts(s, hostsPath(), pinCheck{Dial: (&net.Dialer{}).DialContext, DoH: probe.DefaultEnv(c.m).DoH, Wait: 4 * time.Second, Cap: pinCap, Par: 16})
 }
 
 func (c *checker) readHosts(s *probe.Step, path string, pc pinCheck) {
@@ -544,26 +545,39 @@ func (c *checker) readHosts(s *probe.Step, path string, pc pinCheck) {
 	}
 	s.Evidence["pin_results"] = byResult
 	s.Facts["health.hosts_cut"] = strconv.Itoa(byResult["cut"])
-	stale := staleLines(lines, res)
-	s.Facts["health.hosts_stale"] = strconv.Itoa(len(stale))
-	s.Facts["health.hosts_stale_found"] = strconv.FormatBool(len(stale) > 0)
-	if len(stale) == 0 {
-		return
-	}
-	var names, addrs []string
-	var texts []string
-	why := map[string]string{}
+	why := map[[2]string]string{}
 	for _, r := range res {
-		why[r.Addr+" "+r.Name] = r.Result
+		why[[2]string{r.Addr, r.Name}] = r.Result
 	}
-	var detail []map[string]string
-	for _, l := range stale {
-		texts = append(texts, l.Text)
-		names = append(names, l.Names...)
+	failed := failedLines(lines, res)
+	var names, addrs, texts, unsureAddrs []string
+	var detail, unsure []map[string]string
+	for i, v := range pc.judge(c.ctx, failed, why) {
+		l := failed[i]
+		d := map[string]string{"addr": l.Addr, "why": why[[2]string{l.Addr, l.Names[0]}], "dns": v.Why}
+		if v.Why != "moved" { // no names here: a person's own server has a private one
+			unsure = append(unsure, d)
+			if !slices.Contains(unsureAddrs, l.Addr) {
+				unsureAddrs = append(unsureAddrs, l.Addr)
+			}
+			continue
+		}
+		d["line"], d["now"] = l.Text, v.Now
+		detail, texts, names = append(detail, d), append(texts, l.Text), append(names, l.Names...)
 		if !slices.Contains(addrs, l.Addr) {
 			addrs = append(addrs, l.Addr)
 		}
-		detail = append(detail, map[string]string{"line": l.Text, "why": why[l.Addr+" "+l.Names[0]]})
+	}
+	s.Facts["health.hosts_unsure"] = strconv.Itoa(len(unsure))
+	s.Facts["health.hosts_unsure_found"] = strconv.FormatBool(len(unsure) > 0)
+	if len(unsure) > 0 {
+		s.Facts["health.hosts_unsure_addrs"], s.Facts["health.hosts_unsure_addrs_more"] = firstOf(unsureAddrs, 1)
+		s.Evidence["unsure"] = unsure
+	}
+	s.Facts["health.hosts_stale"] = strconv.Itoa(len(texts))
+	s.Facts["health.hosts_stale_found"] = strconv.FormatBool(len(texts) > 0)
+	if len(texts) == 0 {
+		return
 	}
 	s.Facts["health.hosts_stale_names"], s.Facts["health.hosts_stale_more"] = firstOf(names, 2)
 	s.Facts["health.hosts_stale_addrs"], s.Facts["health.hosts_stale_addrs_more"] = firstOf(addrs, 1)

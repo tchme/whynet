@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -66,19 +65,6 @@ func applyOne(a Action, adapterOK func(string, uint32) bool) (o Outcome) {
 
 func apply(a Action) error {
 	switch a.ID {
-	case "proxy_enable":
-		v, _ := strconv.Atoi(a.Value)
-		return inetSetting(func(k registry.Key) error { return k.SetDWordValue("ProxyEnable", uint32(v)) })
-	case "pac_set":
-		return inetSetting(func(k registry.Key) error {
-			if a.Value == "" {
-				if err := k.DeleteValue("AutoConfigURL"); err != nil && !errors.Is(err, registry.ErrNotExist) {
-					return err
-				}
-				return nil
-			}
-			return k.SetStringValue("AutoConfigURL", a.Value)
-		})
 	case "winhttp_set":
 		if a.Value == "" {
 			return run(30*time.Second, "netsh", "winhttp", "reset", "proxy")
@@ -96,11 +82,6 @@ func apply(a Action) error {
 		return run(30*time.Second, "netsh", "int", "tcp", "set", "global", a.Value)
 	case "dhcp_renew":
 		return run(90*time.Second, "ipconfig", "/renew", a.Adapter)
-	case "time_resync":
-		if err := service("W32Time", true); err != nil {
-			return err
-		}
-		return run(30*time.Second, "w32tm", "/resync", "/force")
 	case "flush_dns":
 		if r, _, err := procFlushDNS.Call(); r == 0 {
 			return err
@@ -132,7 +113,6 @@ func inetSetting(change func(registry.Key) error) error {
 	return nil
 }
 
-// editHostsFile turns lines off (a copy of the file goes next to it first) or back on.
 // service starts or stops a Windows service and waits up to 15 s for it to get there.
 func service(name string, start bool) error {
 	scm, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)

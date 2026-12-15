@@ -78,6 +78,15 @@ func TestHealthViewAfterBatches(t *testing.T) {
 	if v.Head != "Вернул 1 из 2" || v.Done[1].Error != "" || v.Done[1].Status != "fail" || !v.Declined || !v.Fixable {
 		t.Errorf("undo: %+v", v)
 	}
+
+	// A setting that someone else changed: no raw English reason on the line, the note says it in words.
+	act := health.Action{ID: "proxy_enable", Value: "1"}
+	bt, prev = h.batch(dead, h.finds, []health.Outcome{{Action: act, Error: health.UndoOverwritten}}, true, false)
+	bt.UndoIssues = []health.UndoIssue{{Action: act, Reason: health.UndoOverwritten}}
+	v = a.healthView(h, bt, prev, "undo")
+	if v.Done[0].Error != "" || v.Done[0].Status != "fail" || !strings.Contains(v.FixNote, "изменила другая программа") || strings.Contains(v.FixNote, health.UndoOverwritten) {
+		t.Errorf("overwritten undo: %+v", v)
+	}
 }
 
 func TestHealthIncompleteAreasAndBatchVerification(t *testing.T) {

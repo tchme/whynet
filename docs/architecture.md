@@ -59,7 +59,7 @@ whynet/
                            killed with the step, exits when its stdin closes (parent died) or after 12 s; a crash,
                            a kill or garbage is class `error` with the first 2 KB of stderr in the evidence
     classify.go            error -> fact words (Windows WSA codes), fake-ip range
-    doh.go                 DNS-over-HTTPS JSON client (1.1.1.1, then 8.8.8.8)
+    doh.go                 DNS-over-HTTPS JSON client (1.1.1.1, then 8.8.8.8; starts from the server that answered last, so a blocked one costs one wait)
     local.go               hosts parsing, Cloudflare trace, ASN (Team Cymru over DoH), IP masking, the clock
                            fallback that checks the certificate at its own time (verifyAnyTime)
     local_windows.go       route, OS, Adapters (GetAdaptersAddresses: kind wifi/cable, index, GUID), proxy, hosts, clock
@@ -102,13 +102,21 @@ whynet/
   internal/health/          the Windows network health check (design: health.md)
     health.go              Run: ten areas at once (adapter, address, dns, proxy, hosts, tcp, ipv6, mtu, clock, soft), each a
                            probe.Step with `health.*` facts; the site check's local step (probe.LocalInfo) for clock, VPN, DPI
-    hosts.go               hosts parsing (pin / block / local), pinned names checked per address and name (stale lines)
+    hosts.go               hosts parsing (pin / block / local; overlay networks count as local), pinned names checked per address
+                           and name, then `judge` asks public DNS (DoH) before a failed line is called stale: only another
+                           site's certificate at the pin plus a working public address; local names are never sent
     read_windows.go        Windows readers: connectivity hint, WinINET and WinHTTP proxy, netsh TCP globals, the Winsock
                            catalog from the registry, DNS set by hand vs DHCP, error counters, IPv4 MTU
-    fix.go                 Action, MakePlan (findings' fixes -> ordered batch + undo), UndoPlan, Validate (the helper's
-                           allowlist), hosts comment / uncomment
-    fix_windows.go         Execute (own process for the proxy and DNS flush, the elevated helper's `fix` job for the rest),
-                           FixJob, each action's Windows call, the undo file in %LOCALAPPDATA%\whynet\health
+    fix.go                 Action, Outcome, Plan, MakePlan (findings' fixes -> ordered batch + undo), Validate (the helper's
+                           allowlist), editHosts (byte-exact line edits)
+    fix_windows.go         the Windows calls of the actions that have no undo (service start, DHCP renew, DNS / ARP flush)
+                           and the helpers they use (registry, services, netsh)
+    fix_batch_windows.go   Execute / executeBatch (own process for the proxy and DNS flush, the elevated helper for the rest;
+                           an undo batch drops overwritten entries), InspectUndo
+    fix_transaction_windows.go  the helper's side: FixJob, prepare / commit with the journal written and acknowledged first,
+                           undo eligibility (hosts undo by the entry's own mark)
+    hosts_fix_windows.go   verified hosts backup and atomic replacement
+    undo_windows.go        the undo journal %LOCALAPPDATA%\whynet\health\undo.json (format, lock, synced write)
   internal/live/            the stability check (design: stability.md); Env holds everything external
     live.go                Link, Result and the types the window and the report read; the two control addresses
     session.go             Start: router (physical adapter's gateway), the node beyond it (first trace round),

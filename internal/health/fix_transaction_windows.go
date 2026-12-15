@@ -7,6 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
+	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -40,6 +43,11 @@ type fixWork func() fixResult
 
 // UndoLegacyUnknown identifies old entries that require manual verification.
 const UndoLegacyUnknown = "the old journal does not record the changed value"
+
+// UndoOverwritten: someone changed the setting after whynet's fix, so nothing of whynet's is left to undo.
+const UndoOverwritten = "the current setting differs from both recorded values"
+
+var errOverwritten = errors.New(UndoOverwritten)
 
 func observe(e undoEntry, s fixState, err error) string {
 	switch {
@@ -96,7 +104,7 @@ func settingUndo(e undoEntry, s fixState) (string, error) {
 		return "", errors.New("cannot establish that whynet started W32Time")
 	}
 	if state != "after" && state != "partial" {
-		return "", errors.New("the current setting differs from both recorded values")
+		return "", errOverwritten
 	}
 	return state, nil
 }
@@ -105,7 +113,11 @@ func hostsUndo(e undoEntry, b []byte) ([]byte, string, error) {
 	if !e.Legacy && hostsHash(b) == e.Before.Value {
 		return b, "before", nil
 	}
-	out, ok := prepareHostEdit(b, e.Undo.Lines, e.Marker, true)
+	if e.Marker != "" {
+		return hostsUndoMarked(e, b)
+	}
+	// Commented by 0.7.0: its mark is only a date, so the whole file has to match.
+	out, ok := prepareHostEdit(b, e.Undo.Lines, "", true)
 	if !ok || !e.Legacy && hostsHash(out) != e.Before.Value {
 		return nil, "", errors.New("active hosts lines differ from the recorded snapshot")
 	}
@@ -113,6 +125,46 @@ func hostsUndo(e undoEntry, b []byte) ([]byte, string, error) {
 		return b, "before", nil
 	}
 	return out, "after", nil
+}
+
+var hostsMarker = regexp.MustCompile(`^# \[whynet \d{4}-\d{2}-\d{2}-[A-Z2-7]{20,}\] $`)
+
+// hostsUndoMarked takes the entry's own random mark off the lines that still carry it, whatever
+// else changed in the file since.
+// shortcut: a restored line can stand above a newer one for the same name, and Windows takes the first;
+// compare the names when a bypass pack that appends its list is seen to do this.
+func hostsUndoMarked(e undoEntry, b []byte) ([]byte, string, error) {
+	if !hostsMarker.MatchString(e.Marker) {
+		return nil, "", errors.New("the journal entry has an unknown hosts mark")
+	}
+	out, n := editHosts(string(b), func(body string) (string, bool) {
+		line, ok := strings.CutPrefix(body, e.Marker)
+		if !ok || !slices.Contains(e.Undo.Lines, line) {
+			return body, false
+		}
+		return line, true
+	})
+	if n > 0 {
+		return []byte(out), "after", nil
+	}
+	if missingHosts(b, e.Undo.Lines) == 0 {
+		return b, "before", nil // turned back on by hand
+	}
+	return nil, "", errOverwritten
+}
+
+// missingHosts counts the lines that are not active in the file.
+func missingHosts(b []byte, lines []string) (n int) {
+	active := map[string]bool{}
+	for _, l := range parseHosts(string(b)) {
+		active[l.Text] = true
+	}
+	for _, l := range lines {
+		if !active[l] {
+			n++
+		}
+	}
+	return n
 }
 
 func prepareFix(req fixRequest, check func(string, uint32) bool) (p fixPrepared, work fixWork) {
@@ -242,9 +294,10 @@ func prepareHostsFix(path string, req fixRequest) (fixPrepared, fixWork) {
 			return fixPrepared{Done: true}, nil
 		}
 		if e.Legacy {
-			e.Action = Action{ID: "hosts_comment", Lines: a.Lines}
-			e.Before, e.After, e.Legacy = fixState{Value: hostsHash(out)}, fixState{Value: hostsHash(b)}, false
+			e.Action, e.Legacy = Action{ID: "hosts_comment", Lines: a.Lines}, false
 		}
+		// The undo's own target: the file may hold other programs' newer lines.
+		e.Before, e.After = fixState{Value: hostsHash(out)}, fixState{Value: hostsHash(b)}
 	} else {
 		if a.ID != "hosts_comment" {
 			return fixPrepared{Error: "hosts undo requires a journal entry"}, nil
@@ -279,6 +332,9 @@ func prepareHostsFix(path string, req fixRequest) (fixPrepared, fixWork) {
 			}
 		} else {
 			r.Outcome.OK = true
+			if req.Undo != nil {
+				r.Outcome.Missing = missingHosts(got, a.Lines)
+			}
 		}
 		return r
 	}

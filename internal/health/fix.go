@@ -37,6 +37,7 @@ type Outcome struct {
 	Error   string `json:"error,omitempty"`
 	Backup  string `json:"backup,omitempty"`
 	Already bool   `json:"already_restored,omitempty"`
+	Missing int    `json:"missing,omitempty"` // an undo: hosts lines someone deleted since the fix
 }
 
 // Plan is a fix batch and how to take it back.

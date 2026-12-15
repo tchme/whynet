@@ -73,6 +73,10 @@ func InspectUndo() (actions []Action, issues []UndoIssue, available bool, versio
 	if err != nil {
 		return nil, []UndoIssue{{Reason: err.Error()}}, false, ""
 	}
+	return inspectUndo(path, undoEligibility)
+}
+
+func inspectUndo(path string, eligible func(undoEntry) (string, error)) (actions []Action, issues []UndoIssue, available bool, version string) {
 	entries, err := readUndo(path)
 	if err != nil {
 		return nil, []UndoIssue{{Reason: err.Error()}}, false, ""
@@ -86,15 +90,24 @@ func InspectUndo() (actions []Action, issues []UndoIssue, available bool, versio
 		if seen[key] {
 			continue
 		}
+		_, err := eligible(e)
+		if e.settled() && errors.Is(err, errOverwritten) {
+			continue // nothing of whynet's is left here: an older change to the same thing decides
+		}
 		seen[key] = true
-		if _, err := undoEligibility(e); err != nil {
-			issues = append(issues, UndoIssue{Action: e.Undo, Reason: err.Error(), Backup: e.Backup})
-		} else {
+		if err == nil {
 			available = true
+		} else if !e.settled() {
+			issues = append(issues, UndoIssue{Action: e.Undo, Reason: err.Error(), Backup: e.Backup})
 		}
 	}
 	return actions, issues, available && !live, journalVersion(entries)
 }
+
+// settled: the fix went through and was recorded in full. When someone changed the setting later, a
+// check says nothing and keeps the entry: a VPN client that puts the old value back on exit makes the
+// undo possible again. The person's next undo drops it (executeBatch).
+func (e undoEntry) settled() bool { return e.Pending == "" && e.Manual == "" && !e.Legacy }
 
 func (e undoEntry) pendingLive() bool { return e.Pending != "" && e.Owner.PID != 0 && e.Owner.live() }
 
@@ -187,6 +200,13 @@ func executeBatch(path string, plan Plan, undo bool, local fixSession, elevate f
 					return fail(errors.New("a newer change to this setting needs verification first"))
 				}
 				state, err := eligible(*req.Undo)
+				if errors.Is(err, errOverwritten) && req.Undo.settled() {
+					issues = append(issues, UndoIssue{Action: a, Reason: err.Error(), Backup: req.Undo.Backup})
+					if !drop() {
+						return fail(storageErr)
+					}
+					return fail(err)
+				}
 				if err != nil {
 					blocked[key] = true
 					issues = append(issues, UndoIssue{Action: a, Reason: err.Error(), Backup: req.Undo.Backup})
@@ -275,7 +295,7 @@ func executeBatch(path string, plan Plan, undo bool, local fixSession, elevate f
 			}
 			return r.Outcome
 		}()
-		if undo && !out.OK {
+		if undo && !out.OK && out.Error != UndoOverwritten {
 			blocked[fixKey(a)] = true
 		}
 		outs = append(outs, out)

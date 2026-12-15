@@ -170,6 +170,9 @@ func HealthOutcomeText(t *locales.Texts, o health.Outcome, facts map[string]stri
 	if o.Backup != "" {
 		text += " " + locales.Fill(t.Health["hosts_backup"], map[string]string{"path": o.Backup})
 	}
+	if o.Missing > 0 {
+		text += " " + locales.Fill(t.Health["hosts_missing"], map[string]string{"n": strconv.Itoa(o.Missing)})
+	}
 	return text
 }
 
@@ -178,8 +181,11 @@ func HealthUndoNotes(t *locales.Texts, facts map[string]string, issues []health.
 	for _, issue := range issues {
 		key := "undo_failed"
 		v := map[string]string{"error": issue.Reason}
-		if issue.Reason == health.UndoLegacyUnknown {
+		switch issue.Reason {
+		case health.UndoLegacyUnknown:
 			v["error"] = t.Health["undo_legacy_unknown"]
+		case health.UndoOverwritten:
+			v["error"] = t.Health["undo_overwritten"]
 		}
 		if issue.Action.ID != "" {
 			key, v["action"] = "undo_manual", HealthAction(t, issue.Action, facts, false)

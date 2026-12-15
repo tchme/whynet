@@ -39,7 +39,7 @@ These would make whynet a failure even if it worked:
 
 - **Confident wrong answers.** When the evidence is ambiguous, the verdict says "probably" and why. A timeout looks the same whether the server is down or the address is blocked; v1 says so instead of guessing.
 - **Jargon in the main verdict.** "DNS", "TLS", "SNI" belong under Details.
-- **Sending the user's data anywhere** beyond what a check needs (DoH lookups of the checked domain). No telemetry. *(Author-of-the-design call.)*
+- **Sending the user's data anywhere** beyond what a check needs (DoH lookups of the checked domain, and in the Windows check of hosts names whose pinned address shows another site's certificate; local names are never sent). No telemetry. *(Author-of-the-design call.)*
 - **Becoming a bypass tool.** whynet diagnoses and advises; it does not tunnel traffic. *(Author-of-the-design call; keeps the project simple and its GitHub repo low-risk.)*
 
 ## Approaches considered

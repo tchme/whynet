@@ -41,6 +41,7 @@ func readHostsForFix(path string) ([]byte, error) {
 	return b, err
 }
 
+// prepareHostEdit comments the lines out with the marker or, with undo, takes the marker off again; false when a line is not in the file.
 func prepareHostEdit(b []byte, lines []string, marker string, undo bool) ([]byte, bool) {
 	count := map[string]int{}
 	out, changed := editHosts(string(b), func(body string) (string, bool) {

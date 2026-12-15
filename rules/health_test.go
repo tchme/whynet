@@ -57,6 +57,8 @@ func TestHealthMatch(t *testing.T) {
 		// hosts unreadable: no stale finding from a missing count.
 		{with("health.hosts", "unreadable", "health.hosts_pins", "", "health.hosts_stale", ""), []string{"health_mtu_low"}},
 		{with("health.hosts_stale", "", "health.hosts_unchecked", "2"), []string{"health_hosts_pins", "health_mtu_low"}},
+		// A line that failed but is not proven stale: an info note, never a fix.
+		{with("health.hosts_unsure", "1", "health.hosts_unsure_found", "true"), []string{"health_hosts_unsure", "health_hosts_pins", "health_mtu_low"}},
 		{with("health.autotuning", "disabled", "health.rss", "disabled"), []string{"health_hosts_pins", "health_autotuning", "health_rss_off", "health_mtu_low"}},
 		{with("health.clock_off", "true", "local.dpi_tool", "zapret"), []string{"health_hosts_pins", "health_mtu_low", "health_clock_off", "health_dpi"}},
 	}

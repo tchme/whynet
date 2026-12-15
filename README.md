@@ -72,7 +72,7 @@ WhyNet проверяет адаптер, адрес и маршрут, DNS, п�
 
 - По умолчанию скрыты внешний IP, имя компьютера и пользователя. В адресах отчёта о сайте скрыты параметры, фрагменты и данные для входа. **Домен и путь остаются видны.** Проверь их перед отправкой. В консоли `-json` выводит данные без маскирования, включая исходный адрес и адреса перенаправлений.
 - Запись HAR разбирается локально. WhyNet использует адреса без параметров, типы запросов, статусы, ошибки и время. Cookies, заголовки и содержимое страниц из HAR не читаются. Скрытый браузер работает без входа и синхронизации. После проверки WhyNet удаляет временный профиль.
-- Телеметрии нет. Во время проверки WhyNet обращается к проверяемым серверам, независимым DNS-серверам (1.1.1.1 и 8.8.8.8) и Cloudflare для определения внешнего IP и провайдера. При запуске он проверяет обновления на GitHub. Установка требует подтверждения и сверки SHA-256 с релизом.
+- Телеметрии нет. Во время проверки WhyNet обращается к проверяемым серверам, независимым DNS-серверам (1.1.1.1 и 8.8.8.8) и Cloudflare для определения внешнего IP и провайдера. Независимым DNS-серверам уходят адрес проверяемого сайта и, при проверке Windows, имена из файла `hosts`, по адресам которых отвечает другой сайт. Имена локальной сети не отправляются. При запуске он проверяет обновления на GitHub. Установка требует подтверждения и сверки SHA-256 с релизом.
 - Если TLS не сработал, WhyNet может запросить корень сайта по HTTP для распознавания страницы блокировки. Встроенная проверка и скрытый браузер останавливают переходы с HTTPS на HTTP. В отдельном окне браузер может отправить адрес по незашифрованному HTTP. Перед каждым запуском этого режима появится предупреждение.
 
 ## Сборка и консоль
@@ -172,7 +172,7 @@ Click **“Сохранить отчёт для ИИ”**, review the preview an
 
 - The public IP, computer name and username are hidden by default. Website reports also mask URL queries, fragments and credentials. **Domains and paths remain visible.** Check them before sharing. CLI `-json` output is unmasked, including the original URL and redirect targets.
 - HAR records are processed locally. WhyNet reads URLs without queries, request types, status codes, errors and timings. It ignores cookies, headers and response bodies in HAR files. The hidden browser uses a temporary profile with sign-in and sync disabled. WhyNet deletes it after the check.
-- There is no telemetry. Checks contact the target servers, independent DNS resolvers (1.1.1.1 and 8.8.8.8) and Cloudflare to identify your public IP and ISP. At startup WhyNet checks GitHub for updates. Installation requires your confirmation and a matching release SHA-256 digest.
+- There is no telemetry. Checks contact the target servers, independent DNS resolvers (1.1.1.1 and 8.8.8.8) and Cloudflare to identify your public IP and ISP. The DNS resolvers receive the checked site's name and, during the Windows check, names from the `hosts` file whose address answers as a different site. Local network names are never sent. At startup WhyNet checks GitHub for updates. Installation requires your confirmation and a matching release SHA-256 digest.
 - If TLS fails, WhyNet may request the site root over HTTP to detect an ISP block page. The built-in probe and hidden browser stop HTTPS-to-HTTP redirects. A visible browser can send a URL over unencrypted HTTP. WhyNet warns you before every visible check.
 
 ## Build and CLI

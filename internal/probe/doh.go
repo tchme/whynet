@@ -9,12 +9,16 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
 // Independent resolvers, by IP so the system DNS is not involved. Tried in turn:
 // one of them may be blocked.
 var dohServers = []string{"https://1.1.1.1/dns-query", "https://8.8.8.8/resolve"}
+
+// dohFirst is the server that answered last: a blocked one costs 4 s per question.
+var dohFirst atomic.Int32
 
 // direct ignores proxies: whynet checks the path itself.
 var direct = &http.Client{Transport: &http.Transport{Proxy: nil}}
@@ -27,9 +31,13 @@ func dohLookup(ctx context.Context, host string) (DoHAnswer, error) {
 // dohQuery asks the DoH servers in turn and returns the first real answer.
 func dohQuery(ctx context.Context, name, qtype string) (server string, data []string, err error) {
 	var errs []error
-	for _, s := range dohServers {
+	first := int(dohFirst.Load())
+	for i := range dohServers {
+		n := (first + i) % len(dohServers)
+		s := dohServers[n]
 		data, err := dohOne(ctx, s, name, qtype)
 		if err == nil || errors.Is(err, ErrNXDomain) {
+			dohFirst.Store(int32(n))
 			return s, data, err
 		}
 		errs = append(errs, err)

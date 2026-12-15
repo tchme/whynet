@@ -111,6 +111,27 @@ func TestLegacyUndoNoteUsesReportLanguage(t *testing.T) {
 	}
 }
 
+func TestUndoOverwrittenAndMissingLinesHaveWords(t *testing.T) {
+	tx, err := locales.Load("ru")
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes := HealthUndoNotes(tx, nil, []health.UndoIssue{{
+		Action: health.Action{ID: "proxy_enable", Value: "1"}, Reason: health.UndoOverwritten,
+	}})
+	if len(notes) != 1 || !strings.Contains(notes[0], "изменила другая программа") || strings.Contains(notes[0], health.UndoOverwritten) {
+		t.Fatalf("overwritten note: %q", notes)
+	}
+	o := health.Outcome{Action: health.Action{ID: "hosts_uncomment", Lines: []string{"a", "b"}}, OK: true, Missing: 1}
+	if got := HealthOutcomeText(tx, o, nil); !strings.Contains(got, "удалил из файла после починки: 1") {
+		t.Errorf("deleted lines are not mentioned: %q", got)
+	}
+	o.Missing = 0
+	if got := HealthOutcomeText(tx, o, nil); strings.Contains(got, "удалил") {
+		t.Errorf("nothing was deleted: %q", got)
+	}
+}
+
 // Every action has words in ru.yaml, never the raw id.
 func TestHealthActionTexts(t *testing.T) {
 	tx, err := locales.Load("ru")

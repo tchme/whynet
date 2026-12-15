@@ -377,7 +377,7 @@ func (a *App) healthView(h *healthState, bt report.HealthBatch, previous []rules
 			st = "fail"
 		}
 		e := o.Error
-		if e == health.ErrDeclined.Error() {
+		if e == health.ErrDeclined.Error() || e == health.UndoOverwritten {
 			e = "" // the line under the list says it in words
 		}
 		v.Done = append(v.Done, HealthOutcomeView{Text: report.HealthOutcomeText(a.t, o, before), Status: st, Error: e})

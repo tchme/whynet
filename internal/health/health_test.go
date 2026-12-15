@@ -2,8 +2,15 @@ package health
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
+	"errors"
 	"io"
+	"math/big"
 	"net"
 	"net/http/httptest"
 	"os"
@@ -11,6 +18,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -27,6 +36,10 @@ func TestHostsFixRequiresConfirmedPinFailures(t *testing.T) {
 	defer secure.Close()
 	roots := x509.NewCertPool()
 	roots.AddCert(secure.Certificate())
+	public := httptest.NewUnstartedServer(nil) // where public DNS sends every name
+	public.TLS = &tls.Config{Certificates: []tls.Certificate{testCert(t, roots, "neighbor.example", "target.example", "queued.example", "unchecked.example")}}
+	public.StartTLS()
+	defer public.Close()
 	openPipe := func(serve func(net.Conn)) net.Conn {
 		client, server := net.Pipe()
 		go func() { defer server.Close(); serve(server) }()
@@ -42,18 +55,18 @@ func TestHostsFixRequiresConfirmedPinFailures(t *testing.T) {
 		fix          []string
 	}{
 		{"canceled before start", 0, "cancel", neighbor + "\n" + target, 10, 2, nil},
-		{"canceled in TCP with queue", 1, "cancel", neighbor + "\n" + target + "\n" + extra, 10, 2, []string{neighbor}},
-		{"canceled in requested TLS", 2, "cancel", neighbor + "\n" + target, 10, 1, []string{neighbor}},
-		{"canceled in control TLS", 3, "cancel", neighbor + "\n" + target, 10, 1, []string{neighbor}},
+		{"canceled in TCP with queue", 1, "cancel", neighbor + "\n" + target + "\n" + extra, 10, 3, nil},
+		{"canceled in requested TLS", 2, "cancel", neighbor + "\n" + target, 10, 1, nil},
+		{"canceled in control TLS", 3, "cancel", neighbor + "\n" + target, 10, 1, nil},
 		{"own timeout in TCP", 1, "deadline", neighbor + "\n" + target, 10, 1, []string{neighbor}},
 		{"own timeout in requested TLS", 2, "deadline", neighbor + "\n" + target, 10, 1, []string{neighbor}},
 		{"own timeout in control TLS", 3, "deadline", neighbor + "\n" + target, 10, 1, []string{neighbor}},
 		{"socket timeout", 2, "timeout", neighbor + "\n" + target, 10, 1, []string{neighbor}},
 		{"worker panic", 1, "panic", neighbor + "\n" + target + "\n" + mixed, 10, 2, []string{neighbor}},
-		{"socket refusal", 1, "refused", neighbor + "\n" + target, 10, 0, []string{neighbor, target}},
+		{"socket refusal", 1, "refused", neighbor + "\n" + target, 10, 0, []string{neighbor}},
 		{"mismatched certificate", 2, "cert", neighbor + "\n" + target, 10, 0, []string{neighbor, target}},
 		{"certificate and capped name on the same line", 2, "cert", neighbor + "\n" + mixed, 2, 1, []string{neighbor}},
-		{"both TLS handshakes explicitly failed", 3, "protocol", neighbor + "\n" + target, 10, 0, []string{neighbor, target}},
+		{"both TLS handshakes explicitly failed", 3, "protocol", neighbor + "\n" + target, 10, 0, []string{neighbor}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
@@ -62,13 +75,16 @@ func TestHostsFixRequiresConfirmedPinFailures(t *testing.T) {
 				cancel()
 			}
 			dials := 0
-			pc := pinCheck{Roots: roots, Wait: 40 * time.Millisecond, Cap: tc.cap, Par: 1}
+			pc := pinCheck{Roots: roots, Wait: 300 * time.Millisecond, Cap: tc.cap, Par: 1}
 			if tc.cause != "deadline" {
 				pc.Wait = time.Second
 			}
 			pc.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
-				if addr == "192.0.2.1:443" || addr == "192.0.2.3:443" {
-					return nil, &net.OpError{Err: syscall.Errno(10061)}
+				switch addr {
+				case "198.51.100.7:443":
+					return traits.DialContext(ctx, network, public.Listener.Addr().String())
+				case "192.0.2.1:443", "192.0.2.3:443": // another site's certificate
+					return traits.DialContext(ctx, network, secure.Listener.Addr().String())
 				}
 				dials++
 				if dials == tc.stage {
@@ -101,6 +117,9 @@ func TestHostsFixRequiresConfirmedPinFailures(t *testing.T) {
 					io.WriteString(server, "HTTP/1.0 200 OK\r\n\r\n")
 				}), nil
 			}
+			pc.DoH = func(context.Context, string) (probe.DoHAnswer, error) {
+				return probe.DoHAnswer{IPs: []string{"198.51.100.7"}}, nil
+			}
 			path := filepath.Join(t.TempDir(), "hosts")
 			if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
 				t.Fatal(err)
@@ -127,6 +146,239 @@ func TestHostsFixRequiresConfirmedPinFailures(t *testing.T) {
 				t.Errorf("hosts_comment = %q, want %q, evidence %v", fixed, tc.fix, s.Evidence)
 			}
 		})
+	}
+}
+
+// testCert is a self-signed certificate for the names, trusted through roots.
+func testCert(t *testing.T, roots *x509.CertPool, names ...string) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: names, NotBefore: time.Now().Add(-time.Hour),
+		NotAfter: time.Now().Add(time.Hour), BasicConstraintsValid: true, IsCA: true}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, _ := x509.ParseCertificate(der)
+	roots.AddCert(leaf)
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
+// pinLab is a few local TLS servers behind made-up addresses: 192.0.2.1 and 198.51.100.9 answer with
+// another site's certificate, 198.51.100.7 is the working public site (a certificate for goodNames),
+// 192.0.2.3 speaks no TLS, and everything else refuses the connection.
+type pinLab struct {
+	roots        *x509.CertPool
+	other, good  string
+	mu           sync.Mutex
+	dialed       []string
+	dialedByName map[string]int
+}
+
+func newPinLab(t *testing.T, goodNames ...string) *pinLab {
+	t.Helper()
+	l := &pinLab{roots: x509.NewCertPool()}
+	for _, s := range []struct {
+		addr  *string
+		names []string
+	}{{&l.other, []string{"other.example"}}, {&l.good, goodNames}} {
+		srv := httptest.NewUnstartedServer(nil)
+		srv.TLS = &tls.Config{Certificates: []tls.Certificate{testCert(t, l.roots, s.names...)}}
+		srv.StartTLS()
+		t.Cleanup(srv.Close)
+		*s.addr = srv.Listener.Addr().String()
+	}
+	return l
+}
+
+func (l *pinLab) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	l.mu.Lock()
+	l.dialed = append(l.dialed, addr)
+	l.mu.Unlock()
+	var d net.Dialer
+	switch addr {
+	case "192.0.2.1:443", "198.51.100.9:443", "[2001:db8::1]:443":
+		return d.DialContext(ctx, network, l.other)
+	case "198.51.100.7:443":
+		return d.DialContext(ctx, network, l.good)
+	case "192.0.2.3:443":
+		client, server := net.Pipe()
+		go func() {
+			defer server.Close()
+			buf := make([]byte, 64<<10)
+			server.Read(buf)
+			io.WriteString(server, "HTTP/1.0 200 OK\r\n\r\n")
+		}()
+		return client, nil
+	}
+	return nil, &net.OpError{Err: syscall.Errno(10061)}
+}
+
+func (l *pinLab) check(doh func(context.Context, string) (probe.DoHAnswer, error)) pinCheck {
+	return pinCheck{Dial: l.dial, DoH: doh, Roots: l.roots, Wait: time.Second, Cap: 400, Par: 16}
+}
+
+// fixedLines runs the hosts step and returns what the fix would comment out.
+func fixedLines(ctx context.Context, content string, pc pinCheck, t *testing.T) (fixed []string, s probe.Step) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "hosts")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s = probe.Step{ID: "health_hosts", Status: "ok", Facts: map[string]string{}, Evidence: map[string]any{}}
+	(&checker{ctx: ctx}).readHosts(&s, path, pc)
+	for _, a := range MakePlan(&Result{Steps: []probe.Step{s}}, []string{"hosts_stale"}).Actions {
+		if a.ID == "hosts_comment" {
+			fixed = a.Lines
+		}
+	}
+	return fixed, s
+}
+
+func TestOnlyAnotherSitesPinIsStale(t *testing.T) {
+	lab := newPinLab(t, "moved.example", "two.example")
+	answer := func(ips ...string) func(context.Context, string) (probe.DoHAnswer, error) {
+		return func(context.Context, string) (probe.DoHAnswer, error) { return probe.DoHAnswer{IPs: ips}, nil }
+	}
+	failed := func(err error) func(context.Context, string) (probe.DoHAnswer, error) {
+		return func(context.Context, string) (probe.DoHAnswer, error) { return probe.DoHAnswer{}, err }
+	}
+	const moved = "192.0.2.1 moved.example"
+	for _, tc := range []struct {
+		name    string
+		content string
+		doh     func(context.Context, string) (probe.DoHAnswer, error)
+		offered bool
+		asked   bool // public DNS may be asked at all
+		never   []string
+	}{
+		{"another certificate and a working public address", moved, answer("198.51.100.7"), true, true, nil},
+		{"443 refused: a game server looks the same", "192.0.2.2 moved.example", answer("198.51.100.7"), false, false, nil},
+		{"443 open without TLS", "192.0.2.3 moved.example", answer("198.51.100.7"), false, false, nil},
+		{"public DNS does not know the name", moved, failed(probe.ErrNXDomain), false, true, nil},
+		{"public DNS unreachable", moved, failed(errors.New("blocked")), false, true, nil},
+		{"empty public answer", moved, answer(), false, true, nil},
+		{"public DNS gives the same address", moved, answer("192.0.2.1"), false, true, nil},
+		{"the public address refuses too", moved, answer("198.51.100.8"), false, true, nil},
+		{"the public address shows another certificate", moved, answer("198.51.100.9"), false, true, nil},
+		{"a loopback, private or overlay public answer is never dialled", moved, answer("127.0.0.1", "10.0.0.1", "26.0.0.1"), false, true,
+			[]string{"127.0.0.1:443", "10.0.0.1:443", "26.0.0.1:443"}},
+		{"an overlay answer first, a working one after", moved, answer("26.0.0.1", "198.51.100.7"), true, true, []string{"26.0.0.1:443"}},
+		{"one of two names is unproven", "192.0.2.1 moved.example nx.example", func(_ context.Context, h string) (probe.DoHAnswer, error) {
+			if h == "nx.example" {
+				return probe.DoHAnswer{}, probe.ErrNXDomain
+			}
+			return probe.DoHAnswer{IPs: []string{"198.51.100.7"}}, nil
+		}, false, true, nil},
+		{"both names proven", "192.0.2.1 moved.example two.example", answer("198.51.100.7"), true, true, nil},
+		{"an IPv6 pin", "2001:db8::1 moved.example", answer("198.51.100.7"), false, false, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lab.mu.Lock()
+			lab.dialed = nil
+			lab.mu.Unlock()
+			var asked atomic.Int32
+			doh := func(ctx context.Context, h string) (probe.DoHAnswer, error) { asked.Add(1); return tc.doh(ctx, h) }
+			fixed, s := fixedLines(context.Background(), tc.content, lab.check(doh), t)
+			if tc.offered != (len(fixed) == 1 && fixed[0] == strings.Split(tc.content, "\n")[0]) || !tc.offered && len(fixed) != 0 {
+				t.Errorf("offered %q, want offered=%t (facts %v, evidence %v)", fixed, tc.offered, s.Facts, s.Evidence)
+			}
+			if got := s.Facts["health.hosts_unsure"]; (got == "1") == tc.offered || got != "0" && got != "1" {
+				t.Errorf("hosts_unsure = %s with offered=%t", got, tc.offered)
+			}
+			if asked.Load() > 0 && !tc.asked {
+				t.Errorf("public DNS was asked %d times about a line that proves nothing", asked.Load())
+			}
+			if s.Status != "ok" || s.Facts["health.hosts_unchecked"] != "0" {
+				t.Errorf("an unsure line must not turn the area yellow: %s %v", s.Status, s.Facts)
+			}
+			for _, bad := range tc.never {
+				if slices.Contains(lab.dialed, bad) {
+					t.Errorf("dialled %s: not a public address", bad)
+				}
+			}
+		})
+	}
+}
+
+// One address with 30 moved names, and a private server on another address that refuses 443: the fix
+// takes exactly the 30, so a person never loses a line that nobody listed.
+func TestRefusingServerIsNotInTheCommonFix(t *testing.T) {
+	var names []string
+	var content strings.Builder
+	for i := range 30 {
+		n := "m" + strconv.Itoa(i) + ".example"
+		names = append(names, n)
+		content.WriteString("192.0.2.1 " + n + "\r\n")
+	}
+	content.WriteString("203.0.113.9 login.game.example\r\n")
+	lab := newPinLab(t, append(names, "login.game.example")...)
+	var mu sync.Mutex
+	var asked []string
+	doh := func(_ context.Context, h string) (probe.DoHAnswer, error) {
+		mu.Lock()
+		asked = append(asked, h)
+		mu.Unlock()
+		return probe.DoHAnswer{IPs: []string{"198.51.100.7"}}, nil
+	}
+	fixed, s := fixedLines(context.Background(), content.String(), lab.check(doh), t)
+	if len(fixed) != 30 || slices.Contains(fixed, "203.0.113.9 login.game.example") {
+		t.Fatalf("the fix has %d lines: %q", len(fixed), fixed)
+	}
+	if slices.Contains(asked, "login.game.example") || s.Facts["health.hosts_unsure"] != "1" || s.Facts["health.hosts_unsure_addrs"] != "203.0.113.9" {
+		t.Errorf("the private server: asked %v, facts %v", asked, s.Facts)
+	}
+}
+
+func TestPinJudgeLimits(t *testing.T) {
+	lab := newPinLab(t, "moved.example")
+	local := []string{"box.corp", "nas.lan", "printer.local", "router.home.arpa", "svc.internal", "x.home", "y.localhost", "z.test", "single"}
+	var content strings.Builder
+	for _, n := range local {
+		content.WriteString("192.0.2.1 " + n + "\r\n")
+	}
+	var asked atomic.Int32
+	doh := func(context.Context, string) (probe.DoHAnswer, error) {
+		asked.Add(1)
+		return probe.DoHAnswer{IPs: []string{"198.51.100.7"}}, nil
+	}
+	fixed, s := fixedLines(context.Background(), content.String(), lab.check(doh), t)
+	if asked.Load() != 0 || len(fixed) != 0 || s.Facts["health.hosts_unsure"] != strconv.Itoa(len(local)) {
+		t.Errorf("local names: asked %d, fixed %q, facts %v", asked.Load(), fixed, s.Facts)
+	}
+	raw, _ := json.Marshal(s.Evidence["unsure"])
+	for _, n := range local {
+		if strings.Contains(string(raw), n) {
+			t.Errorf("the name %q is in the unsure evidence: %s", n, raw)
+		}
+	}
+	for n, want := range map[string]bool{"a.lan.": true, "Printer": true, "my.corp": true, "example.com": false, "corp.example.com": false, "lan.example": false} {
+		if localName(n) != want {
+			t.Errorf("localName(%q) = %t", n, !want)
+		}
+	}
+
+	// A lookup that never ends: the check returns with the parent's deadline and keeps the line.
+	ctx, cancel := context.WithTimeout(context.Background(), 700*time.Millisecond)
+	defer cancel()
+	hang := func(ctx context.Context, _ string) (probe.DoHAnswer, error) {
+		<-ctx.Done()
+		return probe.DoHAnswer{}, ctx.Err()
+	}
+	start := time.Now()
+	fixed, s = fixedLines(ctx, "192.0.2.1 moved.example", lab.check(hang), t)
+	if time.Since(start) > 5*time.Second || len(fixed) != 0 || s.Facts["health.hosts_unsure"] != "1" {
+		t.Errorf("hanging DoH: %v, fixed %q, facts %v", time.Since(start), fixed, s.Facts)
+	}
+
+	// A lookup that panics: the line stays too, and the app lives.
+	boom := func(context.Context, string) (probe.DoHAnswer, error) { panic("doh fixture") }
+	fixed, s = fixedLines(context.Background(), "192.0.2.1 moved.example", lab.check(boom), t)
+	if len(fixed) != 0 || s.Facts["health.hosts_unsure"] != "1" {
+		t.Errorf("panicking DoH: fixed %q, facts %v", fixed, s.Facts)
 	}
 }
 
@@ -167,7 +419,21 @@ func TestParseHosts(t *testing.T) {
 	}
 }
 
-func TestStaleLines(t *testing.T) {
+// Addresses of overlay networks are no public sites: a pin there is a private server, never checked or fixed.
+func TestOverlayPinsAreLocal(t *testing.T) {
+	for _, ip := range []string{"100.64.0.1", "100.127.255.1", "25.1.2.3", "26.1.2.3", "10.0.0.1", "169.254.1.1"} {
+		if l := parseHosts(ip + " a.example"); len(l) != 1 || l[0].Kind != "local" {
+			t.Errorf("%s: %+v", ip, l)
+		}
+	}
+	for _, ip := range []string{"100.128.0.1", "100.63.0.1", "27.1.2.3", "24.1.2.3", "149.154.167.220", "2001:db8::1"} {
+		if l := parseHosts(ip + " a.example"); len(l) != 1 || l[0].Kind != "pin" {
+			t.Errorf("%s: %+v", ip, l)
+		}
+	}
+}
+
+func TestFailedLines(t *testing.T) {
 	lines := parseHosts(hostsSample)
 	res := []pinResult{
 		{"149.154.167.220", "telegram.me", "dead"},
@@ -175,12 +441,12 @@ func TestStaleLines(t *testing.T) {
 		{"104.25.158.178", "a.example", "other_cert"},
 		{"104.25.158.178", "b.example", "no_tls"},
 	}
-	got := staleLines(lines, res)
+	got := failedLines(lines, res)
 	if len(got) != 2 || got[0].Names[0] != "telegram.me" || got[1].Addr != "104.25.158.178" {
 		t.Fatalf("stale: %+v", got)
 	}
 	// A name left unchecked (over the cap) keeps its line.
-	if got := staleLines(lines, res[:3]); len(got) != 1 {
+	if got := failedLines(lines, res[:3]); len(got) != 1 {
 		t.Errorf("a line with an unchecked name must stay: %+v", got)
 	}
 }
