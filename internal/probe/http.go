@@ -10,6 +10,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
+
+	"golang.org/x/text/encoding/charmap"
 )
 
 // A browser-like agent: some sites refuse unknown clients, which would look like a failure.
@@ -94,7 +97,7 @@ func (p *prober) http(s *Step) {
 	s.Facts["http.status"] = strconv.Itoa(code)
 	s.Facts["http.class"] = strconv.Itoa(code/100) + "xx"
 	// stub and geo texts are looked for near the top only: a big page mentions anything somewhere
-	page := strings.ToLower(resp.Request.URL.Host + " " + string(body[:min(len(body), 64<<10)]))
+	page := strings.ToLower(resp.Request.URL.Host + " " + readable(body[:min(len(body), 64<<10)]))
 	if m := firstIn(page, p.env.Markers.Stubs); m != "" {
 		s.Facts["http.stub"] = "true"
 		s.Evidence["stub_marker"] = m
@@ -102,9 +105,8 @@ func (p *prober) http(s *Step) {
 	// An unlisted ISP's stub: on the plain-HTTP fallback (the real name was cut), a page citing the
 	// blocking law and saying access is restricted; Russian ISPs must cite it (Beeline, ER-Telecom).
 	// The whole page, not its top: ER-Telecom's text starts after ~70 KB of inline styles.
-	// shortcut: UTF-8 pages only; decode windows-1251 when a stub in it shows up.
 	if scheme == "http" && s.Facts["http.stub"] != "true" {
-		text := strings.NewReplacer("&nbsp;", " ", string(rune(0xa0)), " ").Replace(strings.ToLower(string(body)))
+		text := strings.NewReplacer("&nbsp;", " ", string(rune(0xa0)), " ").Replace(strings.ToLower(readable(body)))
 		if law, act := firstIn(text, p.env.Markers.StubLaw), firstIn(text, p.env.Markers.StubAction); law != "" && act != "" {
 			s.Facts["http.stub"] = "true"
 			s.Evidence["stub_marker"] = law + " + " + act
@@ -121,6 +123,9 @@ func (p *prober) http(s *Step) {
 	title := ""
 	if m := titleRe.FindSubmatch(body); m != nil {
 		title = strings.TrimSpace(string(m[1]))
+		if !utf8.ValidString(title) {
+			title = from1251(m[1])
+		}
 		s.Evidence["title"] = title
 	}
 	// An anti-bot check answers scripts, not people: a real browser passes it, so the site is up.
@@ -147,6 +152,20 @@ func (p *prober) http(s *Step) {
 	if scheme == "https" && !blockedDowngrade && s.Facts["http.stub"] != "true" && (code < 400 || s.Facts["http.challenge"] == "true") {
 		p.pageOK, p.body, p.finalURL = true, body, resp.Request.URL
 	}
+}
+
+// readable is the page's text for marker search. A page that isn't clean UTF-8 is also read as
+// windows-1251 (old Russian ISP stubs); both readings are kept, so one stray byte loses nothing.
+func readable(body []byte) string {
+	if utf8.Valid(body) {
+		return string(body)
+	}
+	return string(body) + " " + from1251(body)
+}
+
+func from1251(b []byte) string {
+	out, _ := charmap.Windows1251.NewDecoder().Bytes(b) // every byte has a meaning there: no error
+	return strings.TrimSpace(string(out))
 }
 
 // seenFrom asks a Cloudflare-fronted site where it sees the person from (/cdn-cgi/trace, on every

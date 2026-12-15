@@ -44,3 +44,10 @@ A cancelled check still attempted pings and unsupported IPv6 pings looked lost.
 Skip unsupported probes and check cancellation before each attempt. Rank before active name
 lookups to limit them to 20 servers. Verify with synthetic traffic and call counts in
 `rules/measurements_test.go`.
+
+## ISP stub pages in windows-1251 were not recognised
+
+- **Symptom:** a stub page in windows-1251 gave `sni_blocked` instead of `isp_stub`, and its title was unreadable in the report.
+- **Cause:** the markers are UTF-8 and were searched in the raw bytes. This was a known `shortcut:` in `internal/probe/http.go`.
+- **Fix:** a page that isn't valid UTF-8 is searched both as it is and decoded from windows-1251, so a UTF-8 page with one broken byte keeps working.
+- **Verified:** the lab case "unlisted stub in windows-1251" failed before the fix and passes after it. No live ISP stub in this encoding has been seen yet.

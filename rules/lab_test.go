@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/text/encoding/charmap"
+
 	"whynet/internal/probe"
 	"whynet/rules"
 )
@@ -116,6 +118,12 @@ func TestLab(t *testing.T) {
 		fmt.Fprint(w, "<html><head><title>Стоп</title><style>"+strings.Repeat("a{}", 24000)+"</style></head><body>"+
 			"Доступ&nbsp;к сайту ограничен на основании закона «Об информации, информационных технологиях и&nbsp;о"+string(rune(0xa0))+"защите информации»</body></html>")
 	})
+	// The same kind of page in windows-1251, with no charset named anywhere.
+	oldStub := plain(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := charmap.Windows1251.NewEncoder().String("<html><title>Стоп</title>Доступ к сайту ограничен на основании закона 149-ФЗ</html>")
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, b)
+	})
 	toOther := plain(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "http://stop.isp.test/", http.StatusFound)
 	})
@@ -145,6 +153,8 @@ func TestLab(t *testing.T) {
 		"10.0.0.7:443":       limited.Listener.Addr().String(),
 		"10.0.0.8:443":       dpi,
 		"10.0.0.8:80":        lawStub,
+		"10.0.0.12:443":      dpi,
+		"10.0.0.12:80":       oldStub,
 		"10.0.0.10:443":      dpi,
 		"10.0.0.10:80":       toOther,
 		"stop.isp.test:80":   other,
@@ -167,6 +177,7 @@ func TestLab(t *testing.T) {
 		{"DPI cuts the name, the server closes the neutral one", "example.com", l.env(ip("10.0.0.6"), nil, ip("10.0.0.6"), nil), "sni_suspected"},
 		{"HTTP 429", "example.com", l.env(ip("10.0.0.7"), nil, ip("10.0.0.7"), nil), "rate_limited"},
 		{"unlisted stub, known by the law's text", "example.com", l.env(ip("10.0.0.8"), nil, ip("10.0.0.8"), nil), "isp_stub"},
+		{"unlisted stub in windows-1251", "example.com", l.env(ip("10.0.0.12"), nil, ip("10.0.0.12"), nil), "isp_stub"},
 		{"unlisted stub on another site", "example.com", l.env(ip("10.0.0.10"), nil, ip("10.0.0.10"), nil), "isp_stub_maybe"},
 		{"plain HTTP to the site's own page, no law", "example.com", l.env(ip("10.0.0.11"), nil, ip("10.0.0.11"), nil), "sni_blocked"},
 		{"black hole", "example.com", l.env(ip("10.0.0.9"), nil, ip("10.0.0.9"), nil), "ip_unreachable"},
