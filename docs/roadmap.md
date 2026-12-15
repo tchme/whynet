@@ -13,11 +13,11 @@ Order of work agreed on 2026-12-16. The app stays on Go + Wails: a Rust rewrite 
 
 ## Audit of 2026-12-16
 
-Every finding is to be fixed, on `claude/audit-fixes`. Fixed bugs are described in [bugs-audit.md](bugs-audit.md).
+Every finding is fixed; released in 1.2.0. Fixed bugs are described in [bugs-audit.md](bugs-audit.md).
 
 | # | Finding | Plan | State |
 |---|---|---|---|
-| 1 | Closing the window mid-check leaves the hidden Edge running | cancel the work on close and wait for its cleanup; Windows takes the browser down when whynet dies | done in code; killing the CLI ends its Edge (measured); the real window's close and a run as administrator are for the owner to check |
+| 1 | Closing the window mid-check leaves the hidden Edge running | cancel the work on close and wait for its cleanup; Windows takes the browser down when whynet dies | done: killing the CLI ends its Edge, and CI closes the real window mid-check (nothing left); the visible browser and a run as administrator are for the owner to check |
 | 2 | A working hosts line can be called stale (port 443 closed) | call a line stale only on positive evidence | done: another site's certificate at the pin plus a working public address; the rest is "not sure" advice (repair for refused ports waits for per-line choice) |
 | 3 | A yellow warning stays forever when a fixed setting changed later | stop warning about entries with nothing left to undo; hosts undo by whynet's own marker lines | done; pending, conflict and 0.7.0 entries still warn |
 | 4 | The program list jumps to the top every 4 s | keep the scroll and the focus, skip a render when nothing changed | done |
