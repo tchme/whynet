@@ -214,3 +214,21 @@ throttlers:
   spd.exe: cFosSpeed
   nlsvc.exe: NetLimiter
   netlimiter.exe: NetLimiter
+
+# The sites of "check popular sites", in the order shown. zone: ru or world.
+# Every one must answer whynet's plain request with 2xx/3xx on its own domain: mail.ru bounces through
+# login.vk.ru, web.whatsapp.com answers 400, ozon.ru turns automated checks away (measured 2026-12-16).
+# shortcut: a fixed list, make it editable when people ask for their own sites.
+popular:
+  - {host: ya.ru, zone: ru}
+  - {host: vk.com, zone: ru}
+  - {host: rutube.ru, zone: ru}
+  - {host: dzen.ru, zone: ru}
+  - {host: google.com, zone: world}
+  - {host: wikipedia.org, zone: world}
+  - {host: github.com, zone: world}
+  - {host: youtube.com, zone: world}
+  - {host: discord.com, zone: world}
+  - {host: telegram.org, zone: world}
+  - {host: instagram.com, zone: world}
+  - {host: twitch.tv, zone: world}

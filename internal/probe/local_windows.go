@@ -83,7 +83,8 @@ func localInfo(ctx context.Context, host string, m Markers) Local {
 	if b, err := os.ReadFile(filepath.Join(os.Getenv("SystemRoot"), `System32\drivers\etc\hosts`)); err != nil {
 		note("hosts", err)
 	} else {
-		lines := hostsLines(string(b), host)
+		l.Hosts = string(b)
+		lines := hostsLines(l.Hosts, host)
 		l.Facts["local.hosts_entry"] = strconv.FormatBool(len(lines) > 0)
 		if len(lines) > 0 {
 			l.Evidence["hosts_lines"] = lines

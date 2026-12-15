@@ -54,6 +54,11 @@ type App struct {
 	healthRules []rules.Rule
 	health      *healthState // the last Windows network health check and the fixes since
 
+	sitesRules    []rules.Rule
+	sitesCancel   context.CancelFunc // StopSites: end the popular sites check, keeping the finished sites
+	lastSites     *probe.SitesResult
+	sitesVerdict  rules.Verdict
+	sitesVerdicts map[string]rules.Verdict // each finished site's own verdict, by host
 }
 
 func NewApp() (*App, error) {
@@ -73,11 +78,15 @@ func NewApp() (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	srs, err := rules.LoadSites()
+	if err != nil {
+		return nil, err
+	}
 	t, err := locales.Load("ru")
 	if err != nil {
 		return nil, err
 	}
-	return &App{rules: rs, liveRules: lrs, appRules: ars, healthRules: hrs, markers: m, t: t}, nil
+	return &App{rules: rs, liveRules: lrs, appRules: ars, healthRules: hrs, sitesRules: srs, markers: m, t: t}, nil
 }
 
 func (a *App) startup(ctx context.Context) {
@@ -315,6 +324,9 @@ type InfoView struct {
 	Health   map[string]string `json:"health"`
 	// The Windows network health check's areas, all waiting.
 	HealthAreas []StepView `json:"health_areas"`
+	// The popular sites check's words, and its sites all waiting.
+	Sites    map[string]string `json:"sites"`
+	SiteRows []SiteRowView     `json:"site_rows"`
 }
 
 // tones colour the verdict; anything not listed is "bad".
@@ -339,7 +351,7 @@ func (a *App) Info() InfoView {
 		appSteps[i] = StepView{ID: id, Name: a.t.Steps[id].Name, Status: "wait"}
 	}
 	return InfoView{Steps: steps, AppSteps: appSteps, UI: a.t.UI, Live: a.t.Live, App: a.t.App, Version: report.Version, Browser: probe.DefaultBrowserFamily(),
-		Health: a.t.Health, HealthAreas: a.healthAreas()}
+		Health: a.t.Health, HealthAreas: a.healthAreas(), Sites: a.t.Sites, SiteRows: a.siteRows()}
 }
 
 // Check runs one check, sending each finished step as a "step" event.
@@ -471,6 +483,8 @@ func (a *App) report(kind string, hide bool) (md, name string) {
 	case kind == "health" && a.health != nil && a.health.res != nil:
 		h := a.health
 		return a.healthReport(h, hide)
+	case kind == "sites" && a.lastSites != nil:
+		return report.SitesMarkdown(a.lastSites, a.sitesVerdict, a.sitesVerdicts, a.t, hide), report.SitesFileName(a.lastSites)
 	case kind == "app" && a.lastApp != nil:
 		return report.AppMarkdown(a.lastApp, a.appVerdict, a.t, hide), report.AppFileName(a.lastApp)
 	case kind == "live" && a.lastLive != nil:

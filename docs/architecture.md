@@ -31,8 +31,13 @@ whynet/
   app_program.go           the app check for the window: ListPrograms, RecordApp (emits "app-tick" once a second,
                            then "app-step" per check step; ends with FinishApp or after 2 min), CancelApp;
                            AppView / AppServerView for the window
+  app_sites.go             the popular sites check for the window (a button on the idle screen of "Сайт"): CheckSites
+                           (emits "site-row" per finished site, 2 min limit), StopSites (keeps what was finished);
+                           SitesView / SiteRowView; a row's words come from the ordinary site verdict (locales
+                           `sites.row_<id>`, else the diagnosis title); the proxy note comes from the shared local step
   cmd/whynet-cli/          console front end: progress, verdict, -json, -save (AI report); live.go: -live [-for];
-                           app.go: -app [-for 30s] [program or PID] (no name: lists the programs)
+                           app.go: -app [-for 30s] [program or PID] (no name: lists the programs);
+                           sites.go: -sites (every site's row as it ends, then the overall verdict; -json, -save)
   internal/probe/          the checks; Env holds everything external, tests swap it
     har.go                 ParseHAR: a HAR record down to address (no query), kind, status, error, phases, IP
                            (cookies, headers, bodies are never decoded); OwnStep compares it with whynet's browser
@@ -62,6 +67,10 @@ whynet/
                            and from the browser's failures and late files, then the rest it used (ads last); DNS/TCP/TLS/control + one sample file per server,
                            6 at a time, up to 20; stall watchdog and speed; ping = 5 TCP connects (TLS
                            handshakes behind a fake-ip router), median + tries that lost a packet
+    sites.go               RunSites: the popular sites check. One shared local step (the per-computer work: adapters,
+                           processes, Cloudflare, clock), then Run for every site of markers' `popular` with that
+                           local step swapped in (Local.forHost adds each site's hosts-file and zapret-list facts) and
+                           Env.NoContent, no browser; 6 sites at a time; a site the context stopped is left unfinished
     dpi.go                 bundle folder from a path, zapret hostlist matching (plain = with subdomains, ^ = exact)
     dpi_windows.go         DPI-bypass tools: processes (+exe, command line), services, WinDivert driver; no admin needed
     app.go                 the app check (design: appcheck.md): processes grouped into programs (helpers without a
@@ -101,16 +110,19 @@ whynet/
     env_windows.go         DefaultEnv: the real network
   internal/report/         the AI report (Markdown) and its file name; Version (a var, settable with -ldflags);
                            live.go: the stability report, link names and hop notes shared with the window;
-                           app.go: the app check's report (servers table); summary and steps writers shared
+                           app.go: the app check's report (servers table); summary and steps writers shared;
+                           sites.go: the popular sites report (verdict, shared steps, one row per site, raw data of all)
   internal/update/         newest GitHub release (asset whynet.exe + its SHA-256 digest), version compare,
                            download verification, locked Windows replacement and launch, rollback on launch error
   rules/                   rules engine + data, embedded: diagnoses.yaml, live.yaml (stability verdicts,
                            LoadLive), app.yaml (app check verdicts, LoadApp), health.yaml (health findings: every match,
-                           LoadHealth + MatchAll), markers.yaml, ads.txt.gz (76k ad
+                           LoadHealth + MatchAll), sites.yaml (the popular sites check's overall verdicts, LoadSites;
+                           sites.go: JudgeSites gives every finished site its verdict by diagnoses.yaml and sums them up
+                           into the `sites` step), markers.yaml (also the `popular` list), ads.txt.gz (76k ad
                            and tracker domains, StevenBlack/hosts MIT, ads-LICENSE.txt)
   tools/adlist/            rebuilds rules/ads.txt.gz from the upstream list
   locales/                 every user-facing string: ru.yaml (diagnoses, live_diagnoses, live, app_diagnoses,
-                           app, steps, report, ui, values, notes)
+                           app, sites_diagnoses, sites, steps, report, ui, values, notes)
 ```
 
 ## Data flow
@@ -131,12 +143,18 @@ app check: exe -> probe.RecordApp(ctx, exe, done, progress) -> []AppServer (what
       -> rules.Match(rules.LoadApp(), AppResult.Facts()) -> Verdict (app_* texts)
       -> report.AppMarkdown(AppResult, Verdict, texts, hide) -> .md file
 
+popular sites: probe.RunSites(ctx, Env, onSite) -> SitesResult{Result (the shared local step), Sites[{host, zone, Check *Result}]}
+      -> rules.JudgeSites(diagnoses, rules.LoadSites(), SitesResult) -> every site's Verdict, the `sites` step appended,
+         and the overall Verdict (sites_* texts); a site that was not finished has no verdict of its own
+      -> report.SitesMarkdown(SitesResult, Verdict, site verdicts, texts, hide) -> .md file
+
 health: health.Run(ctx, markers, onStep) -> Result{Steps per area}
       -> rules.MatchAll(rules.LoadHealth(), Result.Facts()) -> every finding (kind, area, fix)
       -> health.MakePlan(Result, fixes) -> Execute (UAC helper `fix` job) -> outcomes, undo.json -> health.Run again
       -> report.HealthMarkdown(Result, findings, batches, re-check, texts, hide) -> .md file
 ```
 
+- The popular sites check runs the local step once, not once per site: it asks Cloudflare and Team Cymru, scans processes and services, and that is the same for every site. A site the 2-minute limit or "Остановить" interrupted is not judged (`sites.incomplete`): its timeouts would be ours. Every "all / none / only" verdict needs a complete check; no internet, a wrong clock and a block rest on evidence a missing site cannot undo.
 - The window renders only what Go sends: step names, verdict texts with placeholders filled, one-line notes under failed steps (`notes` in ru.yaml, matched by `key=value`), UI strings. The UI never builds its own diagnosis text.
 - Probes only gather facts and evidence; all judgement is in `rules/diagnoses.yaml`. Markers (`markers.yaml`) are lowercase substrings probes use to label what they saw (stub pages, geo-block texts, HTTPS interceptors, VPN adapters).
 - Every step runs under panic recovery and its own timeouts; a failed step is recorded and the next steps still run (skipping what they cannot do).
@@ -244,6 +262,20 @@ App check facts (`internal/probe/app_check.go`; steps record, names, check):
 | `app.udp_gaps`, `app.udp_worst_gap_ms`, `app.udp_freezes` | freezes of steady streams, the worst pause; true when a steady stream froze 2+ times |
 | `app.udp_main`, `app.udp_main_noreply`, `app.udp_main_ping`, `app.udp_main_lost` | the busiest UDP server: its label, no reply, ICMP answers/silent, pings lost of 5 |
 | `app.udp_confirmed` | the busiest stream was steady, with at least five packets each way and no detected gaps |
+
+Popular sites facts (`rules.JudgeSites`, the `sites` step; each site has the ordinary site facts in its own result):
+
+| Fact | Values |
+|---|---|
+| `sites.total`, `sites.checked` | sites in the list / finished |
+| `sites.ok`, `sites.answered`, `sites.failed` | opened (`http_reached`, `all_ok`, `bot_check`, `https_intercepted`) / replied at all, refusals included (TLS and system DNS ok, an HTTP class that is not `fail`) / checked minus ok |
+| `sites.failed_hosts` | every finished site that did not open, comma separated |
+| `sites.state` | all (every checked site opened), some (at least one replied), none (no reply from any); absent when nothing was checked |
+| `sites.ru`, `sites.world` | all, some, none: how many of the zone's checked sites replied; absent when none of the zone was checked |
+| `sites.cut`, `sites.cut_n`, `sites.cut_hosts` | true (else absent) / count / hosts with evidence of a block (`isp_stub*`, `dns_spoofed`, `dns_blocked`, `sni_blocked*`, `sni_suspected`, `cut_midway`, `dpi_off`; `dpi_not_listed` only with `tls.control=ok` or `http.status=reset`). Not `dpi_strategy_fails` or `dpi_conflict`: there the bypass itself may be what breaks the site |
+| `sites.vpn_path` | broken: a site failed with `proxy_path_broken` and no site with `dns.match=fakeip` opened |
+| `sites.clock`, `sites.no_internet`, `sites.dns_down` | true when some site got `clock_wrong` / `no_internet` / `isp_dns_down` |
+| `sites.incomplete` | true when `checked < total` |
 
 A link's trouble (a spike: an answer over max(3 × median, median + 50 ms), or a loss) counts only when some link behind it shows trouble at the same tick, and is the link's own only when every nearer link was calm. A link is unstable when its own trouble is ≥ 2 % of the ticks, or (not for `beyond`, an intermediate router answering pings to itself) when p95 − median of its own view reaches 50 ms (router 20 ms).
 

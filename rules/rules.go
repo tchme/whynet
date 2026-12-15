@@ -16,7 +16,7 @@ import (
 	"whynet/internal/probe"
 )
 
-//go:embed diagnoses.yaml live.yaml app.yaml health.yaml markers.yaml ads.txt.gz
+//go:embed diagnoses.yaml live.yaml app.yaml sites.yaml health.yaml markers.yaml ads.txt.gz
 var files embed.FS
 
 type Rule struct {
@@ -64,6 +64,10 @@ func LoadLive() ([]Rule, error) { return loadRules("live.yaml") }
 
 // LoadApp reads the app check's rules (app.yaml), apart from the site's for the same reason.
 func LoadApp() ([]Rule, error) { return loadRules("app.yaml") }
+
+// LoadSites reads the popular sites check's overall rules (sites.yaml): they judge the sums over the
+// sites, while each site is judged by the ordinary site rules.
+func LoadSites() ([]Rule, error) { return loadRules("sites.yaml") }
 
 // LoadHealth reads the Windows network health check's rules (health.yaml): every matching rule is a
 // finding (MatchAll), each with a kind and an area.

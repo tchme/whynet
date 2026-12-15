@@ -23,6 +23,7 @@
 | Что происходит | Что выбрать | Что сделать |
 |---|---|---|
 | Сайт не открывается или пропали картинки | **Сайт** | Введи адрес и нажми «Проверить». |
+| Непонятно, не работает один сайт, часть или весь интернет | **Сайт** | Нажми «Проверить популярные сайты». |
 | В игре скачет пинг или замирает картинка | **Игры** | Нажми «Начать замер» и вернись в игру. В момент сбоя нажми **Ctrl + Alt + L**. |
 | Не работает звонок в Discord, игра или лаунчер | **Программа** | Открой программу, выбери её в списке, нажми «Начать запись» и повтори действие, которое не получается. |
 | Сразу несколько сайтов или программ не выходят в интернет | **Windows** | Нажми «Проверить Windows». Сама проверка ничего не меняет. |
@@ -34,6 +35,7 @@ WhyNet различает больше 70 причин сетевых сбоев
 WhyNet проверяет выход в интернет, поиск адреса сайта (DNS), подключение, защищённое соединение (TLS) и ответ страницы. Так можно заметить проблемы с прокси, неверные часы, ошибку сертификата, подмену DNS, ограничения по имени сайта (DPI), блокировку провайдером или лимит запросов. Проверка сайта работает по HTTPS на порту 443.
 
 - **Не загружаются отдельные файлы.** В «Подробнее» видно, какой файл задержался и где ушло время. WhyNet отдельно проверяет до 20 серверов страницы, начиная с проблемных. В таблице видны пинг, потери за пять попыток, скорость и ошибки загрузки. Реклама и счётчики отмечаются отдельно.
+- **Непонятно, сломан один сайт или всё сразу.** Нажми «Проверить популярные сайты». WhyNet проверит 12 известных российских и зарубежных сайтов (без картинок и видео) и скажет, не работает ли весь интернет, часть сайтов или один. Нажми на сайт в списке, чтобы проверить его полностью. Один молчащий сайт WhyNet не считает блокировкой.
 - **Нужно войти, пройти проверку на робота или запустить видео.** Включи «Открыть в отдельном окне» до начала проверки. Повтори действие в открывшемся браузере.
 - **У WhyNet всё работает, а в твоём браузере нет.** Нажми «Разобрать мой браузер». Открой в браузере **F12 → Сеть → Все**, обнови страницу и скопируй все запросы в формате HAR. Вставь запись в WhyNet или перетащи файл `.har` в окно сравнения. Инструкции для Chromium и Firefox есть в самом окне.
 
@@ -91,6 +93,7 @@ go run ./cmd/whynet-cli -save example.org
 go run ./cmd/whynet-cli -app -for 20s discord
 go run ./cmd/whynet-cli -live -for 3m
 go run ./cmd/whynet-cli -health
+go run ./cmd/whynet-cli -sites
 ```
 
 Для записи UDP добавь `-udp` после `-app`, для кадров — `-frames` после `-live`. В консоли `-health` только проверяет настройки. Исправления доступны в окне приложения.
@@ -120,6 +123,7 @@ The executable is unsigned, so Windows may display an “unknown publisher” wa
 | Symptom | Choose | What to do |
 |---|---|---|
 | A page or its images won’t load | **Сайт** (Website) | Enter the address and click “Проверить”. |
+| Unclear whether one site, some sites or the whole internet is down | **Сайт** (Website) | Click “Проверить популярные сайты”. |
 | Ping spikes or the game freezes | **Игры** (Games) | Click “Начать замер”, return to the game and press **Ctrl + Alt + L** when it lags. |
 | A Discord call, game or launcher fails | **Программа** (App) | Open the app, select it, click “Начать запись” and reproduce the issue. |
 | Several sites or apps are offline | **Windows** | Click “Проверить Windows”. The check itself changes nothing. |
@@ -131,6 +135,7 @@ WhyNet can identify more than 70 causes of connection problems. Start with the r
 WhyNet checks local connectivity, DNS, the server connection, TLS and the HTTP response. It can identify proxy issues, incorrect system time, certificate errors, DNS tampering, name-based filtering (DPI), ISP block pages and rate limits. Site checks use HTTPS on port 443.
 
 - **Missing files.** Details shows which files were slow or failed and which stage took time. WhyNet checks up to 20 content servers per page, prioritizing those with problems. The table shows ping, losses over five attempts, speed and request failures. Ads and trackers are marked separately.
+- **One site or everything?** Click “Проверить популярные сайты” (Check popular sites). WhyNet checks 12 well-known Russian and foreign sites, without images or video, and says whether the whole internet is down, some sites or just one. Click a site in the list to check it fully. A single silent site is never called a block.
 - **Sign-in, bot checks or video playback.** Enable “Открыть в отдельном окне” before the test and repeat the action in the browser window.
 - **Only your browser has the problem.** Click “Разобрать мой браузер”. In your browser, open **F12 → Network → All**, reload and copy all requests as HAR. Paste the record or drop a `.har` file into the comparison window. It includes instructions for Chromium and Firefox.
 
@@ -188,6 +193,7 @@ go run ./cmd/whynet-cli -save example.org
 go run ./cmd/whynet-cli -app -for 20s discord
 go run ./cmd/whynet-cli -live -for 3m
 go run ./cmd/whynet-cli -health
+go run ./cmd/whynet-cli -sites
 ```
 
 Add `-udp` after `-app` for UDP capture or `-frames` after `-live` for frame recording. The `-health` command only checks settings. Repairs are available in the desktop app.

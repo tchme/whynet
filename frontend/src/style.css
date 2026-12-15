@@ -321,6 +321,14 @@ kbd { font: 500 12px var(--mono); background: var(--panel); border: 1px solid va
 .pname small { display: block; color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pconns { font: 12px var(--mono); color: var(--muted); white-space: nowrap; }
 .pgrp { font: 600 11px var(--font); color: var(--muted); padding: 10px 10px 2px; }
+/* Popular sites: the list is the whole left column, its rows say why in words */
+.plist.sites { max-height: none; overflow: visible; padding: 0; }
+.plist.sites .pname small { white-space: normal; }
+@media (max-width: 970px) { .grid.sites > .verdict { order: -1; } } /* one column: the verdict above its 12 rows */
+.pitem:disabled { cursor: default; }
+.pitem:disabled:hover { background: transparent; }
+.sitesask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 20px 8px; }
+.sitesask .hint { flex: 1 1 260px; padding: 0; }
 .hint.small { font-size: 12.5px; }
 .apprec { padding: 16px 20px 20px; display: grid; gap: 12px; }
 .apprec .rec .push { margin-left: auto; }

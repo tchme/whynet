@@ -49,6 +49,28 @@ Every diagnosis whynet can give: how it is detected and how it is tested. Rules 
 | `all_ok` | Everything works; the problem is in the browser | TLS ok and 2xx/3xx | lab, table; live: youtube.com, github.com |
 | `unknown` | whynet can't tell; save the AI report | no other rule matched (always last); also the browser's navigation failed (`br.status=nav_failed`) for another reason while whynet's own request passed | table |
 
+## Popular sites verdicts
+
+Rules in `rules/sites.yaml` (first match wins), texts under `sites_diagnoses` in `locales/ru.yaml`, facts (`sites.*`) in [architecture.md](architecture.md). Each site is first judged by the ordinary site rules above; these rules judge the sums. "Table" = `rules/sites_test.go`, "lab" = `rules/sites_lab_test.go` (four lab sites through the real steps), "probe" = `internal/probe/sites_test.go`. Nothing here was seen on a real network apart from the all-open case: from the console on the author's PC, 12 of 12 sites answered in 3.5 s. A block, a dead router VPN and a slow line are covered by tests only.
+
+| id | Meaning (plain) | Detected by | Tested |
+|---|---|---|---|
+| `sites_no_internet` (high) | No route out | `local.net=none` | table |
+| `sites_clock` | The wrong clock makes secure sites look fake (high) | `sites.clock` | table |
+| `sites_dns_down` | Nothing opened as usual, but the independent DNS found addresses and they answer: the ISP's or the router's DNS is down (likely) | `sites.state=none`, `sites.dns_down`, complete | table |
+| `sites_no_internet` (likely) | Both DNS silent on a site: no internet | `sites.state=none`, `sites.no_internet`, complete | table |
+| `sites_vpn_path` | A router VPN (fake-ip) carries some sites and none of them opened (likely) | `sites.vpn_path=broken`, complete | table; a fake-ip site that opens cancels it |
+| `sites_world_down` | Every Russian site replied, no foreign one did: the ISP or the VPN (likely) | `sites.ru=all`, `sites.world=none`, complete | table, lab |
+| `sites_none` | No site replied, not covered above (likely) | `sites.state=none`, complete | table, lab |
+| `sites_cut` | Part of the sites blocked: a cut name, a spoofed address, a stub page (likely) | `sites.state=some`, `sites.cut` | table, lab; holds even when some sites were not finished |
+| `sites_partial` | The check did not finish (limit or "Остановить"): too little to judge the whole internet | `sites.incomplete`; nothing checked also gives it | table |
+| `sites_one` | Only one site fails; never called a block, a single silent site proves nothing (likely) | `sites.state=some`, `sites.failed=1` | table, lab |
+| `sites_some` | Several sites fail, others reply; the row of each says why (likely) | `sites.state=some` | table; every site 429 also lands here |
+| `sites_ok` | Every checked site opened; says nothing about pictures and video (high) | `sites.state=all` | table, lab |
+| `unknown` | Nothing matched | always last | text test |
+
+In the list each row uses the site's own verdict in a few words: `sites.row_<id>` in `ru.yaml` where the diagnosis title is too long (`http_reached`, `all_ok`, `bot_check`, `no_such_site`, `unknown`), else the title. The list is `popular` in `rules/markers.yaml`; every site on it answers whynet's plain request with 2xx/3xx on its own domain (mail.ru, web.whatsapp.com and ozon.ru were left out: they redirect, answer 400 or turn automated checks away). A zapret or GoodbyeDPI verdict on a site (`dpi_strategy_fails`, `dpi_conflict`) does not count as a block.
+
 ## Stability check verdicts
 
 Rules in `rules/live.yaml` (first match wins, nearest link first), texts under `live_diagnoses` in `locales/ru.yaml`, facts in [architecture.md](architecture.md). "Analysis" = `internal/live/analyze_test.go` (synthetic recordings through the analysis and the rules), "session" = `session_test.go` (a fake network).

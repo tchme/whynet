@@ -1,0 +1,60 @@
+# The popular sites check's overall rules: first match wins, the same syntax as diagnoses.yaml.
+# Each site is judged by diagnoses.yaml; these rules judge the sums over the sites (sites.* facts,
+# built by rules.JudgeSites, listed in docs/architecture.md) and local.* from the shared local step.
+# Every "all / none / only" claim needs a complete check (sites.incomplete not true); the ones that
+# rest on evidence a missing site cannot undo (no internet, the clock, a block) do not.
+
+- id: sites_no_internet
+  confidence: high
+  when: {local.net: none}
+
+- id: sites_clock
+  confidence: high
+  when: {sites.clock: true}
+
+# An isp_dns_down site reached its server, so it is the DNS and the internet works: before no internet.
+- id: sites_dns_down
+  confidence: likely
+  when: {sites.state: none, sites.dns_down: true, sites.incomplete: "!true"}
+
+- id: sites_no_internet
+  confidence: likely
+  when: {sites.state: none, sites.no_internet: true, sites.incomplete: "!true"}
+
+# A dead router VPN also takes down exactly the foreign sites, with stronger evidence: before world_down.
+- id: sites_vpn_path
+  confidence: likely
+  when: {sites.vpn_path: broken, sites.incomplete: "!true"}
+
+- id: sites_world_down
+  confidence: likely
+  when: {sites.ru: all, sites.world: none, sites.incomplete: "!true"}
+
+- id: sites_none
+  confidence: likely
+  when: {sites.state: none, sites.incomplete: "!true"}
+
+- id: sites_cut
+  confidence: likely
+  when: {sites.state: some, sites.cut: true}
+
+- id: sites_partial
+  confidence: likely
+  when: {sites.incomplete: true}
+
+# state: some means at least one site replied, so the internet works in the three rules below.
+- id: sites_one
+  confidence: likely
+  when: {sites.state: some, sites.failed: "1"}
+
+- id: sites_some
+  confidence: likely
+  when: {sites.state: some}
+
+- id: sites_ok
+  confidence: high
+  when: {sites.state: all}
+
+- id: unknown
+  confidence: likely
+  when: {}

@@ -8,7 +8,7 @@ import { segments, overviewLink, peakIndex } from './series.mjs';
 
 import { Info, Check, RepeatSiteCheck, CheckInBrowser, FinishBrowser, Report, SaveReport, CopyReport, CheckUpdate, Update,
   StartLive, FinishLive, CancelLive, MarkLag, ReadHAR, PasteHAR, ReadHARFile, PickHAR, CompareHAR,
-  ListPrograms, RecordApp, FinishApp, CancelApp, FitWindow, CheckHealth, FixHealth, UndoHealth } from '../wailsjs/go/main/App';
+  ListPrograms, RecordApp, FinishApp, CancelApp, FitWindow, CheckHealth, FixHealth, UndoHealth, CheckSites, StopSites } from '../wailsjs/go/main/App';
 import { EventsOn, OnFileDrop, WindowGetSize, WindowSetDarkTheme, WindowSetLightTheme } from '../wailsjs/runtime/runtime';
 
 const GLYPH = { ok: '✓', fail: '✗', error: '✗', warn: '!', skip: '—', wait: '', run: '' };
@@ -36,8 +36,11 @@ const freshHealth = () => ({
   areas: [], view: null, error: '', run: [], undoing: false,
 });
 
+// The popular sites check: the list sits on the "Сайт" screen; shown is whether the list or a site's result is on screen.
+const freshSites = () => ({ phase: 'idle', rows: [], view: null, shown: false }); // phase: idle | running | done
+
 const state = {
-  ui: {}, L: {}, A: {}, H: {}, version: '', blank: [], appBlank: [], healthAreas: [], steps: [], hosts: [], slow: [],
+  ui: {}, L: {}, A: {}, H: {}, S: {}, version: '', blank: [], appBlank: [], healthAreas: [], siteRows: [], steps: [], hosts: [], slow: [],
   own: null, // the person's own browser record, once compared
   ownModal: null, // { tab: chromium | firefox, status: '' | reading | warn, msg }
   browser: 'chromium', // the default browser: which instructions to show first
@@ -51,10 +54,14 @@ const state = {
   liveFrames: (() => { try { return localStorage.getItem('live-frames') === '1'; } catch { return false; } })(),
   app: freshApp(),
   health: freshHealth(),
+  sites: freshSites(),
 };
 
+// What the AI report buttons ask for: the sites list has its own report, a site's result another.
+const reportKind = () => state.mode === 'site' && state.sites.shown ? 'sites' : state.mode;
+
 function checkBusy() {
-  return state.phase === 'running' || liveBusy() || ['recording', 'checking'].includes(state.app.phase) || healthBusy() || !!state.ownModal;
+  return state.phase === 'running' || state.sites.phase === 'running' || liveBusy() || ['recording', 'checking'].includes(state.app.phase) || healthBusy() || !!state.ownModal;
 }
 
 function updateHTML() {
@@ -93,7 +100,8 @@ function rightHTML() {
   }
   const local = ['hosts_entry', 'proxy_in_way', 'clock_wrong', 'isp_dns_down'].includes(state.verdict.id);
   const health = local ? `<div class="actions"><button class="btn" data-act="site-health">${esc(ui.site_health)}</button></div>` : '';
-  return verdictCard(state.verdict, `${health}<div class="deeper"><div class="deeper-cap">${esc(ui.deeper)}</div><div class="actions">
+  const back = state.sites.phase === 'done' ? `<div class="actions"><button class="btn" data-act="sites-back">${esc(state.S.back)}</button></div>` : '';
+  return verdictCard(state.verdict, `${health}${back}<div class="deeper"><div class="deeper-cap">${esc(ui.deeper)}</div><div class="actions">
         <button class="btn sm" data-act="own">${esc(ui.own_open)}</button>
         <button class="btn sm" data-act="in-browser">${esc(ui.in_browser)}</button>
       </div></div>`);
@@ -220,6 +228,51 @@ function ownModalHTML() {
         <button class="btn link" data-act="own-close">${esc(ui.close)}</button>
       </div></div></div>`;
 }
+
+/* ---------- Popular sites ---------- */
+
+const siteRowHTML = (r, done) => `<button type="button" class="pitem" data-act="site-open" data-host="${esc(r.host)}"${done ? '' : ' disabled'}>
+    <span class="ico ${r.tone || (done ? 'skip' : 'run')}">${r.tone ? TONE[r.tone] : done ? '—' : ''}</span>
+    <span class="pname"><b>${esc(r.host)}</b><small>${esc(r.text)}</small></span></button>`;
+
+function sitesHTML() {
+  const S = state.S, st = state.sites, done = st.phase === 'done';
+  const rows = done ? st.view.rows : st.rows;
+  const groups = ['ru', 'world'].map(z => rows.some(r => r.zone === z)
+    ? `<div class="pgrp">${esc(S['zone_' + z])}</div>${rows.filter(r => r.zone === z).map(r => siteRowHTML(r, done)).join('')}` : '').join('');
+  let right;
+  if (done) {
+    const v = st.view, again = `<button class="btn" data-act="sites-start">${esc(S.again)}</button>`;
+    const health = ['sites_no_internet', 'sites_dns_down', 'sites_clock', 'sites_none'].includes(v.verdict.id)
+      ? `<button class="btn" data-act="site-health">${esc(state.ui.site_health)}</button>` : '';
+    right = verdictCard(v.verdict, `${v.note ? `<p class="small">${esc(v.note)}</p>` : ''}<p class="small">${esc(S.pick)}</p>
+      <div class="actions">${health}${again}</div>`);
+  } else {
+    const n = rows.filter(r => r.tone).length;
+    right = `<section class="verdict waiting" aria-live="polite"><strong>${esc(fill(S.running, { done: n, total: rows.length }))}</strong>
+      <progress max="${rows.length}" value="${n}"></progress>
+      <div class="actions"><button class="btn" data-act="sites-stop">${esc(S.stop)}</button></div></section>`;
+  }
+  return `<div class="grid sites"><div class="plist sites">${groups}</div>${right}</div>`;
+}
+
+async function startSites() {
+  const st = state.sites;
+  if (checkBusy()) return;
+  Object.assign(st, { phase: 'running', rows: state.siteRows.map(r => ({ ...r })), view: null, shown: true });
+  Object.assign(state, { error: '', details: false, modal: false });
+  render();
+  try { Object.assign(st, { phase: 'done', view: await CheckSites() }); }
+  catch (err) { Object.assign(st, { phase: 'idle', shown: false }); state.error = err?.message ?? String(err); }
+  render();
+}
+
+EventsOn('site-row', r => {
+  const st = state.sites, i = st.rows.findIndex(x => x.host === r.host);
+  if (st.phase !== 'running' || i < 0) return;
+  st.rows[i] = r;
+  render();
+});
 
 /* ---------- Stability check ---------- */
 
@@ -952,7 +1005,7 @@ function setupWindow() {
   const { ui, L, A, H } = state;
   $('settings').textContent = ui.settings;
   $('settings').onclick = () => {
-    if (state.mode === 'site') state.phase = 'idle';
+    if (state.mode === 'site') { state.phase = 'idle'; state.sites.shown = false; }
     else { state.app.phase = 'idle'; loadPrograms(); }
     state.details = false;
     render();
@@ -986,14 +1039,15 @@ function setupWindow() {
 
 function updateHeader() {
   const { mode, ui } = state;
-  const phase = mode === 'site' ? state.phase : state[mode].phase;
+  const lists = mode === 'site' && state.sites.shown;
+  const phase = lists ? state.sites.phase : mode === 'site' ? state.phase : state[mode].phase;
   const hero = $('hero'), workspace = $('workspace');
   hero.hidden = phase !== 'idle';
   if (!hero.hidden) {
     hero.querySelector('h1').textContent = ui[mode + '_title'];
     hero.querySelector('p').textContent = mode === 'site' ? ui.idle_text : ui[mode + '_intro'];
   }
-  const screen = mode + '-' + phase;
+  const screen = mode + '-' + (lists ? 'sites-' : '') + phase;
   $('settings').hidden = phase !== 'done' || mode === 'health' || mode === 'live';
   if (workspace.dataset.screen !== screen) {
     workspace.dataset.screen = screen;
@@ -1015,9 +1069,11 @@ function checksHTML(health = false) {
 function render() {
   const live = state.mode === 'live', app = state.mode === 'app', hm = state.mode === 'health';
   updateHeader();
-  const site = state.mode !== 'site' ? '' : state.phase === 'idle'
+  const site = state.mode !== 'site' ? '' : state.sites.shown ? sitesHTML() : state.phase === 'idle'
     ? `<label class="udpopt"><input type="checkbox" id="visible-browser"${state.openBrowser ? ' checked' : ''}>
         <span><b>${esc(state.ui.browser_option)}</b>${esc(state.ui.browser_hint)}</span></label>
+        <div class="sitesask"><p class="hint">${esc(fill(state.S.hint, { total: state.siteRows.length }))}</p>
+          <button type="button" class="btn" data-act="sites-start">${esc(state.S.button)}</button></div>
         ${checksHTML()}${state.error ? `<p class="hint error-text" role="alert">${esc(state.error)}</p>` : ''}`
     : `<div class="grid"><div><ol class="steps">${stepsHTML()}</ol></div>${rightHTML()}</div>`
       + (state.phase === 'done' ? moreBarHTML() : '') + (state.details && state.phase === 'done' ? detailsHTML() : '');
@@ -1144,7 +1200,7 @@ function confirmAction(id, title, description, label) {
 }
 
 async function startCheck(site, visible, repeat = false) {
-  if (!site || state.phase === 'running' || $('browser-consent')) return;
+  if (!site || state.phase === 'running' || state.sites.phase === 'running' || $('browser-consent')) return;
   const ui = state.ui;
   if (visible && !await confirmAction('browser-consent', ui.browser_consent_title, ui.browser_consent_risk, ui.browser_consent_open)) return;
   running(site, visible);
@@ -1164,6 +1220,7 @@ async function startCheck(site, visible, repeat = false) {
 function running(site, visible) {
   Object.assign(state, { phase: 'running', host: site, error: '', details: false, modal: false, reveal: false, hosts: [], slow: [], own: null,
     visible, progress: null, steps: state.blank.map((s, i) => ({ ...s, status: i === 0 ? 'run' : 'wait' })) });
+  state.sites.shown = false;
   render();
 }
 
@@ -1266,7 +1323,11 @@ out.addEventListener('click', async e => {
   else if (act === 'health-fix') runHealthBatch(false);
   else if (act === 'health-undo') runHealthBatch(true);
   else if (act === 'site-health') { setMode('health'); state.health.fromSite = true; startHealth(); }
-  else if (act === 'health-repeat-site') { const host = state.host; setMode('site'); startCheck(host, false, true); }
+  else if (act === 'health-repeat-site') { const host = state.host; setMode('site'); if (state.sites.shown) startSites(); else startCheck(host, false, true); }
+  else if (act === 'sites-start') startSites();
+  else if (act === 'sites-stop') { el.disabled = true; StopSites(); }
+  else if (act === 'sites-back') { state.sites.shown = true; state.details = false; render(); }
+  else if (act === 'site-open') { input.value = el.dataset.host; startCheck(el.dataset.host, false); }
   else if (act === 'health-site') setMode('site');
   else if (act === 'health-app') setMode('app');
   else if (act === 'app-cancel') CancelApp();
@@ -1275,10 +1336,10 @@ out.addEventListener('click', async e => {
   else if (act === 'live-settings') { state.live.phase = 'idle'; state.details = false; render(); input.focus({ preventScroll: true }); }
   else if (act === 'live-again') startLive(state.live.target, true);
   else if (act === 'view-lanes' || act === 'view-lines') { state.live.chart = act.slice(5); render(); }
-  else if (act === 'open') { state.modal = state.mode; state.reveal = false; render(); $('m-title')?.closest('.m').querySelector('[data-act="save"]').focus(); }
+  else if (act === 'open') { state.modal = reportKind(); state.reveal = false; render(); $('m-title')?.closest('.m').querySelector('[data-act="save"]').focus(); }
   else if (act === 'close' || (act === 'backdrop' && e.target === el)) { state.modal = false; render(); }
   else if (act === 'copy') {
-    try { await CopyReport(state.modal || state.mode, !(state.modal && state.reveal)); toast(state.ui.copied); } catch (err) { failed(err); }
+    try { await CopyReport(state.modal || reportKind(), !(state.modal && state.reveal)); toast(state.ui.copied); } catch (err) { failed(err); }
   } else if (act === 'save') {
     try { const path = await SaveReport(state.modal, !state.reveal); if (path) toast(fill(state.ui.saved, { path })); } catch (err) { failed(err); }
   }
@@ -1330,7 +1391,7 @@ document.addEventListener('paste', e => {
 OnFileDrop((x, y, paths) => { if (state.ownModal && paths?.length) readOwn(() => ReadHARFile(paths[0])); }, false);
 
 Info().then(info => {
-  Object.assign(state, { ui: info.ui, L: info.live || {}, A: info.app || {}, H: info.health || {}, version: info.version, blank: info.steps, steps: info.steps,
+  Object.assign(state, { ui: info.ui, L: info.live || {}, A: info.app || {}, H: info.health || {}, S: info.sites || {}, siteRows: info.site_rows || [], version: info.version, blank: info.steps, steps: info.steps,
     appBlank: info.app_steps || [], healthAreas: info.health_areas || [], browser: info.browser || 'chromium' });
   setupWindow();
   render();

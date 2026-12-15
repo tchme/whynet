@@ -165,7 +165,7 @@ func relatedHosts(host string, related map[string][]string) []string {
 }
 
 func (p *prober) content(s *Step) {
-	if !p.pageOK && len(p.browserHosts) == 0 {
+	if p.env.NoContent || !p.pageOK && len(p.browserHosts) == 0 {
 		s.Facts["res.checked"] = "0"
 		s.Status = "skip"
 		return

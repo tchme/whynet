@@ -14,6 +14,8 @@ export function CheckHealth():Promise<main.HealthView>;
 
 export function CheckInBrowser(arg1:string):Promise<main.CheckView>;
 
+export function CheckSites():Promise<main.SitesView>;
+
 export function CheckUpdate():Promise<update.Release>;
 
 export function CompareHAR():Promise<main.CheckView>;
@@ -53,6 +55,8 @@ export function Report(arg1:string,arg2:boolean):Promise<string>;
 export function SaveReport(arg1:string,arg2:boolean):Promise<string>;
 
 export function StartLive(arg1:string,arg2:boolean,arg3:boolean):Promise<main.LiveStartView>;
+
+export function StopSites():Promise<void>;
 
 export function UndoHealth():Promise<main.HealthView>;
 

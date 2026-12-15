@@ -30,6 +30,9 @@ type Texts struct {
 	// The app check's verdicts and words.
 	AppDiagnoses map[string]Diagnosis `yaml:"app_diagnoses"`
 	App          map[string]string    `yaml:"app"`
+	// The popular sites check's overall verdicts and words.
+	SitesDiagnoses map[string]Diagnosis `yaml:"sites_diagnoses"`
+	Sites          map[string]string    `yaml:"sites"`
 	// The Windows network health check's findings and words.
 	HealthFindings map[string]Diagnosis `yaml:"health_findings"`
 	Health         map[string]string    `yaml:"health"`
@@ -45,6 +48,14 @@ type Texts struct {
 	Countries      map[string]string    `yaml:"countries"` // ISO code -> name as in "из <name>"
 	Colos          map[string]string    `yaml:"colos"`     // Cloudflare node (airport code) -> city
 	UI             map[string]string    `yaml:"ui"`
+}
+
+// SiteRow is a site's verdict in the few words of the popular sites list.
+func (t *Texts) SiteRow(id string) string {
+	if s := t.Sites["row_"+id]; s != "" {
+		return s
+	}
+	return t.Diagnoses[id].Title
 }
 
 // Load reads one language, e.g. "ru".

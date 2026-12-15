@@ -81,6 +81,14 @@ type Markers struct {
 	// programs known to throttle or reshape traffic, by lowercase exe name -> name to show.
 	VirtualAdapters []string          `yaml:"virtual_adapters"`
 	Throttlers      map[string]string `yaml:"throttlers"`
+	// The sites of "check popular sites", in the order shown.
+	Popular []PopularSite `yaml:"popular"`
+}
+
+// PopularSite is one site of the popular sites check; Zone is ru or world.
+type PopularSite struct {
+	Host string `yaml:"host"`
+	Zone string `yaml:"zone"`
 }
 
 // IsAd reports whether host or one of its parent domains is an ad or tracker server.
@@ -117,6 +125,7 @@ type Local struct {
 	Evidence map[string]any
 	Mask     map[string]string
 	DPILists map[string]string // a DPI-bypass bundle's list files by name; nil when none was found
+	Hosts    string            // the hosts file's text, to look more names up in; never reported
 }
 
 // DoHAnswer is an answer from an independent DNS-over-HTTPS resolver.
@@ -146,6 +155,7 @@ type Env struct {
 	RootCAs       *x509.CertPool // nil: the system store
 	Timeout       time.Duration  // per network operation
 	Markers       Markers
+	NoContent     bool // skip the content servers step (the popular sites check)
 	// The app check's names and owners; nil skips them (the lab has no internet).
 	PTR func(ctx context.Context, ip string) ([]string, error)
 	ASN func(ctx context.Context, ip string) (asn, name string)

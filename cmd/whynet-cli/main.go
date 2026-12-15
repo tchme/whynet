@@ -34,10 +34,11 @@ func main() {
 	app := flag.Bool("app", false, "app check: record a running program's TCP connections and check its servers (no name: list programs)")
 	udp := flag.Bool("udp", false, "with -app: record its UDP too (games, voice); asks for admin rights")
 	frames := flag.Bool("frames", false, "with -live: record the game's frames too (stalls: is it the computer?); asks for admin rights")
+	sites := flag.Bool("sites", false, "popular sites check: is the whole internet down, a part of it, or one site (the list is built in)")
 	windowsHealth := flag.Bool("health", false, "Windows network health: check the PC's network setup (adapter, DNS, proxy, hosts, TCP, clock); checks only, fixing is in the window")
 	dur := flag.Duration("for", 2*time.Minute, "with -live: how long to record (Ctrl+C ends it early); at most 1h. With -app: 30s by default, at most 2m")
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "whynet-cli %s — why doesn't a site open?\n\nusage: whynet-cli [flags] <site>\n       whynet-cli -live [-frames] [-for 2m] [game server]\n       whynet-cli -app [-udp] [-for 30s] [program or PID]\n       whynet-cli -health\n\n", report.Version)
+		fmt.Fprintf(os.Stderr, "whynet-cli %s — why doesn't a site open?\n\nusage: whynet-cli [flags] <site>\n       whynet-cli -live [-frames] [-for 2m] [game server]\n       whynet-cli -app [-udp] [-for 30s] [program or PID]\n       whynet-cli -health\n       whynet-cli -sites\n\n", report.Version)
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -45,6 +46,8 @@ func main() {
 	flag.Visit(func(f *flag.Flag) { durSet = durSet || f.Name == "for" })
 	var err error
 	switch {
+	case *sites && flag.NArg() == 0:
+		err = runSites(*asJSON, *save, !*noHide)
 	case *windowsHealth && flag.NArg() == 0:
 		err = runHealth(*asJSON, *save, !*noHide)
 	case *app && flag.NArg() <= 1:
@@ -55,7 +58,7 @@ func main() {
 		err = runApp(flag.Arg(0), d, *udp, *asJSON, *save, !*noHide)
 	case *stability && flag.NArg() <= 1:
 		err = runLive(flag.Arg(0), min(*dur, time.Hour), *frames, *asJSON, *save, !*noHide)
-	case !*stability && !*app && !*windowsHealth && flag.NArg() == 1:
+	case !*stability && !*app && !*windowsHealth && !*sites && flag.NArg() == 1:
 		err = run(flag.Arg(0), *asJSON, *save, !*noHide, !*noBrowser)
 	default:
 		flag.Usage()

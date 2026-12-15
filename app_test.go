@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"whynet/internal/health"
 	"whynet/internal/live"
 	"whynet/internal/probe"
+	"whynet/rules"
 )
 
 // Servers the content step didn't check say why: the site itself, or the check limit.
@@ -69,8 +71,9 @@ func TestReportsFollowRequestedMode(t *testing.T) {
 	a.lastLive = &live.Result{Input: "game.example"}
 	a.lastApp = &probe.AppResult{Result: probe.Result{Host: "fixture.exe"}}
 	a.health = &healthState{res: &health.Result{}}
+	a.lastSites = &probe.SitesResult{Sites: []probe.SiteCheck{{Host: "ya.ru", Zone: "ru"}}, Result: probe.Result{Steps: []probe.Step{{ID: "local"}}}}
 	for _, tc := range []struct{ mode, prefix string }{
-		{"health", "whynet-windows-"}, {"site", "whynet-site.example-"},
+		{"health", "whynet-windows-"}, {"site", "whynet-site.example-"}, {"sites", "whynet-sites-"},
 		{"app", "whynet-app-fixture.exe-"}, {"live", "whynet-stability-"}, {"site", "whynet-site.example-"},
 	} {
 		md, name := a.report(tc.mode, true)
@@ -164,5 +167,40 @@ func TestUpdateRespectsActiveCheck(t *testing.T) {
 	a.running = false
 	if err := a.Update(); err == nil || a.running {
 		t.Fatal("failed update kept the app busy")
+	}
+}
+
+func TestSitesView(t *testing.T) {
+	a, err := NewApp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened := &probe.Result{Host: "ya.ru", Steps: []probe.Step{{ID: "site", Facts: map[string]string{
+		"dns.system": "ok", "tcp.status": "ok", "tls.status": "ok", "http.status": "200", "http.class": "2xx", "br.status": "off"}}}}
+	silent := &probe.Result{Host: "vk.com", Steps: []probe.Step{{ID: "site", Facts: map[string]string{"dns.system": "ok", "tcp.status": "timeout"}}}}
+	res := &probe.SitesResult{
+		Result: probe.Result{Steps: []probe.Step{{ID: "local", Facts: map[string]string{"local.net": "ok", "local.proxy": "on"}}}},
+		Sites:  []probe.SiteCheck{{Host: "ya.ru", Zone: "ru", Check: opened}, {Host: "vk.com", Zone: "ru", Check: silent}, {Host: "google.com", Zone: "world"}},
+	}
+	v, _ := rules.JudgeSites(a.rules, a.sitesRules, res)
+	view := a.sitesView(res, v)
+	want := []SiteRowView{
+		{Host: "ya.ru", Zone: "ru", Text: a.t.Sites["row_http_reached"], Tone: "ok"},
+		{Host: "vk.com", Zone: "ru", Text: a.t.Diagnoses["ip_unreachable"].Title, Tone: "bad"},
+		{Host: "google.com", Zone: "world", Text: a.t.Sites["not_checked"], Tone: ""},
+	}
+	if !slices.Equal(view.Rows, want) {
+		t.Errorf("rows = %+v, want %+v", view.Rows, want)
+	}
+	if view.Verdict.ID != "sites_partial" || view.Verdict.Tone != "warn" || view.Note == "" {
+		t.Errorf("verdict %+v, note %q: want partial, warn and the system proxy note", view.Verdict, view.Note)
+	}
+	if rows := a.siteRows(); len(rows) != len(a.markers.Popular) || rows[0].Tone != "" || rows[0].Text != "" {
+		t.Errorf("rows before the check = %+v", rows)
+	}
+
+	a.running = true // another check is running
+	if _, err := a.CheckSites(); err == nil || err.Error() != a.t.UI["busy"] {
+		t.Errorf("a second start: error %v, want busy", err)
 	}
 }

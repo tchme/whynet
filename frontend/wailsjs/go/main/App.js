@@ -22,6 +22,10 @@ export function CheckInBrowser(arg1) {
   return window['go']['main']['App']['CheckInBrowser'](arg1);
 }
 
+export function CheckSites() {
+  return window['go']['main']['App']['CheckSites']();
+}
+
 export function CheckUpdate() {
   return window['go']['main']['App']['CheckUpdate']();
 }
@@ -100,6 +104,10 @@ export function SaveReport(arg1, arg2) {
 
 export function StartLive(arg1, arg2, arg3) {
   return window['go']['main']['App']['StartLive'](arg1, arg2, arg3);
+}
+
+export function StopSites() {
+  return window['go']['main']['App']['StopSites']();
 }
 
 export function UndoHealth() {

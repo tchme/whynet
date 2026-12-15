@@ -27,11 +27,12 @@ go run ./cmd/whynet-cli -live -for 1m [server]  # stability check: ping the chai
 go run ./cmd/whynet-cli -app                    # app check: list running programs
 go run ./cmd/whynet-cli -app -for 20s discord   # record Discord's TCP connections 20 s, check its servers
 go run ./cmd/whynet-cli -health                 # Windows network health: every finding (checks only)
+go run ./cmd/whynet-cli -sites [-json] [-save]  # popular sites: 12 built-in sites, one row each, then the overall verdict (Ctrl+C judges what was finished)
 wails dev                                    # app with live reload
 wails build                                  # build/bin/whynet.exe
 ```
 
-The window: `wails build` regenerates `frontend/wailsjs/` (bindings to `app.go`, committed) and embeds `frontend/dist`. Fonts come from the pinned `@fontsource/golos-text` and `@fontsource/jetbrains-mono` packages (OFL) and ship inside the exe, so the app needs no internet for them. npm 11 warns that esbuild's install script was not approved; the build works without it.
+The window: `wails build` regenerates `frontend/wailsjs/` (bindings to `app.go`, committed) and embeds `frontend/dist`. Without `wails` installed, `go run github.com/wailsapp/wails/v2/cmd/wails@v2.17.1 generate module` (the version in `go.mod`) regenerates just the bindings and opens no window; restore the files it rewrites only by line endings (`frontend/wailsjs/runtime`). Fonts come from the pinned `@fontsource/golos-text` and `@fontsource/jetbrains-mono` packages (OFL) and ship inside the exe, so the app needs no internet for them. npm 11 warns that esbuild's install script was not approved; the build works without it.
 
 Markdown reports are masked by default. `-no-hide` controls the Markdown written by `-save`. CLI `-json` always prints the collected result, including the original site input and HTTP redirect URLs, even when `-save` also writes a masked Markdown report.
 
