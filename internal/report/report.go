@@ -20,8 +20,8 @@ import (
 )
 
 // Version is a variable so a test build can claim to be older and a CI build can carry its commit
-// (1.1.1-4ace281): -ldflags "-X whynet/internal/report.Version=0.1.0".
-var Version = "1.1.1"
+// (1.2.0-4ace281): -ldflags "-X whynet/internal/report.Version=0.1.0".
+var Version = "1.2.0"
 
 // cell makes text safe inside a Markdown table cell.
 func cell(s string) string {
