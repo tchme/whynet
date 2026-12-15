@@ -58,3 +58,16 @@ lookups to limit them to 20 servers. Verify with synthetic traffic and call coun
 - **Cause:** the markers are UTF-8 and were searched in the raw bytes. This was a known `shortcut:` in `internal/probe/http.go`.
 - **Fix:** a page that isn't valid UTF-8 is searched both as it is and decoded from windows-1251, so a UTF-8 page with one broken byte keeps working.
 - **Verified:** the lab case "unlisted stub in windows-1251" failed before the fix and passes after it. No live ISP stub in this encoding has been seen yet.
+
+## CI: "found leaking pinned pointer" in the rules tests
+
+- **Symptom:** the first CI run with the HTTP/3 lab server (Go 1.26.0, `-race`) ended with `runtime.Pinner: found leaking pinned pointer` in `whynet/rules`.
+- **Cause (likely, not reproduced here):** Go before 1.26.2 corrupts memory on Windows when an unconnected UDP socket waits for a datagram ([golang/go#78041](https://github.com/golang/go/issues/78041)). The lab's QUIC server reads that way; the app's own attempt uses a connected socket. Nine lab runs on 1.26.0 without `-race` on the author's PC did not show it.
+- **Fix:** `go 1.26.12` in `go.mod`, so CI and every build get a toolchain with the fix.
+- **Verified:** by CI runs after the change, see the history of the `claude/http3` branch.
+
+## CI: a child process test failed only with `-race`
+
+- **Symptom:** `TestQUICChildFailures/child-garbage` got "the attempt did not end" after 1.02 s.
+- **Cause:** a program built with `-race` sleeps one second before it exits, and the test's step waited exactly one second. The app waits 12 s.
+- **Fix:** the test's timeout gives the step three seconds.

@@ -52,7 +52,8 @@ func TestQUICChildFailures(t *testing.T) {
 	roots.AddCert(srv.Certificate())
 	for word, want := range map[string]string{"child-panic": "boom in the package", "child-garbage": "not json", "child-hang": "did not end"} {
 		t.Run(word, func(t *testing.T) {
-			env := Env{Timeout: 500 * time.Millisecond, RootCAs: roots,
+			// The step waits twice this long: more than the second a -race child sleeps before it exits.
+			env := Env{Timeout: 1500 * time.Millisecond, RootCAs: roots,
 				Lookup: func(context.Context, string) ([]string, error) { return []string{"10.0.0.1"}, nil },
 				DoH:    func(context.Context, string) (DoHAnswer, error) { return DoHAnswer{IPs: []string{"10.0.0.1"}}, nil },
 				Local:  func(context.Context, string, Markers) Local { return Local{} },

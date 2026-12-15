@@ -77,7 +77,7 @@ WhyNet проверяет адаптер, адрес и маршрут, DNS, п�
 
 ## Сборка и консоль
 
-Для сборки в Windows нужны Go 1.26 или новее, Node.js 22.12+ с npm, [Wails v2](https://wails.io) и WebView2. [Подготовка окружения и команды](docs/development.md).
+Для сборки в Windows нужны Go 1.26.12 или новее, Node.js 22.12+ с npm, [Wails v2](https://wails.io) и WebView2. [Подготовка окружения и команды](docs/development.md).
 
 ```powershell
 go test ./...
@@ -177,7 +177,7 @@ Click **“Сохранить отчёт для ИИ”**, review the preview an
 
 ## Build and CLI
 
-On Windows, install Go 1.26 or later, Node.js 22.12+ with npm, [Wails v2](https://wails.io) and WebView2. See [development instructions](docs/development.md).
+On Windows, install Go 1.26.12 or later, Node.js 22.12+ with npm, [Wails v2](https://wails.io) and WebView2. See [development instructions](docs/development.md).
 
 ```powershell
 go test ./...
