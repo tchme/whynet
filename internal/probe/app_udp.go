@@ -1,6 +1,7 @@
 package probe
 
 import (
+	"cmp"
 	"net/netip"
 	"slices"
 	"sort"
@@ -299,7 +300,7 @@ func (p *prober) checkUDP(s *Step, u UDPRecording, cache map[string]string) {
 
 // udpFacts sums up the UDP side for the rules: app.udp is off, recorded, declined or failed.
 func udpFacts(facts map[string]string, u UDPRecording) {
-	facts["app.udp"] = cmpOr(u.State, "off")
+	facts["app.udp"] = cmp.Or(u.State, "off")
 	if u.State != "recorded" {
 		return
 	}
@@ -335,10 +336,3 @@ func udpFacts(facts map[string]string, u UDPRecording) {
 func sec(d time.Duration) float64 { return round1(d.Seconds()) }
 
 func round1(v float64) float64 { return float64(int(v*10+0.5)) / 10 }
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
-}

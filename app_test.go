@@ -204,3 +204,14 @@ func TestSitesView(t *testing.T) {
 		t.Errorf("a second start: error %v, want busy", err)
 	}
 }
+
+// A record that cannot be read gives the app's own text, not a raw Windows error.
+func TestUnreadableHARFile(t *testing.T) {
+	a, err := NewApp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ReadHARFile(t.TempDir()); err == nil || err.Error() != a.t.UI["own_unreadable"] || err.Error() == "" {
+		t.Fatalf("a folder: %v", err)
+	}
+}

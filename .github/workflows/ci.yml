@@ -27,8 +27,11 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
       # The Wails CLI must match the library, so its version comes from go.mod.
+      # The commit in the version tells a report from this build from a report of the release.
       - name: Build whynet.exe
-        run: go run github.com/wailsapp/wails/v2/cmd/wails@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2) build
+        run: |
+          version="$(node -p "require('./wails.json').info.productVersion")-${GITHUB_SHA::7}"
+          go run github.com/wailsapp/wails/v2/cmd/wails@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2) build -ldflags "-X whynet/internal/report.Version=$version"
       - name: The committed window bindings are up to date
         run: git diff --exit-code -- frontend/wailsjs
       - uses: actions/upload-artifact@v7

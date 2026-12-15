@@ -1,6 +1,7 @@
 package live
 
 import (
+	"cmp"
 	"math"
 	"slices"
 	"strconv"
@@ -61,7 +62,7 @@ type stallAt struct {
 // analyzeFrames picks the game and reads its frames. netTrouble marks the ticks some link had
 // trouble of its own. It sets the live.frames* facts; nil when there is nothing to show.
 func analyzeFrames(r recording, n int, netTrouble []bool, facts map[string]string) (*FramesSummary, *frameTicks) {
-	facts["live.frames"] = cmpOr(r.framesState, "off")
+	facts["live.frames"] = cmp.Or(r.framesState, "off")
 	if r.framesState != "recorded" || n == 0 || r.tick <= 0 {
 		return nil, nil
 	}
@@ -218,7 +219,7 @@ func analyzeFrames(r recording, n int, netTrouble []bool, facts map[string]strin
 	facts["live.frames_front_pct"] = fmtPct(s.FrontPct)
 	facts["live.frames_fps_median"] = strconv.Itoa(int(math.Round(s.FPSMedian)))
 	facts["live.frames_fps_low1"] = strconv.Itoa(int(math.Round(s.FPSLow1)))
-	facts["live.frames_worst_ms"] = fmtMs(s.WorstMs)
+	facts["live.frames_worst_ms"] = FmtMs(s.WorstMs)
 	facts["live.frames_stalls"] = strconv.Itoa(s.StallsTotal)
 	facts["live.frames_stalls_net"] = strconv.Itoa(s.StallsNet)
 	facts["live.frames_stalls_cpu"] = strconv.Itoa(s.StallsCPU)

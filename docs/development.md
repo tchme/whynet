@@ -38,7 +38,7 @@ Markdown reports are masked by default. `-no-hide` controls the Markdown written
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push and pull request on a Windows runner: the frontend test, `go vet`, `go test -race`, `wails build` (the CLI version comes from `go.mod`), then fails if the generated `frontend/wailsjs` differs from the committed files. The exe is kept as the `whynet-unreleased` artifact for 14 days. It is not a release: releases still follow the steps below.
+`.github/workflows/ci.yml` runs on every push and pull request on a Windows runner: the frontend test, `go vet`, `go test -race`, `wails build` (the CLI version comes from `go.mod`), then fails if the generated `frontend/wailsjs` differs from the committed files. The exe is kept as the `whynet-unreleased` artifact for 14 days and calls itself `<version>-<commit>`, so a report shows which build wrote it (the updater ignores the suffix). A local `wails build` has no such mark: Wails builds with `-buildvcs=false`; pass the same `-ldflags` as `ci.yml` when the exe goes to someone. It is not a release: releases still follow the steps below.
 
 ## Releasing
 

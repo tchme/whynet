@@ -836,7 +836,6 @@ export namespace main {
 	}
 	export class LiveStartView {
 	    links: LiveLinkView[];
-	    hotkey: boolean;
 	    frames: string;
 	
 	    static createFrom(source: any = {}) {
@@ -846,7 +845,6 @@ export namespace main {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.links = this.convertValues(source["links"], LiveLinkView);
-	        this.hotkey = source["hotkey"];
 	        this.frames = source["frames"];
 	    }
 	

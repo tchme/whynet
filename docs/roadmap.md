@@ -11,4 +11,24 @@ Order of work agreed on 2026-12-16. The app stays on Go + Wails: a Rust rewrite 
 | 5 | "Compare without the bypass": stop zapret/GoodbyeDPI for one check | not started; needs the owner's approval, it stops a running program |
 | 6 | English UI | not started |
 
+## Audit of 2026-12-16
+
+Every finding is to be fixed, on `claude/audit-fixes`. Fixed bugs are described in [bugs-audit.md](bugs-audit.md).
+
+| # | Finding | Plan | State |
+|---|---|---|---|
+| 1 | Closing the window mid-check leaves the hidden Edge running | cancel the work on close and wait for its cleanup; Windows takes the browser down when whynet dies | planned |
+| 2 | A working hosts line can be called stale (port 443 closed) | call a line stale only on positive evidence | planned |
+| 3 | A yellow warning stays forever when a fixed setting changed later | stop warning about entries with nothing left to undo; hosts undo by whynet's own marker lines | planned |
+| 4 | The program list jumps to the top every 4 s | keep the scroll and the focus, skip a render when nothing changed | done |
+| 5 | The elevated helper's key check and jobs have no tests | tests without UAC | planned |
+| 6 | CI builds call themselves the release | the commit in the version | done |
+| 7 | A frame recording that dies may look like 0 fps | check the path, keep the error | planned |
+| 8 | A short user name breaks words and addresses in the report | replace whole words only | done |
+| 9 | Dead branches in the fix code | remove | planned |
+| 10 | The "Лагнуло" button can never appear | always show it | done |
+| 11 | Copies of "first non-empty" and of the ms format | `cmp.Or`, one `live.FmtMs` | done |
+| 12 | An unreadable HAR file shows a raw Windows error | own text | done |
+| 13 | Doc comments above the wrong functions, unused `build/darwin` | move; remove | comments in `internal/report` and `internal/live` and `build/darwin` done |
+
 Needs the owner, not code: a code-signing certificate, a VPS for "down for everyone or only for you?", runs on more ISPs and on Windows 10.

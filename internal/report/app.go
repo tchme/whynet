@@ -1,6 +1,7 @@
 package report
 
 import (
+	"cmp"
 	"fmt"
 	"strconv"
 	"strings"
@@ -16,15 +17,12 @@ func AppFileName(res *probe.AppResult) string {
 	return fmt.Sprintf("whynet-app-%s-%s.md", name, res.Started.Format("2006-01-02-150405"))
 }
 
-// AppMarkdown renders the app check's AI report: the program (its exe name only; the window title
-// never comes here), the recording, every server with what the program saw and what whynet found,
-// the raw data. With hide, the private values in res.Mask are replaced across the whole text.
 // writeUDP is the UDP section: one row per server, then when each one froze.
 func writeUDP(w func(string, ...any), t *locales.Texts, u probe.UDPRecording) {
 	a := t.App
 	w("\n## %s\n\n", a["udp_title"])
 	if u.State != "recorded" {
-		w("%s\n", cmpStr(a["udp_"+u.State], u.State))
+		w("%s\n", cmp.Or(a["udp_"+u.State], u.State))
 		return
 	}
 	if len(u.Servers) == 0 {
@@ -68,13 +66,9 @@ func writeUDP(w func(string, ...any), t *locales.Texts, u probe.UDPRecording) {
 	}
 }
 
-func cmpStr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
-}
-
+// AppMarkdown renders the app check's AI report: the program (its exe name only; the window title
+// never comes here), the recording, every server with what the program saw and what whynet found,
+// the raw data. With hide, the private values in res.Mask are replaced across the whole text.
 func AppMarkdown(res *probe.AppResult, v rules.Verdict, t *locales.Texts, hide bool) string {
 	facts := res.Facts()
 	d := t.AppDiagnoses[v.ID]

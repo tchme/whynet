@@ -1,6 +1,7 @@
 package report
 
 import (
+	"cmp"
 	"fmt"
 	"net/netip"
 	"strconv"
@@ -61,7 +62,7 @@ func LiveExtras(t *locales.Texts, res *live.Result, verdict string) []string {
 	var out []string
 	L := t.Live
 	if res.WiFi != nil && res.Facts["live.router"] == "unstable" {
-		out = append(out, locales.Fill(L["wifi_line"], map[string]string{"signal": strconv.Itoa(res.WiFi.AvgSignal), "band": strings.ReplaceAll(cmp(res.WiFi.Last.Band, "?"), ".", ",")}))
+		out = append(out, locales.Fill(L["wifi_line"], map[string]string{"signal": strconv.Itoa(res.WiFi.AvgSignal), "band": strings.ReplaceAll(cmp.Or(res.WiFi.Last.Band, "?"), ".", ",")}))
 	}
 	if s := res.Facts["live.router_periodic_s"]; s != "" && res.Facts["live.router_kind"] == "wifi" {
 		out = append(out, locales.Fill(L["periodic"], map[string]string{"s": s}))
@@ -97,7 +98,7 @@ func LiveExtras(t *locales.Texts, res *live.Result, verdict string) []string {
 // LagText describes a "лагнуло" mark: the jump nearest before it, or none within 10 s. short is
 // the window's one-liner; names maps link ids to their names. No conclusion is drawn from a mark.
 func LagText(t *locales.Texts, m live.LagMark, names map[string]string, short bool) string {
-	vars := map[string]string{"time": m.At.Format("15:04:05"), "link": names[m.Link], "worst": fmtMs(m.WorstMs),
+	vars := map[string]string{"time": m.At.Format("15:04:05"), "link": names[m.Link], "worst": live.FmtMs(m.WorstMs),
 		"ago": strings.Replace(strconv.FormatFloat(m.AgoS, 'f', -1, 64), ".", ",", 1)}
 	key := map[bool]string{true: "lag_network", false: "lag_calm"}[m.Spike]
 	cpuKey := "lag_cpu"
@@ -120,7 +121,7 @@ func LagText(t *locales.Texts, m live.LagMark, names map[string]string, short bo
 // FramesVars are the game's numbers as the texts use them.
 func FramesVars(f *live.FramesSummary) map[string]string {
 	return map[string]string{"exe": f.Exe, "fps": strconv.Itoa(int(f.FPSMedian + 0.5)), "low": strconv.Itoa(int(f.FPSLow1 + 0.5)),
-		"worst": fmtMs(f.WorstMs), "n": strconv.Itoa(f.StallsTotal)}
+		"worst": live.FmtMs(f.WorstMs), "n": strconv.Itoa(f.StallsTotal)}
 }
 
 func cpuCell(v int) string {
@@ -131,20 +132,6 @@ func cpuCell(v int) string {
 }
 
 func fmtPct1(v float64) string { return strconv.FormatFloat(v, 'f', 1, 64) }
-
-func cmp(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
-}
-
-func fmtMs(v float64) string {
-	if v < 10 {
-		return strconv.FormatFloat(v, 'f', 1, 64)
-	}
-	return strconv.Itoa(int(v + 0.5))
-}
 
 // LiveMarkdown renders the AI report of a stability check; prev (may be nil) is the check it is
 // compared with. With hide, the private values in res.Mask are replaced across the whole text.
@@ -213,7 +200,7 @@ func LiveMarkdown(res *live.Result, v rules.Verdict, t *locales.Texts, hide bool
 			}
 			ms := "—"
 			if h.Addr != "*" {
-				ms = fmtMs(h.Median) + " / " + fmtMs(h.Worst)
+				ms = live.FmtMs(h.Median) + " / " + live.FmtMs(h.Worst)
 			}
 			w("| %d | %s | %s | %d / %d | %s | %s |\n", h.TTL, h.Addr, cell(network), h.Lost, h.Sent, ms, cell(HopNote(t, h, standIn)))
 		}
@@ -222,7 +209,7 @@ func LiveMarkdown(res *live.Result, v rules.Verdict, t *locales.Texts, hide bool
 		x := res.WiFi.Last
 		w("\n## %s\n\n- %s: %d %% (min %d %%, %d readings), RSSI %d dBm\n- %s: %s GHz, %s %d\n- %s: %s, %d / %d Mbit/s\n- SSID: %s\n",
 			L["report_wifi"], L["wifi_signal"], res.WiFi.AvgSignal, res.WiFi.MinSignal, res.WiFi.Readings, x.RSSI,
-			L["wifi_band"], cmp(x.Band, "?"), L["wifi_channel"], x.Channel, L["wifi_phy"], cmp(x.PHY, "?"), x.RxMbps, x.TxMbps, x.SSID)
+			L["wifi_band"], cmp.Or(x.Band, "?"), L["wifi_channel"], x.Channel, L["wifi_phy"], cmp.Or(x.PHY, "?"), x.RxMbps, x.TxMbps, x.SSID)
 	}
 	if res.CPU != nil {
 		w("\n## %s\n\n- average %d %%, max %d %%, at %d %% or more: %s %% of the time (%d readings, every 0.5 s, whole computer)\n",
@@ -233,11 +220,11 @@ func LiveMarkdown(res *live.Result, v rules.Verdict, t *locales.Texts, hide bool
 		w("\n## %s\n\n", L["report_lags"])
 		for _, m := range res.Lags {
 			w("- %s: network jumped within 10 s before the mark: %v; seconds before: %v; link: %s; worst: %s ms; CPU max: %s",
-				m.At.Format("15:04:05"), m.Spike, m.AgoS, cmp(m.Link, "-"), fmtMs(m.WorstMs), cpuCell(m.CPU))
+				m.At.Format("15:04:05"), m.Spike, m.AgoS, cmp.Or(m.Link, "-"), live.FmtMs(m.WorstMs), cpuCell(m.CPU))
 			if res.Frames != nil {
 				w("; game frame stall: %v", m.Stall)
 				if m.Stall {
-					w(" (%v s before, %s ms)", m.StallAgoS, fmtMs(m.StallMs))
+					w(" (%v s before, %s ms)", m.StallAgoS, live.FmtMs(m.StallMs))
 				}
 			}
 			w("\n")
@@ -246,7 +233,7 @@ func LiveMarkdown(res *live.Result, v rules.Verdict, t *locales.Texts, hide bool
 	if len(res.Spikes) > 0 {
 		w("\n## %s\n\n| time | link | seconds | worst ms | lost |\n|---|---|---|---|---|\n", L["report_spikes"])
 		for _, e := range res.Spikes {
-			w("| %s | %s | %.1f | %s | %d |\n", e.At.Format("15:04:05"), e.Link, e.Seconds, fmtMs(e.WorstMs), e.Lost)
+			w("| %s | %s | %.1f | %s | %d |\n", e.At.Format("15:04:05"), e.Link, e.Seconds, live.FmtMs(e.WorstMs), e.Lost)
 		}
 		if more := res.Total - len(res.Spikes); more > 0 {
 			w("\n%s\n", locales.Fill(L["report_spikes_more"], map[string]string{"n": strconv.Itoa(more)}))
@@ -271,7 +258,7 @@ func LiveMarkdown(res *live.Result, v rules.Verdict, t *locales.Texts, hide bool
 			w("| %s |", bk.At.Format("15:04:05"))
 			for _, l := range res.Links {
 				if s, ok := bk.Links[l.ID]; ok {
-					w(" %s / %s / %s · %d |", fmtMs(s.Min), fmtMs(s.Median), fmtMs(s.Max), s.Lost)
+					w(" %s / %s / %s · %d |", live.FmtMs(s.Min), live.FmtMs(s.Median), live.FmtMs(s.Max), s.Lost)
 				} else {
 					w(" — |")
 				}
@@ -315,13 +302,13 @@ func writeFrames(w func(string, ...any), t *locales.Texts, res *live.Result) {
 	w("\n## %s\n\n", t.Live["report_frames"])
 	w("- game: %s (its window in front %s %% of the recording; picked as the program with the most frames while in front)\n", f.Exe, fmtPct1(f.FrontPct))
 	w("- frames counted: %d; fps median %s, average %s, 1 %% low %s; worst frame %s ms\n", f.Frames,
-		fmtPct1(f.FPSMedian), fmtPct1(f.FPSAvg), fmtPct1(f.FPSLow1), fmtMs(f.WorstMs))
+		fmtPct1(f.FPSMedian), fmtPct1(f.FPSAvg), fmtPct1(f.FPSLow1), live.FmtMs(f.WorstMs))
 	w("- stalls (a frame over max(3 × the median frame of the 2 s before, 100 ms); within 1 s = one): %d; at a moment the network jumped: %d; at CPU ≥ %d %%: %d\n",
 		f.StallsTotal, f.StallsNet, live.CPUBusy, f.StallsCPU)
 	if len(f.Stalls) > 0 {
 		w("\n| time | longest frame, ms | CPU max | network jumped |\n|---|---|---|---|\n")
 		for _, s := range f.Stalls {
-			w("| %s | %s | %s | %v |\n", s.At.Format("15:04:05.0"), fmtMs(s.Ms), cpuCell(s.CPU), s.Net)
+			w("| %s | %s | %s | %v |\n", s.At.Format("15:04:05.0"), live.FmtMs(s.Ms), cpuCell(s.CPU), s.Net)
 		}
 		if more := f.StallsTotal - len(f.Stalls); more > 0 {
 			w("\n%d more not listed\n", more)
@@ -346,7 +333,7 @@ func writeLinks(w func(string, ...any), t *locales.Texts, res *live.Result) {
 			addr += " → " + l.StandIn.String()
 		}
 		w("| %s | %s | %s | %s ms | %s ms | %s ms | %.1f %% | %d (%.1f %%) |\n", LinkName(t, l.Link), addr, l.State,
-			fmtMs(l.Median), fmtMs(l.P95), fmtMs(l.Worst), l.LossPct, l.Own, l.OwnPct)
+			live.FmtMs(l.Median), live.FmtMs(l.P95), live.FmtMs(l.Worst), l.LossPct, l.Own, l.OwnPct)
 	}
 }
 

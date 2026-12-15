@@ -40,3 +40,24 @@ func TestPACAndSSIDPrivacy(t *testing.T) {
 		t.Fatal("SSID must be masked by field")
 	}
 }
+
+func TestPrivateValuesAreReplacedAsWholeWords(t *testing.T) {
+	private := map[string]string{"art": "[user-name]", "Иван": "[user-name]", "google": "[user-name]",
+		"ART-PC": "[computer-name]", "95.24.1.2": "95.24.x.x"}
+	for _, c := range []struct{ host, in, want string }{
+		{"", `start article C:\Users\art\AppData`, `start article C:\Users\[user-name]\AppData`},
+		{"", `Иванов C:\Users\Иван`, `Иванов C:\Users\[user-name]`},
+		{"", "art", "[user-name]"},
+		{"", "art_backup art-old art2", "[user-name]_backup [user-name]-old art2"},
+		{"", "ART-PC ART-PC2", "[computer-name] ART-PC2"},
+		{"", "95.24.1.2:443 195.24.1.2 95.24.1.23", "95.24.x.x:443 195.24.1.2 95.24.1.23"},
+		{"", `"failed\nart" C:%5CUsers%5Cart \u0022art`, `"failed\n[user-name]" C:%5CUsers%5C[user-name] \u0022[user-name]`},
+		{"www.google.com", `www.google.com C:\Users\google`, `www.google.com C:\Users\[user-name]`},
+		{"art-pc.lan", "art-pc.lan", "[user-name]-pc.lan"}, // the address names this computer: no exception for it
+		{"95.24.1.2", "95.24.1.2", "95.24.x.x"},
+	} {
+		if got := replacePrivate(private, c.host)(c.in); got != c.want {
+			t.Errorf("host %q: %q -> %q, want %q", c.host, c.in, got, c.want)
+		}
+	}
+}

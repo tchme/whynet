@@ -1,6 +1,7 @@
 package live
 
 import (
+	"cmp"
 	"math"
 	"slices"
 	"sort"
@@ -204,8 +205,8 @@ func analyze(r recording) Result {
 		state[s.ID] = s.State
 		f := "live." + s.ID
 		res.Facts[f+"_addr"] = s.Addr.String()
-		res.Facts[f+"_median_ms"] = fmtMs(s.Median)
-		res.Facts[f+"_p95_ms"] = fmtMs(s.P95)
+		res.Facts[f+"_median_ms"] = FmtMs(s.Median)
+		res.Facts[f+"_p95_ms"] = FmtMs(s.P95)
 		res.Facts[f+"_loss_pct"] = fmtPct(s.LossPct)
 		res.Facts[f+"_own_pct"] = fmtPct(s.OwnPct)
 		if s.ID == Router && s.Kind != "" {
@@ -216,7 +217,7 @@ func analyze(r recording) Result {
 		}
 	}
 	for _, id := range []string{Router, Beyond, Target} {
-		res.Facts["live."+id] = cmpOr(state[id], "none")
+		res.Facts["live."+id] = cmp.Or(state[id], "none")
 	}
 	internet := "partial"
 	switch {
@@ -554,7 +555,8 @@ func abs(x int) int { return max(x, -x) }
 
 func pct(a, b int) float64 { return math.Round(1000*float64(a)/float64(b)) / 10 }
 
-func fmtMs(v float64) string {
+// FmtMs writes milliseconds with one decimal under 10, whole above.
+func FmtMs(v float64) string {
 	if v < 10 {
 		return strconv.FormatFloat(v, 'f', 1, 64)
 	}
@@ -562,10 +564,3 @@ func fmtMs(v float64) string {
 }
 
 func fmtPct(v float64) string { return strconv.FormatFloat(v, 'f', 1, 64) }
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
-}

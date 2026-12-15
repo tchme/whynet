@@ -21,7 +21,7 @@ const form = $('ask'), input = $('site'), checkBtn = $('check'), out = $('out'),
 
 const freshLive = () => ({
   phase: 'idle', // idle | starting | recording | stopping | done
-  target: '', links: [], seconds: 0, lags: 0, hotkey: true,
+  target: '', links: [], seconds: 0, lags: 0,
   series: {}, fps: [], now: {}, own: {}, view: null, error: '', chart: 'lanes',
 });
 
@@ -506,10 +506,9 @@ function liveRecHTML() {
       <div class="legend">${legendHTML('lines')}<span>· ${esc(L.chart_live)}</span></div>
       ${lv.framesState === 'recorded' ? `<div id="live-fps" class="muted"></div>` : ''}
       <p class="muted" id="live-hint"></p>
-      ${lv.hotkey ? '' : `<p class="muted">${esc(L.hotkey_busy)}</p>`}
       ${lv.framesState === 'declined' || lv.framesState === 'failed' ? `<p class="muted">${esc(L['frames_' + lv.framesState])}</p>` : ''}
       <div class="actions"><button class="btn primary" data-act="live-done" id="live-done"></button>
-        ${lv.hotkey ? '' : `<button class="btn" data-act="live-mark">${esc(L.mark)}</button>`}
+        <button class="btn" data-act="live-mark">${esc(L.mark)}</button>
         <button class="btn link" data-act="live-cancel">${esc(L.cancel)}</button></div>
     </section></div>`;
 }
@@ -686,7 +685,7 @@ async function startLive(target, compare) {
   render();
   try {
     const s = await StartLive(target, compare, state.liveFrames);
-    Object.assign(state.live, { phase: 'recording', links: s.links, hotkey: s.hotkey, framesState: s.frames });
+    Object.assign(state.live, { phase: 'recording', links: s.links, framesState: s.frames });
     render();
   } catch (err) {
     Object.assign(state.live, { phase: 'idle', error: err?.message ?? String(err) });
@@ -746,8 +745,10 @@ const toneClass = t => ({ bad: 'bad', warn: 'warnc', ok: 'good' })[t] ?? 'dim';
 const tileColor = name => `hsl(${[...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7)} 45% 38%)`;
 
 let programsTimer = 0;
-async function loadPrograms() {
+async function loadPrograms(quiet = false) {
+  const before = JSON.stringify([state.app.list, state.app.error]);
   try { state.app.list = (await ListPrograms()) || []; } catch (err) { state.app.error = err?.message ?? String(err); }
+  if (quiet && before === JSON.stringify([state.app.list, state.app.error])) return; // nothing new: a render could swallow a click
   if (state.mode === 'app' && state.app.phase === 'idle') render();
 }
 // While the picker is open, the list follows programs started and closed.
@@ -755,7 +756,7 @@ function watchPrograms(on) {
   clearInterval(programsTimer);
   if (!on) return;
   loadPrograms();
-  programsTimer = setInterval(() => { if (state.app.phase === 'idle' && !document.hidden) loadPrograms(); }, 4000);
+  programsTimer = setInterval(() => { if (state.app.phase === 'idle' && !document.hidden) loadPrograms(true); }, 4000);
 }
 
 function appPickerHTML() {
@@ -1066,6 +1067,19 @@ function checksHTML(health = false) {
     `<div><span>${icon(glyph)}</span><div><b>${esc(ui[key])}</b><small>${esc(ui[key + '_hint'])}</small></div></div>`).join('')}</section>`;
 }
 
+// A render replaces the whole page: the list keeps its scroll and the keyboard its place in the app picker.
+function keepPlace() {
+  const mode = out.dataset.mode, top = out.querySelector('.plist')?.scrollTop ?? 0, el = document.activeElement;
+  const focused = !out.contains(el) ? '' : el.id === 'app-udp' ? '#app-udp' : el.dataset.exe ? `[data-exe="${CSS.escape(el.dataset.exe)}"]` : '';
+  return () => {
+    out.dataset.mode = state.mode;
+    if (mode !== state.mode) return;
+    const list = out.querySelector('.plist');
+    if (list) list.scrollTop = top;
+    if (focused) out.querySelector(focused)?.focus({ preventScroll: true });
+  };
+}
+
 function render() {
   const live = state.mode === 'live', app = state.mode === 'app', hm = state.mode === 'health';
   updateHeader();
@@ -1077,8 +1091,10 @@ function render() {
         ${checksHTML()}${state.error ? `<p class="hint error-text" role="alert">${esc(state.error)}</p>` : ''}`
     : `<div class="grid"><div><ol class="steps">${stepsHTML()}</ol></div>${rightHTML()}</div>`
       + (state.phase === 'done' ? moreBarHTML() : '') + (state.details && state.phase === 'done' ? detailsHTML() : '');
+  const restore = keepPlace();
   out.innerHTML = `<div class="content" id="content">${updateHTML()}${live ? liveHTML() : app ? appHTML() : hm ? healthHTML() : site}</div>`
     + (state.modal ? modalHTML() : '') + (state.ownModal ? ownModalHTML() : '');
+  restore();
   const busy = state.updating || checkBusy();
   checkBtn.disabled = busy;
   input.setAttribute('aria-label', live ? state.L.placeholder : app ? state.A.placeholder : state.ui.site_title);
@@ -1285,7 +1301,12 @@ input.addEventListener('input', () => {
   const ap = state.app;
   if (state.mode !== 'app') return;
   if (ap.phase === 'done') { ap.phase = 'idle'; state.details = false; loadPrograms(); }
-  if (ap.phase === 'idle') { ap.selected = ''; render(); }
+  if (ap.phase === 'idle') {
+    ap.selected = '';
+    render();
+    const list = out.querySelector('.plist');
+    if (list) list.scrollTop = 0; // a new search shows its first matches
+  }
 });
 
 out.addEventListener('dblclick', e => {

@@ -43,7 +43,7 @@ func (a *App) ReadHARFile(path string) (HARInfo, error) {
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return HARInfo{}, err
+		return HARInfo{}, errors.New(a.t.UI["own_unreadable"])
 	}
 	return a.readHAR(b)
 }

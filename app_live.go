@@ -99,7 +99,6 @@ type LiveView struct {
 
 type LiveStartView struct {
 	Links  []LiveLinkView `json:"links"`
-	Hotkey bool           `json:"hotkey"` // Ctrl+Alt+L is ours; false: another program holds it
 	Frames string         `json:"frames"` // the game's frames: off, recorded, declined, failed
 }
 
@@ -134,7 +133,7 @@ func (a *App) StartLive(target string, compare, frames bool) (*LiveStartView, er
 		}
 		return nil, err
 	}
-	hot, herr := live.ListenHotkey(func() {
+	hot := live.ListenHotkey(func() {
 		s.Mark()
 		runtime.EventsEmit(a.ctx, "live-lag")
 	})
@@ -161,7 +160,7 @@ func (a *App) StartLive(target string, compare, frames bool) (*LiveStartView, er
 		}
 	}()
 
-	view := &LiveStartView{Hotkey: herr == nil, Frames: s.FramesState()}
+	view := &LiveStartView{Frames: s.FramesState()}
 	for _, l := range s.Links() {
 		view.Links = append(view.Links, LiveLinkView{ID: l.ID, Name: report.LinkName(a.t, l), Addr: l.Addr.String()})
 	}

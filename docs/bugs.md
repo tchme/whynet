@@ -2,7 +2,7 @@
 
 Verified pitfalls and fixed bugs: symptom -> cause -> fix -> how it was verified.
 
-See [Bugs found while preparing 1.0](bugs-1.0.md) and [Diagnostics after 1.1](bugs-diagnostics.md) for newer entries.
+See [Bugs found while preparing 1.0](bugs-1.0.md), [Diagnostics after 1.1](bugs-diagnostics.md) and [Bugs found by the audit](bugs-audit.md) for newer entries.
 
 ## A VPN on the router looked like DNS spoofing
 

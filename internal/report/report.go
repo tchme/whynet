@@ -11,13 +11,16 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"whynet/internal/probe"
 	"whynet/locales"
 	"whynet/rules"
 )
 
-// Version is a variable so a test build can claim to be older: -ldflags "-X whynet/internal/report.Version=0.1.0".
+// Version is a variable so a test build can claim to be older and a CI build can carry its commit
+// (1.1.1-4ace281): -ldflags "-X whynet/internal/report.Version=0.1.0".
 var Version = "1.1.1"
 
 // cell makes text safe inside a Markdown table cell.
@@ -198,16 +201,12 @@ func finishReport(text string, r map[string]string, data map[string]any, hide bo
 		for _, mask := range masks {
 			maps.Copy(private, mask)
 		}
-		keys := slices.Sorted(maps.Keys(private))
-		slices.SortStableFunc(keys, func(a, b string) int { return len(b) - len(a) })
-		var pairs []string
-		for _, key := range keys {
-			if key != "" {
-				pairs = append(pairs, key, private[key])
-			}
-		}
-		replace := strings.NewReplacer(pairs...).Replace
 		site, isSite := data["check"].(*probe.Result)
+		host := ""
+		if isSite {
+			host = site.Host
+		}
+		replace := replacePrivate(private, host)
 		text = maskSiteText(text)
 		text = replace(text)
 		buf, err := json.Marshal(data)
@@ -229,6 +228,51 @@ func finishReport(text string, r map[string]string, data map[string]any, hide bo
 		raw.WriteString(err.Error())
 	}
 	return text + fmt.Sprintf("\n## %s\n\n````json\n%s````\n\n%s %s\n", r["raw"], raw.String(), r["footer"], Version)
+}
+
+// replacePrivate replaces the private values standing as whole words: a user called "art" must not
+// break "start". The checked site's own address stays readable when only the user name is part of it.
+func replacePrivate(private map[string]string, host string) func(string) string {
+	keys := slices.DeleteFunc(slices.Sorted(maps.Keys(private)), func(key string) bool { return key == "" })
+	slices.SortStableFunc(keys, func(a, b string) int { return len(b) - len(a) }) // the longest first
+	for _, key := range keys {
+		if key == host || private[key] != "[user-name]" && strings.Contains(strings.ToLower(host), strings.ToLower(key)) {
+			host = "" // the address itself is private: this computer or the person's own server
+		}
+	}
+	return func(s string) string {
+		var b strings.Builder
+	next:
+		for i := 0; i < len(s); {
+			if host != "" && strings.HasPrefix(s[i:], host) && wholeWord(s, i, i+len(host)) {
+				b.WriteString(host)
+				i += len(host)
+				continue
+			}
+			for _, key := range keys {
+				if strings.HasPrefix(s[i:], key) && wholeWord(s, i, i+len(key)) {
+					b.WriteString(private[key])
+					i += len(key)
+					continue next
+				}
+			}
+			b.WriteByte(s[i])
+			i++
+		}
+		return b.String()
+	}
+}
+
+// An escape before a value ends in a letter or a digit without being a part of the word: \nivan, %5Civan.
+var escapeBefore = regexp.MustCompile(`(?:\\[a-z]|%[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4})$`)
+
+func wholeWord(s string, from, to int) bool {
+	word := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+	before, _ := utf8.DecodeLastRuneInString(s[:from])
+	first, _ := utf8.DecodeRuneInString(s[from:])
+	last, _ := utf8.DecodeLastRuneInString(s[:to])
+	after, _ := utf8.DecodeRuneInString(s[to:])
+	return !(word(last) && word(after)) && (!(word(before) && word(first)) || escapeBefore.MatchString(s[max(0, from-6):from]))
 }
 
 func maskValue(value any, replace func(string) string) any {

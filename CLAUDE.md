@@ -32,3 +32,5 @@ Windows 10/11 desktop app (Go + Wails v2) that tells a non-technical person why 
 - [docs/development.md](docs/development.md) — setup, commands, conventions
 - [docs/bugs.md](docs/bugs.md) — verified pitfalls and fixed bugs
 - [docs/bugs-1.0.md](docs/bugs-1.0.md) — regressions found while preparing 1.0
+- [docs/bugs-diagnostics.md](docs/bugs-diagnostics.md) — diagnostics bugs fixed after 1.1
+- [docs/bugs-audit.md](docs/bugs-audit.md) — bugs found by the audit of 2026-12-16

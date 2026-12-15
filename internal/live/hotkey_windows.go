@@ -25,9 +25,9 @@ type Hotkey struct {
 	stop, done chan struct{}
 }
 
-// ListenHotkey calls onPress on every press of Ctrl+Alt+L until Close. The error is kept for the
-// callers: polling cannot be refused, unlike a registered hotkey another program holds.
-func ListenHotkey(onPress func()) (*Hotkey, error) {
+// ListenHotkey calls onPress on every press of Ctrl+Alt+L until Close. Polling cannot be
+// refused, unlike a registered hotkey another program holds.
+func ListenHotkey(onPress func()) *Hotkey {
 	h := &Hotkey{stop: make(chan struct{}), done: make(chan struct{})}
 	go func() {
 		defer close(h.done)
@@ -50,7 +50,7 @@ func ListenHotkey(onPress func()) (*Hotkey, error) {
 			was = down
 		}
 	}()
-	return h, nil
+	return h
 }
 
 func keyDown(vk uintptr) bool {
