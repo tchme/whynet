@@ -350,3 +350,22 @@ func TestSameSite(t *testing.T) {
 		}
 	}
 }
+
+func TestDPITool(t *testing.T) {
+	failed := errors.New("no process list")
+	for _, c := range []struct {
+		running []string
+		err     error
+		want    string
+	}{
+		{nil, nil, "none"},
+		{[]string{"zapret"}, nil, "zapret"},
+		{[]string{"goodbyedpi", "zapret"}, nil, "several"},
+		{nil, failed, "unknown"},
+		{[]string{"zapret"}, failed, "zapret"}, // its service runs
+	} {
+		if got := dpiTool(c.running, c.err); got != c.want {
+			t.Errorf("%v, %v: %s, want %s", c.running, c.err, got, c.want)
+		}
+	}
+}

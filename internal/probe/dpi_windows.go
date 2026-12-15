@@ -24,14 +24,14 @@ type dpiProc struct {
 // they run on, and whether host is in zapret's lists. All of it works without admin rights.
 // lists are the bundle's list files, for the address check once the address is known.
 func dpiInfo(host string, m Markers) (facts map[string]string, ev map[string]any, lists map[string]string) {
-	facts = map[string]string{"local.dpi_tool": "none", "local.dpi_installed": "false", "local.windivert": "absent"}
+	facts = map[string]string{"local.dpi_installed": "false", "local.windivert": "absent"}
 	ev = map[string]any{}
 	running := map[string]bool{}
 	var paths []string // exe, service and driver paths that may lead to the bundle folder
 
-	procs, err := dpiProcesses(m.DPIProcesses)
-	if err != nil {
-		ev["processes_error"] = err.Error()
+	procs, listErr := dpiProcesses(m.DPIProcesses)
+	if listErr != nil {
+		ev["processes_error"] = listErr.Error()
 	}
 	for _, p := range procs {
 		running[p.Tool] = true
@@ -71,12 +71,9 @@ func dpiInfo(host string, m Markers) (facts map[string]string, ev map[string]any
 		ev["services"] = services
 	}
 
-	switch tools := slices.Sorted(maps.Keys(running)); len(tools) {
-	case 0:
-	case 1:
-		facts["local.dpi_tool"] = tools[0]
-	default:
-		facts["local.dpi_tool"] = "several"
+	tools := slices.Sorted(maps.Keys(running))
+	facts["local.dpi_tool"] = dpiTool(tools, listErr)
+	if len(tools) > 1 {
 		ev["tools"] = tools
 	}
 

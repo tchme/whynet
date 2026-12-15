@@ -71,3 +71,10 @@ lookups to limit them to 20 servers. Verify with synthetic traffic and call coun
 - **Symptom:** `TestQUICChildFailures/child-garbage` got "the attempt did not end" after 1.02 s.
 - **Cause:** a program built with `-race` sleeps one second before it exits, and the test's step waited exactly one second. The app waits 12 s.
 - **Fix:** the test's timeout gives the step three seconds.
+
+## zapret 2 (Flowseal 2.0.0) was not seen, so a running bypass read as "not running"
+
+- **Symptom (expected from the code, no report yet):** with Flowseal 2.0.0 started by its `general*.bat`, a cut site gives `dpi_off`, "the bypass is installed but not running". Started as the `zapret` service it was recognised.
+- **Cause:** since 2.0.0 (2026-12-03) the bundle runs `winws2.exe`, and `markers.yaml` knew only `winws.exe`. The WinDivert driver was there, so `local.dpi_installed=true` with `local.dpi_tool=none`. An unreadable process list gave the same false "none".
+- **Fix:** `winws2.exe` in `dpi_processes`; `dpiTool` says `unknown` when the process list could not be read and no known service runs, and `dpi_off` needs `none`. Folder layout, list files, the IPSet Filter placeholder and `game_filter.enabled` are the same in the 2.0.0 sources.
+- **Verified:** `TestZapretProcesses`, `TestDPITool`, a rules case; a harmless sleeping program named `winws2.exe` in a bundle-like folder was missed before the change and found after it, with its lists. Not seen with the real Flowseal 2.0.0.

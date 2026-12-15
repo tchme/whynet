@@ -28,6 +28,20 @@ func dpiRoot(path string) string {
 	return dir
 }
 
+// dpiTool sums up the bypass tools found running. When the process list could not be read, seeing
+// none is not proof that none runs.
+func dpiTool(running []string, listErr error) string {
+	switch {
+	case len(running) > 1:
+		return "several"
+	case len(running) == 1:
+		return running[0]
+	case listErr != nil:
+		return "unknown"
+	}
+	return "none"
+}
+
 // hostListed says how zapret-style domain lists treat host: "true", "false" or "excluded".
 // files maps a list file name to its content. A line names a domain and its subdomains;
 // "^domain" names only the domain itself. ipset-* files hold addresses and are skipped.

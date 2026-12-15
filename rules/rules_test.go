@@ -84,6 +84,7 @@ func TestMatch(t *testing.T) {
 		{with("quic.status", "silent", "quic.offered", "true"), "all_ok"},
 		{with("tls.status", "reset", "tls.control", "ok", "local.dpi_tool", "none", "local.dpi_installed", "true"), "dpi_off"},
 		{with("tls.status", "reset", "tls.control", "ok", "local.dpi_tool", "none", "local.dpi_installed", "false"), "sni_blocked"},
+		{with("tls.status", "reset", "tls.control", "ok", "local.dpi_tool", "unknown", "local.dpi_installed", "true"), "sni_blocked"}, // not seen is not off
 		{with("tls.status", "reset", "tls.control", "ok", "local.dpi_tool", "zapret", "local.dpi_listed", "excluded"), "dpi_strategy_fails"},
 		{with("local.dpi_tool", "zapret", "local.dpi_listed", "true"), "all_ok"},
 		// not listed by name, but by address (a Cloudflare range in ipset-all.txt): the strategy is at fault
@@ -194,5 +195,18 @@ func TestRulesAndTextsAgree(t *testing.T) {
 	}
 	if last := rs[len(rs)-1]; last.ID != "unknown" || len(last.When) != 0 {
 		t.Errorf("the last rule must be the unconditional unknown, got %+v", last)
+	}
+}
+
+// Flowseal 2.0.0 and later run winws2.exe, the older builds winws.exe.
+func TestZapretProcesses(t *testing.T) {
+	_, m, err := rules.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, exe := range []string{"winws.exe", "winws2.exe"} {
+		if m.DPIProcesses[exe] != "zapret" {
+			t.Errorf("%s is not known as zapret", exe)
+		}
 	}
 }

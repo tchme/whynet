@@ -186,7 +186,7 @@ health: health.Run(ctx, markers, onStep) -> Result{Steps per area}
 | `local.hosts_entry` | true, false |
 | `local.clock` / `local.clock_skew_sec` | ok, wrong (> 5 min), unknown / seconds, local minus server |
 | `local.vpn` | true, false (a VPN adapter on this PC; a VPN on the router shows as `dns.match=fakeip`) |
-| `local.dpi_tool` | none, zapret, goodbyedpi, several: a WinDivert-based bypass running (process or service) |
+| `local.dpi_tool` | none, zapret, goodbyedpi, several: a WinDivert-based bypass running (process or service); unknown: the process list could not be read and no known service runs |
 | `local.dpi_installed` | true when a bypass service or the WinDivert driver is registered, running or not |
 | `local.windivert` | running, stopped, absent, unknown: the driver stays loaded after zapret exits, until reboot |
 | `local.dpi_listed` | true, false, excluded, unknown: is the site in the bundle's `lists\*.txt` (only when a bypass is found) |

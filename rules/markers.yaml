@@ -61,6 +61,7 @@ interceptors:
 # whynet's own traffic too). Proxy-style tools like ByeDPI don't touch direct traffic.
 dpi_processes:   # lowercase exe name -> tool
   winws.exe: zapret
+  winws2.exe: zapret   # zapret2; Flowseal runs it since 2.0.0 (2026-12-03)
   goodbyedpi.exe: goodbyedpi
 dpi_services:    # Windows service name -> tool (Flowseal's service.bat makes "zapret")
   zapret: zapret
