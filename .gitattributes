@@ -1,4 +1,8 @@
 * text=auto
+# Go build IDs and embedded data depend on the exact source bytes.
+*.go text eol=lf
+/rules/*.yaml text eol=lf
+/locales/*.yaml text eol=lf
 *.png binary
 *.gz binary
 *.ico binary
