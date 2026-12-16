@@ -64,15 +64,17 @@ func TestSameHostStall(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		unfinished bool
+		pinned     bool
 		bytes      int
 		want       string
 	}{
-		{"stuck script", true, 20810, "content_stall"},
-		{"retry succeeds", true, -1, "page_slow"},
-		{"retry disconnected", true, -2, "page_slow"},
-		{"headers only", true, 0, "page_slow"},
-		{"past the stall limit", true, 64 << 10, "page_slow"},
-		{"finished late", false, -1, "page_slow"},
+		{"stuck script", true, false, 20810, "content_stall"},
+		{"stuck script with hosts entry", true, true, 20810, "content_stall"},
+		{"retry succeeds", true, true, -1, "page_slow"},
+		{"retry disconnected", true, true, -2, "page_slow"},
+		{"headers only", true, true, 0, "page_slow"},
+		{"past the stall limit", true, true, 64 << 10, "page_slow"},
+		{"finished late", false, true, -1, "page_slow"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var retries atomic.Int32
@@ -102,8 +104,10 @@ func TestSameHostStall(t *testing.T) {
 			})
 			l := &lab{pool: pool, routes: map[string]string{"10.0.0.1:443": main}}
 			env := l.env([]string{"10.0.0.1"}, nil, []string{"10.0.0.1"}, nil)
-			env.Local = func(context.Context, string, probe.Markers) probe.Local {
-				return probe.Local{Facts: map[string]string{"local.net": "ok", "local.hosts_entry": "true"}}
+			if tc.pinned {
+				env.Local = func(context.Context, string, probe.Markers) probe.Local {
+					return probe.Local{Facts: map[string]string{"local.net": "ok", "local.hosts_entry": "true"}}
+				}
 			}
 			env.Browser = func(context.Context, string) probe.BrowserResult {
 				f := &probe.SlowFile{URL: "https://example.com/assets/app.js", Host: "example.com", Kind: "script", Ms: 19626, Unfinished: tc.unfinished}
@@ -133,6 +137,35 @@ func TestSameHostStall(t *testing.T) {
 				t.Fatalf("sample query leaked or invalid JSON: %v", err)
 			}
 		})
+	}
+}
+
+func TestWorkingHostsEntry(t *testing.T) {
+	cert, pool := labCert(t, "example.com")
+	main := serveWith(t, cert, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<script src="/app.js"></script>`)
+	})
+	l := &lab{pool: pool, routes: map[string]string{"10.0.0.1:443": main, "10.0.0.2:443": main}}
+	env := l.env([]string{"10.0.0.1"}, nil, []string{"10.0.0.2"}, nil)
+	env.Local = func(context.Context, string, probe.Markers) probe.Local {
+		return probe.Local{Facts: map[string]string{"local.net": "ok", "local.hosts_entry": "true"}}
+	}
+	env.Browser = func(context.Context, string) probe.BrowserResult {
+		return probe.BrowserResult{Status: "ok", MainResponse: true, DomMs: 500, LoadMs: 600, Requests: 8,
+			Hosts: []*probe.BrowserHost{{Host: "example.com", Requests: 8}}}
+	}
+	res, err := probe.Run(context.Background(), env, "example.com", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs, _, err := rules.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := res.Facts()
+	if f["local.hosts_entry"] != "true" || f["dns.match"] != "differ" || f["tls.alt"] != "ok" ||
+		f["res.checked"] != "0" || rules.Match(rs, f).ID != "all_ok" || res.Steps[0].Status != "ok" {
+		t.Fatalf("working override: %v, facts %v", rules.Match(rs, f), f)
 	}
 }
 
