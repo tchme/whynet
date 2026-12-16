@@ -5,7 +5,7 @@ Every diagnosis whynet can give: how it is detected and how it is tested. Rules 
 | id | Meaning (plain) | Detected by | Tested |
 |---|---|---|---|
 | `no_internet` | No internet at all | `local.net=none`; or system DNS failing and no DoH reachable (likely) | table |
-| `hosts_entry` | The site is rewritten in the `hosts` file | `local.hosts_entry=true` | table; unit test of the parser; live: `10.255.255.1 example.com` added for one run (2026-11-16) |
+| `hosts_entry` | A hosts entry may prevent a secure connection (likely) | Entry present, system and DoH addresses differ, TLS fails or cannot start on the system address and succeeds on the DoH address. Clock errors take priority. | Table, parser tests and a live working entry with different DNS answers (2026-12-16) |
 | `no_such_site` | Site doesn't exist / typo | NXDOMAIN from system DNS and DoH (likely, if DoH is unreachable) | lab, table; live: `doesnotexist-whynet-test.com` |
 | `clock_wrong` | Computer clock is wrong | certificate error plus clock skew > 5 min (the fallback clock source checks its certificate at the certificate's own time, so a wrong clock can't hide itself) | table; `TestVerifyAnyTime`; live: clock set 400 days back for one run, skew -34559810 s (2026-11-16) |
 | `dns_spoofed` | ISP substitutes the site's address | system and DoH differ, real address fails, DoH address works (`tls.alt=ok`) | lab |
@@ -26,7 +26,7 @@ Every diagnosis whynet can give: how it is detected and how it is tested. Rules 
 | `ip_unreachable` | Server doesn't answer: blocked by address or down (likely) | TCP timeout/reset/unreachable; or TLS cut with any SNI | lab (black hole) |
 | `server_broken` | The site's server is broken | TCP refused, or HTTP 5xx | lab (scripted refused, real 502) |
 | `bad_certificate` | Certificate can't be trusted | certificate error, clock fine | lab (wrong name) , table |
-| `content_stall` | The page opens, its content freezes after the first KB (likely) | `res.stall` | lab (server that sends 16 KB and goes silent) |
+| `content_stall` | The page opens, its content freezes after the first KB (likely) | `res.stall` after an HTTP 200 response delivers some data and stops before 64 KiB. Includes a retry of an unfinished static file on the page host. | Lab with a separate server stopping at 16 KiB and a same-host script stopping at 20,810 bytes |
 | `content_blocked` | The page opens, some content servers fail (likely) | `res.worst` set | lab (server reset on its name); live: an ad server on habr.com before ads were excluded |
 | `content_slow` | Content is throttled (likely) | `res.slow` | not yet |
 | `content_late_loss` | Some files come late: packets get lost on the way to their server (likely) | `br.late` and the worst file's time went to connect/TLS, or one of the late servers loses ping tries (`res.late_lossy`) | table |

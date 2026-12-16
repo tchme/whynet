@@ -56,9 +56,11 @@ type HostCheck struct {
 // failedResults are the outcomes that mean "this content won't load".
 var failedResults = []string{"dns", "ip", "sni", "tls", "cert", "http", "stall"}
 
-// pageResources lists the servers a page pulls content from, in page order, one sample file each.
-func pageResources(body []byte, base *url.URL) []*HostCheck {
+// pageResources lists servers in page order and selects at most one unfinished
+// static file to retry on the page host, even if an icon appeared before it.
+func pageResources(body []byte, base *url.URL, pending map[string]bool) ([]*HostCheck, *HostCheck) {
 	var out []*HostCheck
+	var retry *HostCheck
 	seen := map[string]*HostCheck{}
 	add := func(raw, kind string) {
 		if raw = strings.TrimSpace(raw); raw == "" {
@@ -69,6 +71,20 @@ func pageResources(body []byte, base *url.URL) []*HostCheck {
 			return
 		}
 		host := strings.ToLower(u.Hostname())
+		// Retry only a static file the HTML actually names. Keep signed queries private
+		// and never replay browser traffic to arbitrary ports or with embedded credentials.
+		if len(pending) > 0 && kind != "frame" && kind != "media" &&
+			u.Scheme == "https" && u.User == nil && (u.Port() == "" || u.Port() == "443") {
+			key := u.Scheme + "://" + u.Host + u.EscapedPath()
+			if pending[key] {
+				if retry == nil {
+					retry = &HostCheck{Host: host, Kinds: []string{kind}, Sample: key, sample: u.String()}
+				} else if key == retry.Sample && u.String() != retry.sample {
+					// The browser omits queries. Two variants cannot be told apart.
+					retry, pending = nil, nil
+				}
+			}
+		}
 		h := seen[host]
 		if h == nil {
 			h = &HostCheck{Host: host, sample: u.String()}
@@ -83,7 +99,7 @@ func pageResources(body []byte, base *url.URL) []*HostCheck {
 	for {
 		tt := z.Next()
 		if tt == html.ErrorToken {
-			return out
+			return out, retry
 		}
 		if tt != html.StartTagToken && tt != html.SelfClosingTagToken {
 			continue
@@ -171,6 +187,14 @@ func (p *prober) content(s *Step) {
 		return
 	}
 	var hosts []*HostCheck
+	var resources []*HostCheck
+	var retry *HostCheck
+	if p.body != nil && p.finalURL != nil {
+		resources, retry = pageResources(p.body, p.finalURL, p.pendingFiles)
+		if retry != nil && retry.Host == p.host {
+			hosts = append(hosts, retry)
+		}
+	}
 	seen := map[string]bool{p.host: true}
 	add := func(h *HostCheck) {
 		if !seen[h.Host] && len(hosts) < MaxHosts {
@@ -185,10 +209,8 @@ func (p *prober) content(s *Step) {
 			add(&HostCheck{Host: b.Host, Kinds: BrowserKinds(b.Types)})
 		}
 	}
-	if p.body != nil && p.finalURL != nil {
-		for _, h := range pageResources(p.body, p.finalURL) {
-			add(h)
-		}
+	for _, h := range resources {
+		add(h)
 	}
 	for _, h := range relatedHosts(p.host, p.env.Markers.Related) {
 		add(&HostCheck{Host: h, Kinds: []string{"known"}})
@@ -242,7 +264,10 @@ func (p *prober) content(s *Step) {
 				s.Facts["res.late_lossy"] = "true"
 			}
 		}
-		if browserOK[h.Host] && slices.Contains(failedResults, h.Result) {
+		// A successful HTML response says nothing about a partial download of the
+		// exact script that the browser also failed to finish.
+		confirmedStall := h == retry && h.Result == "stall"
+		if !confirmedStall && browserOK[h.Host] && slices.Contains(failedResults, h.Result) {
 			h.BrowserOK = true
 			continue
 		}
@@ -329,10 +354,14 @@ func shortList(hosts []string) string {
 func (p *prober) checkHost(h *HostCheck) {
 	start := time.Now()
 	defer func() { h.Ms = time.Since(start).Milliseconds() }()
+	if h.Host == p.host {
+		// The page probe already checked DNS, TCP and TLS on this address.
+		h.IP = p.ip
+		p.fetchSample(h, h.sample, true)
+		return
+	}
 	if h.sample != "" {
-		if u, err := url.Parse(h.sample); err == nil {
-			h.Sample = u.Scheme + "://" + u.Host + u.EscapedPath()
-		}
+		h.Sample = noQuery(h.sample)
 	}
 
 	ctx, cancel := p.timeout()
@@ -459,12 +488,17 @@ func (p *prober) fetchSample(h *HostCheck, target string, measureSpeed bool) {
 		}}
 	req, err := http.NewRequestWithContext(ctx, "GET", target, nil)
 	if err != nil {
-		h.Result, h.Detail = "http", err.Error()
+		h.Result, h.Detail = "http", "invalid sample URL"
 		return
 	}
 	req.Header.Set("User-Agent", userAgent)
 	resp, err := cl.Do(req)
 	if err != nil {
+		// url.Error includes the full request URL, including signed query parameters.
+		var requestErr *url.Error
+		if errors.As(err, &requestErr) {
+			err = requestErr.Err
+		}
 		h.Result, h.Detail = "ip", netClass(err)+": "+err.Error()
 		return
 	}
@@ -512,7 +546,9 @@ func (p *prober) fetchSample(h *HostCheck, target string, measureSpeed bool) {
 	elapsed := time.Since(readStart)
 
 	switch {
-	case stalled.Load() && h.Bytes < stallMax:
+	case stalled.Load() && h.Bytes == 0 && resp.StatusCode == http.StatusOK:
+		h.Result, h.Detail = "ip", "read: timeout before first byte"
+	case stalled.Load() && h.Bytes < stallMax && resp.StatusCode == http.StatusOK:
 		h.Result, h.Detail = "stall", "no data after "+strconv.FormatInt(h.Bytes/1024, 10)+" KB"
 	case resp.StatusCode >= 500:
 		h.Result, h.Detail = "http", "HTTP "+strconv.Itoa(resp.StatusCode)

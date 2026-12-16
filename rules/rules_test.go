@@ -34,7 +34,12 @@ func TestMatch(t *testing.T) {
 		{with("br.status", "unavailable"), "http_reached"},
 		{with("br.status", "error"), "http_reached"},
 		{with("local.net", "none"), "no_internet"},
-		{with("local.hosts_entry", "true"), "hosts_entry"},
+		{with("local.hosts_entry", "true"), "all_ok"},
+		{with("local.hosts_entry", "true", "dns.match", "differ", "tls.alt", "ok", "br.status", "off"), "http_reached"},
+		{with("local.hosts_entry", "true", "dns.match", "differ", "tls.status", "skip", "tcp.status", "refused", "tls.alt", "ok"), "hosts_entry"},
+		{with("local.hosts_entry", "true", "dns.match", "differ", "tls.status", "cert_name", "tls.alt", "ok"), "hosts_entry"},
+		{with("local.hosts_entry", "true", "tls.status", "cert_expired", "local.clock", "wrong"), "clock_wrong"},
+		{with("local.hosts_entry", "true", "http.class", "5xx", "http.status", "503"), "server_broken"},
 		{with("local.clock", "wrong", "tls.status", "cert_expired"), "clock_wrong"},
 		{with("tls.status", "cert_expired"), "bad_certificate"},
 		{with("http.class", "4xx", "http.status", "451", "http.geo", "true"), "geo_blocked"},
@@ -149,7 +154,8 @@ func TestAdList(t *testing.T) {
 	if len(m.AdSet) < 10000 {
 		t.Fatalf("ad list has %d domains", len(m.AdSet))
 	}
-	for _, ad := range []string{"securepubads.g.doubleclick.net", "mc.yandex.ru", "www.googletagmanager.com", "x.top-fwz1.mail.ru"} {
+	for _, ad := range []string{"securepubads.g.doubleclick.net", "mc.yandex.ru", "www.googletagmanager.com", "x.top-fwz1.mail.ru",
+		"eu-us-apac.consentmanager.net"} {
 		if !m.IsAd(ad) {
 			t.Errorf("%s should be an ad server", ad)
 		}

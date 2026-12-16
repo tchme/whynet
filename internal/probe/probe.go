@@ -265,6 +265,7 @@ type prober struct {
 	browserHosts  []*BrowserHost   // every server the browser used, failed first
 	browserFailed []string         // servers the browser could not load from
 	browserLate   []string         // servers whose files came late or never, worst first
+	pendingFiles  map[string]bool  // unfinished static files on the page host, without queries
 	browserSlow   map[string]int64 // servers the browser loaded big files from slowly -> KB/s
 }
 
@@ -306,7 +307,7 @@ func (p *prober) local(s *Step) {
 	switch {
 	case s.Facts["local.net"] == "none":
 		s.Status = "fail"
-	case s.Facts["local.proxy"] == "on", s.Facts["local.hosts_entry"] == "true", s.Facts["local.clock"] == "wrong":
+	case s.Facts["local.proxy"] == "on", s.Facts["local.clock"] == "wrong":
 		s.Status = "warn"
 	}
 }

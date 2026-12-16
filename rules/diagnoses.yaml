@@ -7,10 +7,6 @@
   confidence: high
   when: {local.net: none}
 
-- id: hosts_entry
-  confidence: high
-  when: {local.hosts_entry: true}
-
 - id: no_such_site
   confidence: high
   when: {dns.system: nxdomain, dns.doh: nxdomain}
@@ -26,6 +22,11 @@
 - id: clock_wrong
   confidence: high
   when: {local.clock: wrong, tls.status: [cert_expired, cert_untrusted, cert_invalid]}
+
+# A hosts entry may be a working workaround. Compare the two addresses before blaming it.
+- id: hosts_entry
+  confidence: likely
+  when: {local.hosts_entry: true, dns.match: differ, tls.status: "!ok", tls.alt: ok}
 
 - id: dns_spoofed
   confidence: high

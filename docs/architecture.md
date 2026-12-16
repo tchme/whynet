@@ -79,7 +79,10 @@ whynet/
     resources.go           "res" step: content servers from the HTML (x/net/html), from markers' `related`
                            and from the browser's failures and late files, then the rest it used (ads last); DNS/TCP/TLS/control + one sample file per server,
                            6 at a time, up to 20; stall watchdog and speed; ping = 5 TCP connects (TLS
-                           handshakes behind a fake-ip router), median + tries that lost a packet
+                           handshakes behind a fake-ip router), median + tries that lost a packet.
+                           For the page host, reuse its IP and retry at most one unfinished static file
+                           identified in both HTML and browser traffic. A confirmed partial stall counts
+                           even when the browser loaded other files from that server.
     sites.go               RunSites: the popular sites check. One shared local step (the per-computer work: adapters,
                            processes, Cloudflare, clock), then Run for every site of markers' `popular` with that
                            local step swapped in (Local.forHost adds each site's hosts-file and zapret-list facts) and
@@ -191,7 +194,7 @@ health: health.Run(ctx, markers, onStep) -> Result{Steps per area}
 |---|---|
 | `local.net` | ok, none (no route out) |
 | `local.proxy` | on, off |
-| `local.hosts_entry` | true, false |
+| `local.hosts_entry` | true, false. An entry alone is informational. Compare the system and alternative TLS results before blaming it. |
 | `local.clock` / `local.clock_skew_sec` | ok, wrong (> 5 min), unknown / seconds, local minus server |
 | `local.vpn` | true, false (a VPN adapter on this PC; a VPN on the router shows as `dns.match=fakeip`) |
 | `local.dpi_tool` | none, zapret, goodbyedpi, several: a WinDivert-based bypass running (process or service); unknown: the process list could not be read and no known service runs |

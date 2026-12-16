@@ -21,6 +21,23 @@ func hostOf(r BrowserResult, host string) *BrowserHost {
 	return nil
 }
 
+func TestPendingResourceSelection(t *testing.T) {
+	base, _ := url.Parse("https://example.com/")
+	pending := map[string]bool{"https://example.com/app.js": true, "https://example.com:8443/app.js": true}
+	for _, html := range []string{
+		`<script src="/other.js"></script>`,
+		`<script src="/app.js?v=1"></script><script src="/app.js?v=2"></script>`,
+		`<script src="https://user:password@example.com/app.js"></script>`,
+		`<script src="https://example.com:8443/app.js"></script>`,
+		`<iframe src="/app.js"></iframe>`,
+		`<video src="/app.js"></video>`,
+	} {
+		if _, retry := pageResources([]byte(html), base, pending); retry != nil {
+			t.Errorf("unexpected retry for %s", html)
+		}
+	}
+}
+
 func TestPageResources(t *testing.T) {
 	base, _ := url.Parse("https://example.com/watch/1")
 	html := `<html><head>
@@ -34,7 +51,8 @@ func TestPageResources(t *testing.T) {
 	</body></html>`
 	got := map[string][]string{}
 	var order []string
-	for _, h := range pageResources([]byte(html), base) {
+	resources, _ := pageResources([]byte(html), base, nil)
+	for _, h := range resources {
 		got[h.Host] = h.Kinds
 		order = append(order, h.Host)
 	}

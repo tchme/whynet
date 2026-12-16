@@ -176,6 +176,11 @@ ads:
   - amazon-adsystem.com
   - hotjar.com
   - connect.facebook.net
+  # Cookie consent and ad plumbing the big list lacks, all seen on nexusmods.com (2026-12-16).
+  - consentmanager.net
+  - privacymanager.io
+  - id5-tech.io
+  - playwire.com
 
 # VPN and tunnel adapters: matched in the adapter name or description.
 vpn_adapters:

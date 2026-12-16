@@ -1,5 +1,26 @@
 # Diagnostics after 1.1
 
+## A missed script stall and a warning about the working hosts fix (1.2.0)
+
+- **Symptom:** A 641-byte page opened but its main script stopped at 20,810 of 591,767 bytes. WhyNet reported a slow page. Once a hosts override restored access, WhyNet advised deleting the working entry.
+- **Cause:** The content step skipped the page host. Any successful request to a server also suppressed failures on that server. The first matching hosts rule used only the presence of a line.
+- **Fix:** Retry one unfinished HTTPS asset on the original IP when the HTML identifies it unambiguously. Require positive body progress before calling a stall. Preserve the hosts evidence and require a failed system connection plus successful TLS at a different DoH address for the likely hosts verdict.
+- **Verified:** `TestSameHostStall`, `TestPendingResourceSelection` and `TestMatch`. The real site with the existing hosts entry returned HTTP 200, no failed browser requests and `all_ok` on 2026-12-16. The failing connection was reproduced on a local HTTPS server.
+
+## Failed sample requests exposed query parameters
+
+- **Symptom:** A disconnected sample request included a signed query in the JSON evidence despite the cleaned sample field.
+- **Cause:** The HTTP client embedded the original address in the outer URL error.
+- **Fix:** Record the underlying transport error and keep the sample address free of credentials, fragments and queries.
+- **Verified:** The disconnected retry in `TestSameHostStall` checks the serialized result for the private query.
+
+## A consent script made Nexus Mods look slow
+
+- **Symptom:** The page parsed in 1.1 seconds but a 4.6-second consent request triggered `content_late_server`.
+- **Cause:** The ad list missed the consent service, so its timing counted as page content.
+- **Fix:** Include the consent and advertising domains in the supplemental list.
+- **Verified:** `TestAdList` and the consent timing case in `TestContentLab`. A live repeat got an HTTP 403 challenge, so the ordinary page was only verified in the lab.
+
 ## Windows changes and consent
 
 An older window could undo a newer change because it rebuilt the batch after confirmation.

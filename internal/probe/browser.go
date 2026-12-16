@@ -139,7 +139,16 @@ func (p *prober) browser(s *Step) {
 	// in a feed): the worst one is named. Other errors are the failures below.
 	var late []string
 	for _, f := range r.Slow {
-		if f.Error != "" && f.Error != hungError || slices.Contains(late, f.Host) {
+		if f.Error != "" && f.Error != hungError {
+			continue
+		}
+		if f.Host == p.host && f.Unfinished && f.Kind != "media" {
+			if p.pendingFiles == nil {
+				p.pendingFiles = make(map[string]bool)
+			}
+			p.pendingFiles[f.URL] = true
+		}
+		if slices.Contains(late, f.Host) {
 			continue
 		}
 		if len(late) == 0 {

@@ -8,12 +8,14 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"fmt"
 	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -50,6 +52,88 @@ func serveWith(t *testing.T, cert tls.Certificate, h http.HandlerFunc) string {
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
 	return srv.Listener.Addr().String()
+}
+
+// A small page and its icon loaded, but the main script on the very same host froze.
+func TestSameHostStall(t *testing.T) {
+	cert, pool := labCert(t, "example.com")
+	rs, _, err := rules.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name       string
+		unfinished bool
+		bytes      int
+		want       string
+	}{
+		{"stuck script", true, 20810, "content_stall"},
+		{"retry succeeds", true, -1, "page_slow"},
+		{"retry disconnected", true, -2, "page_slow"},
+		{"headers only", true, 0, "page_slow"},
+		{"past the stall limit", true, 64 << 10, "page_slow"},
+		{"finished late", false, -1, "page_slow"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var retries atomic.Int32
+			main := serveWith(t, cert, func(w http.ResponseWriter, r *http.Request) {
+				switch r.RequestURI {
+				case "/":
+					fmt.Fprint(w, `<link rel="icon" href="/icon.ico"><script type="module" src="/assets/app.js?v=private"></script>`)
+				case "/assets/app.js?v=private":
+					retries.Add(1)
+					if tc.bytes == -2 {
+						panic(http.ErrAbortHandler)
+					}
+					if tc.bytes < 0 {
+						fmt.Fprint(w, "ok")
+						return
+					}
+					w.Header().Set("Content-Length", "591767")
+					w.Write(make([]byte, tc.bytes))
+					w.(http.Flusher).Flush()
+					select {
+					case <-r.Context().Done():
+					case <-time.After(3 * time.Second):
+					}
+				default:
+					t.Errorf("unexpected request %q", r.RequestURI)
+				}
+			})
+			l := &lab{pool: pool, routes: map[string]string{"10.0.0.1:443": main}}
+			env := l.env([]string{"10.0.0.1"}, nil, []string{"10.0.0.1"}, nil)
+			env.Local = func(context.Context, string, probe.Markers) probe.Local {
+				return probe.Local{Facts: map[string]string{"local.net": "ok", "local.hosts_entry": "true"}}
+			}
+			env.Browser = func(context.Context, string) probe.BrowserResult {
+				f := &probe.SlowFile{URL: "https://example.com/assets/app.js", Host: "example.com", Kind: "script", Ms: 19626, Unfinished: tc.unfinished}
+				h := &probe.BrowserHost{Host: "example.com", Requests: 4, Types: []string{"document", "script", "image"}}
+				if tc.unfinished {
+					f.Error = "net::ERR_TIMED_OUT (no answer while whynet watched)"
+					h.Failed, h.Errors = 1, map[string]int{f.Error: 1}
+				}
+				return probe.BrowserResult{Status: "ok", Requests: 4, Failed: h.Failed, Hosts: []*probe.BrowserHost{h}, Slow: []*probe.SlowFile{f}}
+			}
+			res, err := probe.Run(context.Background(), env, "example.com", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			facts := res.Facts()
+			if got := rules.Match(rs, facts); got.ID != tc.want {
+				t.Errorf("verdict %s, want %s", got.ID, tc.want)
+			}
+			if (tc.unfinished && retries.Load() != 1) || (!tc.unfinished && retries.Load() != 0) {
+				t.Errorf("unexpected retries: %d", retries.Load())
+			}
+			if tc.want == "content_stall" && (facts["res.stall_hosts"] != "example.com" || facts["res.failed"] != "1") {
+				t.Errorf("missing stall evidence: %v", facts)
+			}
+			data, err := json.Marshal(res)
+			if err != nil || strings.Contains(string(data), "v=private") {
+				t.Fatalf("sample query leaked or invalid JSON: %v", err)
+			}
+		})
+	}
 }
 
 // The page opens; what it loads is blocked by name, frozen after 16 KB, or fine.
@@ -160,5 +244,19 @@ func TestContentLab(t *testing.T) {
 	f, v = run(`<script src="https://cdn.example.com/app.js"></script>`)
 	if v.ID != "all_ok" || f["br.late"] != "" {
 		t.Errorf("a known noisy file: verdict %s, facts %v", v.ID, f)
+	}
+
+	// Nexus Mods loaded in 1.1 s, but the consent dialog took 4.6 s.
+	browser = func(context.Context, string) probe.BrowserResult {
+		const host = "eu-us-apac.consentmanager.net"
+		return probe.BrowserResult{Status: "ok", DomMs: 1100, Requests: 2, Hosts: []*probe.BrowserHost{
+			{Host: "example.com", Requests: 1}, {Host: host, Requests: 1},
+		}, Slow: []*probe.SlowFile{
+			{URL: "https://" + host + "/delivery/info/", Host: host, Kind: "script", Ms: 4600, Phase: "wait"},
+		}}
+	}
+	f, v = run(`<html></html>`)
+	if v.ID != "all_ok" || f["br.late"] != "" {
+		t.Errorf("late consent dialog: verdict %s, facts %v", v.ID, f)
 	}
 }
