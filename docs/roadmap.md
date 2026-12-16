@@ -8,12 +8,14 @@ Order of work agreed on 2026-12-16. The app stays on Go + Wails: a Rust rewrite 
 | 2 | ISP stub pages in windows-1251 | done, lab case; not seen live yet |
 | 3 | Check popular sites in one click: everything broken, or only some sites? | done: a button in "Сайт" and `whynet-cli -sites`. Seen live only from the console on the author's PC (12 of 12 in 3.5 s). Not seen live: the window itself (checked in a browser with a stubbed backend), a block, a dead router VPN, a slow line |
 | 4 | HTTP/3 (QUIC) as its own fact: browsers use it, the checks go over TCP only | done: step `quic`, verdict `tcp_cut_h3_ok`, no new dependency (`golang.org/x/net/quic` in a child process). Tested on loopback servers and live for the "ok" and "closed" facts; not seen: a network that cuts TCP and passes QUIC (needs a friend on Beeline) |
-| 5 | 1.3.0 — Compare two checks of one page | implemented locally. The person changes the connection, WhyNet never stops a program. |
-| 6 | 1.4.0 — Page diagnostics | implemented locally. Empty HTML observations, startup script priority, bounded retry outcomes and timing bars. |
-| 7 | 1.5.0 — Optional local history | implemented locally. [Stored data and limits](history.md), successful baseline, HTTP timings, favorites and deletion |
-| 8 | 1.6.0 — Optional second network | [Code and offline tests](second-network.md) ready locally. Off until the owner sets up a separate server. |
-| 9 | 1.7.0 — English UI | implemented locally. Switch between Russian and English without repeating a check. CLI uses `-lang en`. |
-| 10 | 2.0.0 — Independent rule updates | implemented locally. [Signed bundles and rollback](rule-updates.md) with embedded fallback. No publisher key or address configured. |
+| 5 | 1.3.0 — Compare two checks of one page | Included in 2.0.0. The person changes the connection. WhyNet never stops a program. |
+| 6 | 1.4.0 — Page diagnostics | Included in 2.0.0. Empty HTML observations, startup script priority, bounded retry outcomes and timing bars. |
+| 7 | 1.5.0 — Optional local history | Included in 2.0.0. [Stored data and limits](history.md), successful baseline, HTTP timings, favorites and deletion. |
+| 8 | 1.6.0 — Optional second network | Included in 2.0.0. [Code and offline tests](second-network.md). Off until the owner sets up a separate server. |
+| 9 | 1.7.0 — English UI | Included in 2.0.0. Switch between Russian and English without repeating a check. CLI uses `-lang en`. |
+| 10 | 2.0.0 — Independent rule updates | [Signed bundles and rollback](rule-updates.md) with embedded fallback. The public 2.0.0 build uses embedded rules and has no configured publisher. |
+
+Stages 1.3.0 through 1.7.0 were development milestones. Version 2.0.0 is the first public release after 1.2.2.
 
 ### Site comparison
 

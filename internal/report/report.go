@@ -22,7 +22,7 @@ import (
 
 // Version is a variable so a test build can claim to be older and a CI build can carry its commit
 // (1.2.0-4ace281): -ldflags "-X whynet/internal/report.Version=0.1.0".
-var Version = "2.0.0-dev"
+var Version = "2.0.0"
 
 func ruleLabel(t *locales.Texts, revision uint32) string {
 	if revision == 0 {
