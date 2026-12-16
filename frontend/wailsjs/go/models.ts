@@ -479,7 +479,65 @@ export namespace main {
 	        this.tone = source["tone"];
 	    }
 	}
+	export class VisitView {
+	    host: string;
+	    at: number;
+	    title: string;
+	    http_ms: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new VisitView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.host = source["host"];
+	        this.at = source["at"];
+	        this.title = source["title"];
+	        this.http_ms = source["http_ms"];
+	    }
+	}
+	export class HistoryView {
+	    enabled: boolean;
+	    favorites: string[];
+	    visits: VisitView[];
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HistoryView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.favorites = source["favorites"];
+	        this.visits = this.convertValues(source["visits"], VisitView);
+	        this.error = source["error"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class CheckView {
+	    public_name: boolean;
+	    history: HistoryView;
+	    can_compare_saved: boolean;
+	    not_recorded: boolean;
 	    compare?: string[][];
 	    compare_note?: string;
 	    host: string;
@@ -495,6 +553,10 @@ export namespace main {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.public_name = source["public_name"];
+	        this.history = this.convertValues(source["history"], HistoryView);
+	        this.can_compare_saved = source["can_compare_saved"];
+	        this.not_recorded = source["not_recorded"];
 	        this.compare = source["compare"];
 	        this.compare_note = source["compare_note"];
 	        this.host = source["host"];
@@ -693,6 +755,7 @@ export namespace main {
 		    return a;
 		}
 	}
+	
 	export class HopView {
 	    ttl: number;
 	    addr: string;
@@ -741,6 +804,7 @@ export namespace main {
 	    }
 	}
 	export class InfoView {
+	    history: HistoryView;
 	    steps: StepView[];
 	    app_steps: StepView[];
 	    ui: Record<string, string>;
@@ -759,6 +823,7 @@ export namespace main {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.history = this.convertValues(source["history"], HistoryView);
 	        this.steps = this.convertValues(source["steps"], StepView);
 	        this.app_steps = this.convertValues(source["app_steps"], StepView);
 	        this.ui = source["ui"];
@@ -965,6 +1030,7 @@ export namespace main {
 		    return a;
 		}
 	}
+	
 	
 	
 

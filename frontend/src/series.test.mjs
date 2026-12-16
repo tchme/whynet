@@ -1,6 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { segments, overviewLink, peakIndex, resourceBars } from './series.mjs';
+import { segments, overviewLink, peakIndex, resourceBars, responseBars } from './series.mjs';
+
+test('history orders the most recent 12 per host and distinguishes 0 ms from no HTTP response', () => {
+  const visits = Array.from({length: 16}, (_, n) => ({host: 'example.com', at: 20 - n, http_ms: n - 1}));
+  visits.splice(1, 0, {host: 'other.example', at: 20, http_ms: 999});
+  const bars = responseBars(visits, 'example.com');
+  assert.equal(bars.length, 12);
+  assert.deepEqual(bars.map(x => x.at), Array.from({length: 12}, (_, n) => n + 9));
+  assert.equal(bars[0].height, 100);
+  assert.equal(bars.at(-2).height, 3);
+  assert.equal(bars.at(-1).height, 0);
+  assert.equal(visits[0].at, 20);
+});
 
 test('resource bars share a clock even for overlapping files and zero duration failures', () => {
   assert.deepEqual(resourceBars([]), []);

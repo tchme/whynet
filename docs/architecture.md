@@ -3,6 +3,8 @@
 ```
 whynet/
   main.go                  Wails window options (1080x680, min 560x400, dark at startup)
+  app_history.go           history, favorites and comparison with a prior successful load in the window
+  internal/history/        opt-in local site summaries, capped and locked across windows (see history.md)
   app.go                   what the window calls: Info, Check (emits a "step" event per finished step),
                            CheckInBrowser + FinishBrowser (visible window, "browser-progress" events),
                            Report / SaveReport (native Save dialog) / CopyReport (clipboard); verdict tones;

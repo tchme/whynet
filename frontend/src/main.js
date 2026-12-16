@@ -4,9 +4,10 @@ import '@fontsource/golos-text/600.css';
 import '@fontsource/jetbrains-mono/400.css';
 import './style.css';
 import { icon, landscape, logo } from './art';
-import { segments, overviewLink, peakIndex, resourceBars } from './series.mjs';
+import { segments, overviewLink, peakIndex, resourceBars, responseBars } from './series.mjs';
 
 import { Info, Check, RepeatSiteCheck, CheckInBrowser, FinishBrowser, Report, SaveReport, CopyReport, CheckUpdate, Update,
+  SetSiteHistory, SetFavorite, ClearSiteHistory, CompareSuccessful,
   StartLive, FinishLive, CancelLive, MarkLag, ReadHAR, PasteHAR, ReadHARFile, PickHAR, CompareHAR,
   ListPrograms, RecordApp, FinishApp, CancelApp, FitWindow, CheckHealth, FixHealth, UndoHealth, CheckSites, StopSites } from '../wailsjs/go/main/App';
 import { EventsOn, OnFileDrop, WindowGetSize, WindowSetDarkTheme, WindowSetLightTheme } from '../wailsjs/runtime/runtime';
@@ -55,13 +56,14 @@ const state = {
   app: freshApp(),
   health: freshHealth(),
   sites: freshSites(),
+  history: {}, historyOpen: false, historyFilter: '', historyBusy: false, savedAvailable: false, notRecorded: false,
 };
 
 // What the AI report buttons ask for: the sites list has its own report, a site's result another.
 const reportKind = () => state.mode === 'site' && state.sites.shown ? 'sites' : state.mode;
 
 function checkBusy() {
-  return state.phase === 'running' || state.sites.phase === 'running' || liveBusy() || ['recording', 'checking'].includes(state.app.phase) || healthBusy() || !!state.ownModal;
+  return state.historyBusy || state.phase === 'running' || state.sites.phase === 'running' || liveBusy() || ['recording', 'checking'].includes(state.app.phase) || healthBusy() || !!state.ownModal;
 }
 
 function updateHTML() {
@@ -102,10 +104,74 @@ function rightHTML() {
   const health = local ? `<div class="actions"><button class="btn" data-act="site-health">${esc(ui.site_health)}</button></div>` : '';
   const back = state.sites.phase === 'done' ? `<div class="actions"><button class="btn" data-act="sites-back">${esc(state.S.back)}</button></div>` : '';
   const repeat = `<div class="actions"><button class="btn" data-act="site-again" title="${esc(ui.compare_tip)}">${esc(ui.compare_action)}</button><span class="muted small">${esc(state.host)}</span></div>`;
-  return verdictCard(state.verdict, `${repeat}${health}${back}<div class="deeper"><div class="deeper-cap">${esc(ui.deeper)}</div><div class="actions">
+  const saved = state.savedAvailable ? `<button class="btn sm" data-act="compare-saved">${esc(ui.history_compare)}</button>` : '';
+  const pinned = state.history.favorites?.includes(state.host);
+  const favorite = !state.publicName ? '' : `<button class="btn sm" data-act="favorite" aria-pressed="${!!pinned}" data-host="${esc(state.host)}">${pinned ? '★' : '☆'} ${esc(pinned ? ui.favorite_remove : ui.favorite_add)}</button>`;
+  const message = state.history.error || (state.notRecorded ? ui.history_skip : '');
+  const tools = `<div class="actions">${saved}${favorite}</div>${message ? `<p class="small">${esc(message)}</p>` : ''}`;
+  return verdictCard(state.verdict, `${repeat}${tools}${health}${back}<div class="deeper"><div class="deeper-cap">${esc(ui.deeper)}</div><div class="actions">
         <button class="btn sm" data-act="own">${esc(ui.own_open)}</button>
         <button class="btn sm" data-act="in-browser">${esc(ui.in_browser)}</button>
       </div></div>`);
+}
+
+async function changeHistory(change, kind) {
+  if (checkBusy() || state.updating) return;
+  state.historyBusy = true;
+  try {
+    const result = await change();
+    if (kind === 'compare') showView(result);
+    else state.history = result;
+    if (kind === 'clear') {
+      state.historyFilter = '';
+      state.savedAvailable = false;
+      toast(state.ui.history_cleared);
+    }
+  } catch (err) { failed(err); }
+  finally {
+    state.historyBusy = false;
+    render();
+  }
+}
+
+function historyHTML() {
+  const ui = state.ui, h = state.history;
+  const visits = h.visits || [], favorites = h.favorites || [];
+  const pins = favorites.map(host => `<span class="split">
+    <button class="btn sm" data-act="site-open" data-host="${esc(host)}">${esc(host)}</button>
+    <button class="btn sm" data-act="favorite" data-host="${esc(host)}" aria-label="${esc(ui.favorite_remove)} · ${esc(host)}">×</button></span>`).join('');
+  const open = `<button class="btn link" data-act="history-open" aria-expanded="${state.historyOpen}">${esc(ui.history)}${visits.length ? ' · ' + visits.length : ''} ${state.historyOpen ? '▴' : '▾'}</button>`;
+  const panel = !state.historyOpen ? '' : `<div class="history-panel">
+    <label class="udpopt"><input type="checkbox" id="history-on" ${h.enabled ? 'checked' : ''} ${h.error ? 'disabled' : ''}>
+      <span><b>${esc(ui.history_enable)}</b>${esc(ui.history_hint)}</span></label>
+    ${h.error ? `<div class="error-text" role="alert">${esc(h.error)}</div>` :
+      visits.length ? visitList(visits) : `<p class="small">${esc(ui.history_empty)}</p>`}
+  </div>`;
+  return `<section class="history">${pins ? `<div class="actions"><strong>${esc(ui.favorites)}</strong>${pins}</div><p class="small">${esc(ui.favorite_hint)}</p>` : ''}${open}${panel}</section>`;
+}
+
+function visitList(visits) {
+  const ui = state.ui, domains = [...new Set(visits.map(v => v.host))];
+  const selected = domains.includes(state.historyFilter) ? state.historyFilter : '';
+  const host = selected || domains[0];
+  const when = v => new Date(v.at).toLocaleString('ru-RU', {dateStyle:'short', timeStyle:'medium'});
+  const duration = v => v.http_ms < 0 ? '—' : fill(ui.history_duration, { n: v.http_ms || '<1' });
+  const bars = responseBars(visits, host).map(v => {
+    const label = esc(when(v) + ' · ' + duration(v));
+    return `<span title="${label}" role="img" aria-label="${label}"><i style="height:${v.height}%"></i>${v.http_ms < 0 ? '—' : ''}</span>`;
+  }).join('');
+  const rows = visits.filter(v => !selected || v.host === selected).map(v => `<tr>
+    <td>${esc(when(v))}</td><td><button class="btn link" data-act="history-pick" title="${esc(ui.history_pick)}" data-host="${esc(v.host)}">${esc(v.host)}</button></td>
+    <td>${esc(v.title)}</td><td class="num">${esc(duration(v))}</td></tr>`).join('');
+  return `<div class="actions">
+    <select id="history-filter" aria-label="${esc(ui.history_host)}"><option value="">${esc(ui.history_all)}</option>
+      ${domains.map(h => `<option value="${esc(h)}" ${selected === h ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select>
+    <button class="btn sm" data-act="history-clear">${esc(ui.history_clear)}</button></div>
+    <div><strong>${esc(ui.history_graph)} · ${esc(host)}</strong><div class="history-bars">${bars}</div>
+      <p class="small">${esc(ui.history_chart_hint)}</p></div>
+    <div class="table-wrap history-list"><table class="hosts">
+      <thead><tr><th>${esc(ui.history_date)}</th><th>${esc(ui.history_host)}</th><th>${esc(ui.compare_verdict)}</th><th class="num">HTTP</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>`;
 }
 
 function siteStepsHTML() {
@@ -1118,7 +1184,7 @@ function render() {
         <span><b>${esc(state.ui.browser_option)}</b>${esc(state.ui.browser_hint)}</span></label>
         <div class="sitesask"><p class="hint">${esc(fill(state.S.hint, { total: state.siteRows.length }))}</p>
           <button type="button" class="btn" data-act="sites-start">${esc(state.S.button)}</button></div>
-        ${checksHTML()}${state.error ? `<p class="hint error-text" role="alert">${esc(state.error)}</p>` : ''}`
+        ${historyHTML()}${checksHTML()}${state.error ? `<p class="hint error-text" role="alert">${esc(state.error)}</p>` : ''}`
     : `<div class="grid${state.comparison && state.phase === 'done' ? ' compared' : ''}"><div>${siteStepsHTML()}</div>${rightHTML()}</div>`
       + (state.phase === 'done' ? moreBarHTML() : '') + (state.details && state.phase === 'done' ? detailsHTML() : '');
   const restore = keepPlace();
@@ -1246,12 +1312,13 @@ function confirmAction(id, title, description, label) {
 }
 
 async function startCheck(site, visible, repeat = false) {
-  if (!site || state.phase === 'running' || state.sites.phase === 'running' || $('browser-consent')) return;
+  if (!site || state.historyBusy || state.phase === 'running' || state.sites.phase === 'running' || $('browser-consent')) return;
   const ui = state.ui;
   if (visible && !await confirmAction('browser-consent', ui.browser_consent_title, ui.browser_consent_risk, ui.browser_consent_open)) return;
   const prior = repeat && state.phase === 'done' ? {
-    host: state.host, verdict: state.verdict, steps: state.steps, hosts: state.hosts, slow: state.slow, own: state.own,
+    host: state.host, public_name: state.publicName, verdict: state.verdict, steps: state.steps, hosts: state.hosts, slow: state.slow, own: state.own,
     compare: state.comparison?.rows, compare_note: state.comparison?.note,
+    history: state.history, can_compare_saved: state.savedAvailable, not_recorded: state.notRecorded,
   } : null;
   state.repeating = repeat;
   running(site, visible);
@@ -1280,7 +1347,8 @@ function running(site, visible) {
 }
 
 function showView(view) {
-  Object.assign(state, { phase: 'done', host: view.host, verdict: view.verdict, steps: view.steps,
+  Object.assign(state, { phase: 'done', host: view.host, publicName: view.public_name, verdict: view.verdict, steps: view.steps,
+    history: view.history || state.history, savedAvailable: !!view.can_compare_saved, notRecorded: !!view.not_recorded,
     hosts: view.hosts || [], slow: view.slow || [], own: view.own || null,
     comparison: view.compare ? { rows: view.compare, note: view.compare_note } : null });
 }
@@ -1367,6 +1435,15 @@ out.addEventListener('click', async e => {
     catch (err) { const v = state.update.version; Object.assign(state, { update: null, updating: false }); render(); toast(fill(state.ui.update_failed, { error: err?.message ?? err, version: v })); }
   }
   else if (act === 'site-again') startCheck(state.host, false, true);
+  else if (act === 'history-open') { state.historyOpen = !state.historyOpen; render(); out.querySelector('[data-act="history-open"]')?.focus({preventScroll:true}); }
+  else if (act === 'history-clear') {
+    if (await confirmAction('history-consent', state.ui.history_clear, state.ui.history_confirm, state.ui.history_clear)) {
+      changeHistory(() => ClearSiteHistory(), 'clear');
+    }
+  }
+  else if (act === 'favorite') changeHistory(() => SetFavorite(el.dataset.host, !state.history.favorites?.includes(el.dataset.host)));
+  else if (act === 'compare-saved') changeHistory(() => CompareSuccessful(), 'compare');
+  else if (act === 'history-pick') { input.value = el.dataset.host; input.focus(); }
   else if (act === 'in-browser') startCheck(input.value.trim() || state.host, true);
   else if (act === 'own') { state.ownModal = { tab: state.browser, status: '', msg: '' }; render(); }
   else if (act === 'own-tab') { state.ownModal.tab = el.dataset.tab; render(); }
@@ -1420,6 +1497,8 @@ out.addEventListener('mouseout', e => {
 });
 
 out.addEventListener('change', e => {
+  if (e.target.id === 'history-on') { const enabled = e.target.checked; changeHistory(() => SetSiteHistory(enabled)); return; }
+  if (e.target.id === 'history-filter') { state.historyFilter = e.target.value; render(); $('history-filter')?.focus({preventScroll:true}); return; }
   if (e.target.id === 'visible-browser') { state.openBrowser = e.target.checked; return; }
   if (e.target.id === 'live-frames') {
     state.liveFrames = e.target.checked;
@@ -1453,7 +1532,7 @@ document.addEventListener('paste', e => {
 OnFileDrop((x, y, paths) => { if (state.ownModal && paths?.length) readOwn(() => ReadHARFile(paths[0])); }, false);
 
 Info().then(info => {
-  Object.assign(state, { ui: info.ui, L: info.live || {}, A: info.app || {}, H: info.health || {}, S: info.sites || {}, siteRows: info.site_rows || [], version: info.version, blank: info.steps, steps: info.steps,
+  Object.assign(state, { ui: info.ui, history: info.history || {}, L: info.live || {}, A: info.app || {}, H: info.health || {}, S: info.sites || {}, siteRows: info.site_rows || [], version: info.version, blank: info.steps, steps: info.steps,
     appBlank: info.app_steps || [], healthAreas: info.health_areas || [], browser: info.browser || 'chromium' });
   setupWindow();
   render();

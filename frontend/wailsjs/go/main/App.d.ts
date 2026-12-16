@@ -18,7 +18,11 @@ export function CheckSites():Promise<main.SitesView>;
 
 export function CheckUpdate():Promise<update.Release>;
 
+export function ClearSiteHistory():Promise<main.HistoryView>;
+
 export function CompareHAR():Promise<main.CheckView>;
+
+export function CompareSuccessful():Promise<main.CheckView>;
 
 export function CopyReport(arg1:string,arg2:boolean):Promise<void>;
 
@@ -53,6 +57,10 @@ export function RepeatSiteCheck():Promise<main.CheckView>;
 export function Report(arg1:string,arg2:boolean):Promise<string>;
 
 export function SaveReport(arg1:string,arg2:boolean):Promise<string>;
+
+export function SetFavorite(arg1:string,arg2:boolean):Promise<main.HistoryView>;
+
+export function SetSiteHistory(arg1:boolean):Promise<main.HistoryView>;
 
 export function StartLive(arg1:string,arg2:boolean,arg3:boolean):Promise<main.LiveStartView>;
 

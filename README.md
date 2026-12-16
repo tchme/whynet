@@ -36,6 +36,7 @@ WhyNet проверяет выход в интернет, поиск адрес�
 
 - **Не загружаются отдельные файлы.** В «Подробнее» видно, какой файл задержался и где ушло время. WhyNet отдельно проверяет до 20 серверов страницы, начиная с проблемных. В таблице видны пинг, потери за пять попыток, скорость и ошибки загрузки. Реклама и счётчики отмечаются отдельно.
 - **Что изменилось после смены сети?** Нажми «Повторить и сравнить» под результатом. WhyNet ещё раз проверит ту же страницу в фоне и покажет оба результата в окне и в отчёте. Настройки сети программа не меняет.
+- **Вчера сайт работал?** Включи «Историю проверок» на вкладке «Сайт». Если страница уже загружалась успешно, под результатом появится сравнение с той проверкой. В истории есть график времени ответа по домену. В избранное можно добавить до 20 доменов даже с выключенной историей.
 - **Непонятно, сломан один сайт или всё сразу.** Нажми «Проверить популярные сайты». WhyNet проверит 12 известных российских и зарубежных сайтов (без картинок и видео) и скажет, не работает ли весь интернет, часть сайтов или один. Нажми на сайт в списке, чтобы проверить его полностью. Один молчащий сайт WhyNet не считает блокировкой.
 - **Нужно войти, пройти проверку на робота или запустить видео.** Включи «Открыть в отдельном окне» до начала проверки. Повтори действие в открывшемся браузере.
 - **У WhyNet всё работает, а в твоём браузере нет.** Нажми «Разобрать мой браузер». Открой в браузере **F12 → Сеть → Все**, обнови страницу и скопируй все запросы в формате HAR. Вставь запись в WhyNet или перетащи файл `.har` в окно сравнения. Инструкции для Chromium и Firefox есть в самом окне.
@@ -68,6 +69,8 @@ WhyNet проверяет адаптер, адрес и маршрут, DNS, п�
 **«Вернуть как было»** восстанавливает только настройки, для которых сохранились прежние значения. Очистку кэшей, получение нового адреса по DHCP и корректировку времени отменить нельзя.
 
 ## Отчёт и приватность
+
+История по умолчанию выключена. Если её включить, WhyNet хранит на этом ПК до 100 результатов в `%LOCALAPPDATA%\whynet\sites.json`. В файле видны домены, время, диагнозы и замеры. Для сопоставления страниц сохраняется хеш пути. Ссылки с параметрами, фрагментом или данными входа, проверки в видимом окне и анализ HAR пропускаются. Отключение записи сохраняет старые результаты. «Очистить историю» удаляет их и оставляет избранное.
 
 Нажми **«Сохранить отчёт для ИИ»**, проверь содержимое и сохрани Markdown-файл или скопируй текст. В начале отчёта уже есть вопрос для ИИ. Если хочешь, прикрепи файл к чату с ChatGPT или Claude. WhyNet сам отчёт не отправляет.
 
@@ -137,6 +140,7 @@ WhyNet checks local connectivity, DNS, the server connection, TLS and the HTTP r
 
 - **Missing files.** Details shows which files were slow or failed and which stage took time. WhyNet checks up to 20 content servers per page, prioritizing those with problems. The table shows ping, losses over five attempts, speed and request failures. Ads and trackers are marked separately.
 - **What changed after switching networks?** Click “Повторить и сравнить” (Repeat and compare). WhyNet rechecks the same page in the background and shows both results in the window and report. It leaves network settings alone.
+- **Worked yesterday?** Enable site history. Compare the current result with the last successful load of the same page and view HTTP timings by domain. Up to 20 favorite domains can be saved even with history off.
 - **One site or everything?** Click “Проверить популярные сайты” (Check popular sites). WhyNet checks 12 well-known Russian and foreign sites, without images or video, and says whether the whole internet is down, some sites or just one. Click a site in the list to check it fully. A single silent site is never called a block.
 - **Sign-in, bot checks or video playback.** Enable “Открыть в отдельном окне” before the test and repeat the action in the browser window.
 - **Only your browser has the problem.** Click “Разобрать мой браузер”. In your browser, open **F12 → Network → All**, reload and copy all requests as HAR. Paste the record or drop a `.har` file into the comparison window. It includes instructions for Chromium and Firefox.
@@ -169,6 +173,8 @@ WhyNet checks the adapter, address and route, DNS, proxy, `hosts` file, TCP, IPv
 **“Вернуть как было”** (Undo) restores settings whose previous values were saved. It cannot reverse cache flushes, DHCP address renewal or clock adjustments.
 
 ## Reports and privacy
+
+History is off by default. When enabled it holds up to 100 checks on this PC in `%LOCALAPPDATA%\whynet\sites.json`. The file contains readable domains, timestamps, verdicts, measurements and a path hash for page matching. WhyNet skips URLs with queries, fragments or credentials, visible browser sessions and HAR analysis. Turning recording off keeps old entries. Clearing history keeps favorites.
 
 Click **“Сохранить отчёт для ИИ”**, review the preview and save the Markdown file or copy its text. The report starts with a prompt. You can attach it to a ChatGPT or Claude conversation yourself. WhyNet does not send the report automatically.
 

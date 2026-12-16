@@ -343,6 +343,19 @@ kbd { font: 500 12px var(--mono); background: var(--panel); border: 1px solid va
 .pitem:disabled:hover { background: transparent; }
 .sitesask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 20px 8px; }
 .sitesask .hint { flex: 1 1 260px; padding: 0; }
+.history { margin: 8px 20px; overflow-wrap: anywhere; }
+.history .actions { margin-block: 6px; }
+.history .split { max-width: 100%; }
+.history .split button { overflow-wrap: anywhere; }
+.history-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; font-size: 14px; }
+.history-panel .udpopt { margin: 0; }
+.history-panel select { background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 7px; font: inherit; max-width: 100%; }
+.history-list { max-height: 260px; }
+.history-list .btn { padding: 0; font-size: inherit; overflow-wrap: anywhere; }
+.history-list th { position: sticky; top: 0; background: var(--bg); }
+.history-bars { display: flex; align-items: flex-end; justify-content: flex-start; gap: 6px; margin: 8px 0; border-bottom: 1px solid var(--line); background: linear-gradient(transparent 49%,var(--line) 50%,transparent 51%); }
+.history-bars span { height: 66px; flex: 1; max-width: 46px; display: flex; align-items: flex-end; justify-content: center; color: var(--muted); }
+.history-bars i { width: 100%; border-radius: 4px 4px 0 0; background: var(--accent); }
 .hint.small { font-size: 12.5px; }
 .apprec { padding: 16px 20px 20px; display: grid; gap: 12px; }
 .apprec .rec .push { margin-left: auto; }

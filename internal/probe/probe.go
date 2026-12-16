@@ -30,10 +30,11 @@ type Step struct {
 
 // Result is one full check of one site.
 type Result struct {
-	Input   string    `json:"input"`
-	Host    string    `json:"host"`
-	Started time.Time `json:"started"`
-	Steps   []Step    `json:"steps"`
+	Interactive bool      `json:"-"` // the person requested a visible browser
+	Input       string    `json:"input"`
+	Host        string    `json:"host"`
+	Started     time.Time `json:"started"`
+	Steps       []Step    `json:"steps"`
 	// Mask maps private values (public IP, computer name) to what the report shows instead.
 	Mask map[string]string `json:"-"`
 }

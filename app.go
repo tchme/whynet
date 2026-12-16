@@ -14,6 +14,8 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"whynet/internal/domain"
+	"whynet/internal/history"
 	"whynet/internal/live"
 	"whynet/internal/probe"
 	"whynet/internal/report"
@@ -38,7 +40,8 @@ type App struct {
 	pending     *update.Release
 	last        *probe.Result
 	prevSite    *report.SiteSummary // only for an explicit repeat of the same address
-	ownRec      *probe.OwnRecord    // read from the window, waiting for CompareHAR
+	history     history.Store
+	ownRec      *probe.OwnRecord // read from the window, waiting for CompareHAR
 	verdict     rules.Verdict
 
 	liveRules   []rules.Rule
@@ -95,6 +98,7 @@ func NewApp() (*App, error) {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx, a.stop = context.WithCancel(ctx) // shutdown cancels it, and every check ends through it
+	a.setupHistory()
 }
 
 // CheckUpdate returns a newer release from GitHub, or nil when there's none or GitHub can't be asked.
@@ -167,14 +171,18 @@ type VerdictView struct {
 }
 
 type CheckView struct {
-	Compare     [][3]string `json:"compare,omitempty"` // metric, before, after
-	CompareNote string      `json:"compare_note,omitempty"`
-	Host        string      `json:"host"`
-	Verdict     VerdictView `json:"verdict"`
-	Steps       []StepView  `json:"steps"`
-	Hosts       []HostView  `json:"hosts"`
-	Slow        []SlowView  `json:"slow"`
-	Own         *OwnView    `json:"own,omitempty"` // the person's own browser record, once compared
+	PublicName      bool        `json:"public_name"`
+	History         HistoryView `json:"history"`
+	CanCompareSaved bool        `json:"can_compare_saved"`
+	NotRecorded     bool        `json:"not_recorded"`
+	Compare         [][3]string `json:"compare,omitempty"` // metric, before, after
+	CompareNote     string      `json:"compare_note,omitempty"`
+	Host            string      `json:"host"`
+	Verdict         VerdictView `json:"verdict"`
+	Steps           []StepView  `json:"steps"`
+	Hosts           []HostView  `json:"hosts"`
+	Slow            []SlowView  `json:"slow"`
+	Own             *OwnView    `json:"own,omitempty"` // the person's own browser record, once compared
 }
 
 // SlowView is one file that came late or never, for the "Details" table.
@@ -316,6 +324,7 @@ func hostTone(result string) string {
 }
 
 type InfoView struct {
+	History  HistoryView       `json:"history"`
 	Steps    []StepView        `json:"steps"`
 	AppSteps []StepView        `json:"app_steps"` // the app check's steps
 	UI       map[string]string `json:"ui"`
@@ -353,7 +362,7 @@ func (a *App) Info() InfoView {
 	for i, id := range probe.AppStepIDs {
 		appSteps[i] = StepView{ID: id, Name: a.t.Steps[id].Name, Status: "wait"}
 	}
-	return InfoView{Steps: steps, AppSteps: appSteps, UI: a.t.UI, Live: a.t.Live, App: a.t.App, Version: report.Version, Browser: probe.DefaultBrowserFamily(),
+	return InfoView{History: a.historyView(a.history.Read()), Steps: steps, AppSteps: appSteps, UI: a.t.UI, Live: a.t.Live, App: a.t.App, Version: report.Version, Browser: probe.DefaultBrowserFamily(),
 		Health: a.t.Health, HealthAreas: a.healthAreas(), Sites: a.t.Sites, SiteRows: a.siteRows()}
 }
 
@@ -415,6 +424,7 @@ func (a *App) CheckInBrowser(site string) (*CheckView, error) {
 	if err != nil {
 		return nil, err
 	}
+	res.Interactive = true // also if the browser step timed out or could not start
 	return a.finishSite(res), nil
 }
 
@@ -462,17 +472,24 @@ func (a *App) finishSite(res *probe.Result) *CheckView {
 func (a *App) finishSiteWith(res *probe.Result, previous *report.SiteSummary) *CheckView {
 	v := rules.Match(a.rules, res.Facts())
 	view := a.view(res, v)
-	if previous != nil {
-		c := report.CompareSite(*previous, report.SummarizeSite(res, v), a.t)
-		view.CompareNote = c.Note
-		for _, row := range c.Rows {
-			view.Compare = append(view.Compare, [3]string{row.Label, row.Before, row.After})
-		}
-	}
+	summary := report.SummarizeSite(res, v)
+	a.recordSite(res, summary, view)
+	a.addComparison(view, summary, previous)
 	a.mu.Lock()
 	a.last, a.verdict, a.prevSite = res, v, previous
 	a.mu.Unlock()
 	return view
+}
+
+func (a *App) addComparison(view *CheckView, summary report.SiteSummary, previous *report.SiteSummary) {
+	if previous == nil {
+		return
+	}
+	c := report.CompareSite(*previous, summary, a.t)
+	view.CompareNote = c.Note
+	for _, row := range c.Rows {
+		view.Compare = append(view.Compare, [3]string{row.Label, row.Before, row.After})
+	}
 }
 
 // view is a finished check as the window shows it.
@@ -483,7 +500,7 @@ func (a *App) view(res *probe.Result, v rules.Verdict) *CheckView {
 	if tone == "" {
 		tone = "bad"
 	}
-	view := &CheckView{Host: res.Host, Verdict: VerdictView{
+	view := &CheckView{Host: res.Host, PublicName: domain.Site(res.Host), Verdict: VerdictView{
 		ID: v.ID, Title: d.Title, Tone: tone, Confidence: a.t.Confidence[v.Confidence],
 		Explain: locales.Fill(d.Explain, facts), Advice: locales.Fill(d.Advice, facts),
 	}}

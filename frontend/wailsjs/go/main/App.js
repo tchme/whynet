@@ -30,8 +30,16 @@ export function CheckUpdate() {
   return window['go']['main']['App']['CheckUpdate']();
 }
 
+export function ClearSiteHistory() {
+  return window['go']['main']['App']['ClearSiteHistory']();
+}
+
 export function CompareHAR() {
   return window['go']['main']['App']['CompareHAR']();
+}
+
+export function CompareSuccessful() {
+  return window['go']['main']['App']['CompareSuccessful']();
 }
 
 export function CopyReport(arg1, arg2) {
@@ -100,6 +108,14 @@ export function Report(arg1, arg2) {
 
 export function SaveReport(arg1, arg2) {
   return window['go']['main']['App']['SaveReport'](arg1, arg2);
+}
+
+export function SetFavorite(arg1, arg2) {
+  return window['go']['main']['App']['SetFavorite'](arg1, arg2);
+}
+
+export function SetSiteHistory(arg1) {
+  return window['go']['main']['App']['SetSiteHistory'](arg1);
 }
 
 export function StartLive(arg1, arg2, arg3) {

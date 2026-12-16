@@ -10,7 +10,7 @@ Order of work agreed on 2026-12-16. The app stays on Go + Wails: a Rust rewrite 
 | 4 | HTTP/3 (QUIC) as its own fact: browsers use it, the checks go over TCP only | done: step `quic`, verdict `tcp_cut_h3_ok`, no new dependency (`golang.org/x/net/quic` in a child process). Tested on loopback servers and live for the "ok" and "closed" facts; not seen: a network that cuts TCP and passes QUIC (needs a friend on Beeline) |
 | 5 | 1.3.0 — Compare two checks of one page | implemented locally. The person changes the connection, WhyNet never stops a program. |
 | 6 | 1.4.0 — Page diagnostics | implemented locally. Empty HTML observations, startup script priority, bounded retry outcomes and timing bars. |
-| 7 | 1.5.0 — Optional local history | previous successful checks, timing trends, favorites and deletion |
+| 7 | 1.5.0 — Optional local history | implemented locally. [Stored data and limits](history.md), successful baseline, HTTP timings, favorites and deletion |
 | 8 | 1.6.0 — Optional second network | requires a separate service and explicit consent |
 | 9 | 1.7.0 — English UI | keep diagnoses and reports in sync |
 | 10 | 2.0.0 — Independent rule updates | signed bundles and rollback, with embedded rules as fallback |

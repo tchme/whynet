@@ -14,6 +14,7 @@ import (
 // SiteSummary deliberately has no URLs, addresses, headers, raw errors or free-form page text.
 // A repeat needs only the previous measurements, never a second full network record.
 type SiteSummary struct {
+	Saved      bool                  `json:"saved,omitempty"` // selected from local history for this comparison
 	Started    time.Time             `json:"started"`
 	Verdict    rules.Verdict         `json:"verdict"`
 	Stages     map[string]SiteTiming `json:"stages"`
@@ -35,7 +36,7 @@ type SiteTiming struct {
 }
 
 func SummarizeSite(res *probe.Result, verdict rules.Verdict) SiteSummary {
-	out := SiteSummary{Started: res.Started, Verdict: verdict, Stages: map[string]SiteTiming{}}
+	out := SiteSummary{Started: res.Started, Verdict: verdict, Visible: res.Interactive, Stages: map[string]SiteTiming{}}
 	for _, s := range res.Steps {
 		switch s.ID {
 		case "dns", "tcp", "tls", "http", "browser", "res":
@@ -48,7 +49,7 @@ func SummarizeSite(res *probe.Result, verdict rules.Verdict) SiteSummary {
 			out.HTTP, _ = strconv.Atoi(s.Facts["http.status"])
 		case "browser":
 			if br, ok := s.Evidence["browser"].(probe.BrowserResult); ok {
-				out.Visible = br.Visible
+				out.Visible = out.Visible || br.Visible
 				if br.Status == "ok" {
 					out.Browser = true
 					out.DOM, out.Load = br.DomMs, br.LoadMs
@@ -91,6 +92,9 @@ func CompareSite(before, after SiteSummary, t *locales.Texts) *SiteComparison {
 		c.Note = ui["compare_modes"]
 	} else if before.Browser && after.Browser && !before.Visible && (before.Load > 0) != (after.Load > 0) {
 		c.Note = ui["compare_variable"]
+	}
+	if before.Saved {
+		c.Note = ui["compare_saved_note"] + " " + c.Note
 	}
 	row := func(key string, value func(SiteSummary) string) {
 		a, b := value(before), value(after)
