@@ -422,6 +422,7 @@ export namespace main {
 		}
 	}
 	export class SlowView {
+	    start_ms: number;
 	    file: string;
 	    kind: string;
 	    ms: number;
@@ -437,6 +438,7 @@ export namespace main {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.start_ms = source["start_ms"];
 	        this.file = source["file"];
 	        this.kind = source["kind"];
 	        this.ms = source["ms"];

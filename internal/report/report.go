@@ -21,7 +21,7 @@ import (
 
 // Version is a variable so a test build can claim to be older and a CI build can carry its commit
 // (1.2.0-4ace281): -ldflags "-X whynet/internal/report.Version=0.1.0".
-var Version = "1.3.0-dev"
+var Version = "1.4.0-dev"
 
 // cell makes text safe inside a Markdown table cell.
 func cell(s string) string {
@@ -93,7 +93,7 @@ func SiteMarkdown(res *probe.Result, v rules.Verdict, t *locales.Texts, hide boo
 				w("| %s | %d | %d | %s |\n", cell(h.Host), h.Requests, h.Failed, cell(strings.Join(errs, ", ")))
 			}
 			if len(br.Slow) > 0 {
-				w("\n## %s\n\n%s\n|---|---|---|---|---|---|\n", r["slow"], r["slow_cols"])
+				w("\n## %s\n\n%s\n|---|---|---|---|---|---|---|\n", r["slow"], r["slow_cols"])
 				for _, f := range br.Slow {
 					var phases []string
 					for _, k := range probe.PhaseOrder {
@@ -105,7 +105,7 @@ func SiteMarkdown(res *probe.Result, v rules.Verdict, t *locales.Texts, hide boo
 					if f.Unfinished {
 						more = "+"
 					}
-					w("| %s | %s | %d%s | %s | %s | %s |\n", cell(f.URL), t.Kinds[f.Kind], f.Ms, more, t.Phases[f.Phase], strings.Join(phases, " · "), cell(f.Error))
+					w("| %s | %s | %d | %d%s | %s | %s | %s |\n", cell(f.URL), t.Kinds[f.Kind], f.StartMs, f.Ms, more, t.Phases[f.Phase], strings.Join(phases, " · "), cell(f.Error))
 				}
 			}
 		}

@@ -47,6 +47,8 @@ Every diagnosis whynet can give: how it is detected and how it is tested. Rules 
 | `bot_check` | The site turns away automated checks; a normal browser will likely open it | `br.antibot`, or TLS ok and `http.challenge` | table; live: ozon.ru (turns away any browser with a debugging port) |
 | `browser_ok` | The person's plain window loaded the page | `br.visible` and `br.status=ok` | table |
 | `page_slow` | The page shows very late or never (likely) | `br.slow_load` (> 8 s) or `br.loaded=false` | table |
+| `page_script` | Blank page with a pending script (likely) | HTTP 200, blank observation in the hidden browser and an unfinished startup script named by the HTML | `TestBlankPageWithScript` |
+| `page_blank` | Page appeared empty when observed (likely) | HTTP 200 and a blank HTML observation with no stronger diagnosis | `TestMatch`, `TestBlankPageWithScript` |
 | `all_ok` | Everything works; the problem is in the browser | TLS ok and 2xx/3xx | lab, table; live: youtube.com, github.com |
 | `unknown` | whynet can't tell; save the AI report | no other rule matched (always last); also the browser's navigation failed (`br.status=nav_failed`) for another reason while whynet's own request passed | table |
 

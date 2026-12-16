@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { segments, overviewLink, peakIndex } from './series.mjs';
+import { segments, overviewLink, peakIndex, resourceBars } from './series.mjs';
+
+test('resource bars share a clock even for overlapping files and zero duration failures', () => {
+  assert.deepEqual(resourceBars([]), []);
+  assert.deepEqual(resourceBars([{start_ms: 0, ms: 0}]), [{left: 0, width: 0}]);
+  assert.deepEqual(resourceBars([{start_ms: 250, ms: 750}, {start_ms: 0, ms: 500}]),
+    [{left: 25, width: 75}, {left: 0, width: 50}]);
+});
 
 test('gaps stay empty, including missing FPS and late samples', () => {
   assert.deepEqual(segments([0, -1, 120, 90], 5, 400, v => v),

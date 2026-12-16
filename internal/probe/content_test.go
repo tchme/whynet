@@ -74,6 +74,27 @@ func TestPageResources(t *testing.T) {
 	}
 }
 
+func TestStartupScriptPriority(t *testing.T) {
+	base, _ := url.Parse("https://example.com/")
+	pending := map[string]bool{"https://example.com/hero.jpg": false, "https://example.com/app.js": true}
+	for _, tc := range []struct {
+		html    string
+		startup bool
+	}{
+		{`<script type="module" src="/app.js?v=1"></script>`, true},
+		{`<script defer src="/app.js"></script>`, true},
+		{`<script async src="/app.js"></script>`, false},
+		{`<script nomodule src="/app.js"></script>`, false},
+		{`<script type="application/json" src="/app.js"></script>`, false},
+		{`<script src="/app.js?v=1"></script><script src="/app.js?v=2"></script>`, false},
+	} {
+		_, h := pageResources([]byte(`<img src="/hero.jpg">`+tc.html), base, pending)
+		if h == nil || h.startup != tc.startup || strings.Contains(h.Sample, "?") || (h.Sample == "https://example.com/app.js") != tc.startup {
+			t.Errorf("%s: %+v", tc.html, h)
+		}
+	}
+}
+
 // A tiny NetLog: the browser's own request is dropped, the page's requests are counted.
 const testNetlog = `{"constants":{"logEventTypes":{"REQUEST_ALIVE":2,"URL_REQUEST_START_JOB":136,"HTTP_TRANSACTION_READ_RESPONSE_HEADERS":245,"URL_REQUEST_JOB_FILTERED_BYTES_READ":150},"logSourceType":{"URL_REQUEST":1},"netError":{"ERR_CONNECTION_RESET":-101,"ERR_ABORTED":-3}},
 "events": [
@@ -259,7 +280,7 @@ func TestSlowFiles(t *testing.T) {
 		!maps.Equal(f.Phases, map[string]int64{"connect": 1500, "tls": 50, "wait": 148, "download": 1300}) {
 		t.Errorf("a.jpg: %+v", f)
 	}
-	if f := got["https://h.example/stuck.jpg"]; !f.Unfinished || f.Error != hungError || f.Ms != 10000 {
+	if f := got["https://h.example/stuck.jpg"]; !f.Unfinished || f.Error != hungError || f.Ms != 10000 || f.StartMs != 1000 {
 		t.Errorf("stuck.jpg: %+v", f)
 	}
 	if got := shortURL("https://i.example.com/236x/0a/1b/2c/0a1b2c3d4e5f60718293a4b5c6d7e8f9-very-long-name.jpg"); got != "i.example.com/236x/0a/1b/2c/0a1b2c3d4e5f60…d7e8f9-very-long-name.jpg" {

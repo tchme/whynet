@@ -132,11 +132,81 @@ func TestSameHostStall(t *testing.T) {
 			if tc.want == "content_stall" && (facts["res.stall_hosts"] != "example.com" || facts["res.failed"] != "1") {
 				t.Errorf("missing stall evidence: %v", facts)
 			}
+			if tc.unfinished {
+				wantRetry := map[int]string{-2: "failed", -1: "complete", 0: "failed", 20810: "stall", 64 << 10: "partial"}[tc.bytes]
+				if facts["res.startup_script"] != "true" || facts["res.retry"] != wantRetry || facts["res.retry_file"] != "example.com/assets/app.js" {
+					t.Errorf("retry = %v, want %s", facts, wantRetry)
+				}
+			} else if facts["res.retry"] != "" {
+				t.Fatal("retried a finished file")
+			}
 			data, err := json.Marshal(res)
 			if err != nil || strings.Contains(string(data), "v=private") {
 				t.Fatalf("sample query leaked or invalid JSON: %v", err)
 			}
 		})
+	}
+}
+
+func TestBlankPageWithScript(t *testing.T) {
+	cert, pool := labCert(t, "example.com")
+	rs, _, err := rules.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var retried atomic.Int32
+	main := serveWith(t, cert, func(w http.ResponseWriter, r *http.Request) {
+		switch r.RequestURI {
+		case "/":
+			fmt.Fprint(w, `<html><body><script type="module" src="/boot.js?v=private"></script></body></html>`)
+		case "/boot.js?v=private":
+			retried.Add(1)
+			fmt.Fprint(w, "ready()")
+		default:
+			t.Errorf("unexpected request %q", r.RequestURI)
+		}
+	})
+	l := &lab{pool: pool, routes: map[string]string{"10.0.0.1:443": main}}
+	for _, tc := range []struct {
+		name          string
+		script, blank bool
+		want          string
+	}{
+		{"empty page", false, true, "page_blank"},
+		{"script behind ten missing images", true, true, "page_script"},
+		{"nonempty page", false, false, "all_ok"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := l.env([]string{"10.0.0.1"}, nil, []string{"10.0.0.1"}, nil)
+			env.Browser = func(context.Context, string) probe.BrowserResult {
+				r := probe.BrowserResult{Status: "ok", MainResponse: true, Blank: tc.blank, DomMs: 180, LoadMs: 410, Requests: 1, Hosts: []*probe.BrowserHost{{Host: "example.com", Requests: 1}}}
+				if tc.script {
+					r.LoadMs = 0
+					for i := range 10 {
+						r.Slow = append(r.Slow, &probe.SlowFile{Host: "example.com", Kind: "image", URL: fmt.Sprintf("https://example.com/%d.jpg", i), Error: "net::ERR_FAILED"})
+					}
+					r.Slow = append(r.Slow, &probe.SlowFile{Host: "example.com", Kind: "script", URL: "https://example.com/boot.js", Ms: 9000, Unfinished: true})
+				}
+				return r
+			}
+			res, err := probe.Run(context.Background(), env, "example.com", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := res.Facts()
+			if got := rules.Match(rs, f); got.ID != tc.want {
+				t.Errorf("%s want %s: %v", got.ID, tc.want, f)
+			}
+			if tc.script && (f["res.retry"] != "complete" || f["res.retry_file"] != "example.com/boot.js") {
+				t.Errorf("script retry: %v", f)
+			}
+			if b, err := json.Marshal(res); err != nil || strings.Contains(string(b), "v=private") {
+				t.Error("private sample query in evidence")
+			}
+		})
+	}
+	if retried.Load() != 1 {
+		t.Errorf("retried %d times", retried.Load())
 	}
 }
 

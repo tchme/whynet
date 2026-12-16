@@ -211,6 +211,16 @@
   confidence: likely
   when: {res.slow: true}
 
+# The browser actually saw an empty HTML document. An unfinished script can
+# explain it, but a second request alone cannot tell why the first one hung.
+- id: page_script
+  confidence: likely
+  when: {br.blank: true, br.status: ok, http.status: "200", http.challenge: "!true", res.startup_script: true}
+
+- id: page_blank
+  confidence: likely
+  when: {br.blank: true, br.status: ok, http.status: "200", http.challenge: "!true"}
+
 # The page itself takes very long to show, or never shows.
 - id: page_slow
   confidence: likely

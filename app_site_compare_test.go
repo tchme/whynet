@@ -60,6 +60,9 @@ func TestRepeatSite(t *testing.T) {
 	if err != nil || v.Compare == nil || v.Verdict.ID != "all_ok" || a.running {
 		t.Fatalf("repeat %+v %v", v, err)
 	}
+	if v.CompareNote != a.t.UI["compare_variable"] {
+		t.Errorf("missing change in load outcome: %s", v.CompareNote)
+	}
 	md, err := a.Report("site", true)
 	if err != nil {
 		t.Fatal(err)

@@ -179,6 +179,7 @@ type CheckView struct {
 
 // SlowView is one file that came late or never, for the "Details" table.
 type SlowView struct {
+	StartMs    int64  `json:"start_ms"`
 	File       string `json:"file"` // full address without the query
 	Kind       string `json:"kind"`
 	Ms         int64  `json:"ms"`
@@ -292,7 +293,7 @@ func (a *App) slowViews(res *probe.Result) []SlowView {
 	}
 	var out []SlowView
 	for _, f := range files {
-		v := SlowView{File: f.URL, Kind: a.t.Kinds[f.Kind], Ms: f.Ms, Unfinished: f.Unfinished, Where: a.t.Phases[f.Phase]}
+		v := SlowView{File: f.URL, Kind: a.t.Kinds[f.Kind], StartMs: f.StartMs, Ms: f.Ms, Unfinished: f.Unfinished, Where: a.t.Phases[f.Phase]}
 		if f.Error != "" && f.Phase != "none" {
 			v.Where = f.Error
 		}
@@ -336,6 +337,7 @@ var tones = map[string]string{
 	"site_blocks_you": "warn", "hosts_entry": "warn", "no_such_site": "warn", "isp_dns_down": "warn", "clock_wrong": "warn",
 	"proxy_in_way": "warn", "https_intercepted": "warn", "proxy_path_broken": "warn", "sni_blocked_router": "warn", "tcp_cut_h3_ok": "warn", "unknown": "warn",
 	"content_stall": "warn", "content_blocked": "warn", "content_slow": "warn", "content_flaky": "warn", "page_slow": "warn",
+	"page_script": "warn", "page_blank": "warn",
 	"content_late_loss": "warn", "content_late_server": "warn", "content_late": "warn", "content_lossy": "warn",
 	"own_blocked": "warn", "own_blocked_ads": "warn", "own_failed": "warn", "own_late": "warn", "own_clean": "warn",
 	"dpi_conflict": "warn", "dpi_not_listed": "warn", "dpi_strategy_fails": "warn", "dpi_off": "warn",

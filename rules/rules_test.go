@@ -110,6 +110,11 @@ func TestMatch(t *testing.T) {
 		{with("br.status", "ok", "br.slow_load", "true", "br.dom_s", "12.4"), "page_slow"},
 		{with("br.status", "ok", "br.loaded", "false", "br.dom_s", "20+"), "page_slow"},
 		{with("br.loaded", "false", "res.worst", "sni"), "content_blocked"},
+		{with("br.status", "ok", "br.blank", "true"), "page_blank"},
+		{with("br.status", "ok", "br.blank", "true", "res.startup_script", "true", "res.retry_file", "example.com/app.js"), "page_script"},
+		{with("br.status", "ok", "br.blank", "true", "res.startup_script", "true", "res.stall", "true", "res.stall_hosts", "example.com"), "content_stall"},
+		{with("br.status", "ok", "br.blank", "true", "br.antibot", "true"), "bot_check"},
+		{with("br.status", "unavailable", "br.blank", "true"), "http_reached"},
 		// the site's own block page outranks timings: it already says why
 		{with("http.challenge", "true", "br.antibot", "true", "br.slow_load", "true"), "bot_check"},
 		{with("br.blocked_page", "true", "br.page_title", "Похоже, нет соединения", "br.visible", "true"), "site_blocks_you"},

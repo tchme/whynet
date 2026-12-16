@@ -265,7 +265,7 @@ type prober struct {
 	browserHosts  []*BrowserHost   // every server the browser used, failed first
 	browserFailed []string         // servers the browser could not load from
 	browserLate   []string         // servers whose files came late or never, worst first
-	pendingFiles  map[string]bool  // unfinished static files on the page host, without queries
+	pendingFiles  map[string]bool  // unfinished static files on the page host, without queries; value is true for scripts
 	browserSlow   map[string]int64 // servers the browser loaded big files from slowly -> KB/s
 }
 

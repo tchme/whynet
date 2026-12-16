@@ -51,6 +51,8 @@ type HostCheck struct {
 	BrowserOK bool   `json:"browser_ok,omitempty"`
 	Ms        int64  `json:"ms"`
 	sample    string // full URL, never reported (signed CDN links carry tokens)
+	startup   bool   // the browser and the HTML agree on a non-async script
+	complete  bool   // the sample read reached EOF on a non-empty HTTP 200 response
 }
 
 // failedResults are the outcomes that mean "this content won't load".
@@ -60,9 +62,10 @@ var failedResults = []string{"dns", "ip", "sni", "tls", "cert", "http", "stall"}
 // static file to retry on the page host, even if an icon appeared before it.
 func pageResources(body []byte, base *url.URL, pending map[string]bool) ([]*HostCheck, *HostCheck) {
 	var out []*HostCheck
-	var retry *HostCheck
+	var candidates []*HostCheck
+	byURL := map[string]*HostCheck{}
 	seen := map[string]*HostCheck{}
-	add := func(raw, kind string) {
+	record := func(raw, kind string, startup bool) {
 		if raw = strings.TrimSpace(raw); raw == "" {
 			return // a missing attribute would resolve to the page itself
 		}
@@ -76,12 +79,18 @@ func pageResources(body []byte, base *url.URL, pending map[string]bool) ([]*Host
 		if len(pending) > 0 && kind != "frame" && kind != "media" &&
 			u.Scheme == "https" && u.User == nil && (u.Port() == "" || u.Port() == "443") {
 			key := u.Scheme + "://" + u.Host + u.EscapedPath()
-			if pending[key] {
-				if retry == nil {
-					retry = &HostCheck{Host: host, Kinds: []string{kind}, Sample: key, sample: u.String()}
-				} else if key == retry.Sample && u.String() != retry.sample {
-					// The browser omits queries. Two variants cannot be told apart.
-					retry, pending = nil, nil
+			if script, found := pending[key]; found {
+				c := byURL[key]
+				if c == nil {
+					c = &HostCheck{Host: host, Kinds: []string{kind}, Sample: key, sample: u.String()}
+					byURL[key] = c
+					candidates = append(candidates, c)
+				} else if c.sample != u.String() {
+					// The browser omits queries. Never pick an ambiguous variant.
+					c.sample = ""
+				}
+				if script && startup {
+					c.startup, c.Kinds = true, []string{"script"}
 				}
 			}
 		}
@@ -95,10 +104,17 @@ func pageResources(body []byte, base *url.URL, pending map[string]bool) ([]*Host
 			h.Kinds = append(h.Kinds, kind)
 		}
 	}
+	add := func(raw, kind string) { record(raw, kind, false) }
 	z := html.NewTokenizer(bytes.NewReader(body))
 	for {
 		tt := z.Next()
 		if tt == html.ErrorToken {
+			var retry *HostCheck
+			for _, c := range candidates {
+				if c.sample != "" && (retry == nil || c.startup && !retry.startup) {
+					retry = c
+				}
+			}
 			return out, retry
 		}
 		if tt != html.StartTagToken && tt != html.SelfClosingTagToken {
@@ -116,7 +132,11 @@ func pageResources(body []byte, base *url.URL, pending map[string]bool) ([]*Host
 			add(attrs["src"], "image")
 			addSrcset(attrs["srcset"], "image", add)
 		case "script":
-			add(attrs["src"], "script")
+			_, async := attrs["async"]
+			_, legacy := attrs["nomodule"]
+			typ := strings.ToLower(strings.TrimSpace(attrs["type"]))
+			startup := !async && !legacy && slices.Contains([]string{"", "module", "text/javascript", "application/javascript"}, typ)
+			record(attrs["src"], "script", startup)
 		case "link":
 			switch rel := strings.ToLower(attrs["rel"]); {
 			case strings.Contains(rel, "stylesheet"):
@@ -241,6 +261,24 @@ func (p *prober) content(s *Step) {
 		}()
 	}
 	wg.Wait()
+
+	if retry != nil && retry.Host == p.host && !p.env.Markers.IsAd(retry.Host) {
+		if retry.startup {
+			s.Facts["res.startup_script"] = "true"
+		}
+		s.Facts["res.retry_file"] = shortURL(retry.Sample)
+		s.Facts["res.retry_bytes"] = strconv.FormatInt(retry.Bytes, 10)
+		switch {
+		case retry.complete:
+			s.Facts["res.retry"] = "complete"
+		case retry.Result == "stall":
+			s.Facts["res.retry"] = "stall"
+		case retry.Result == "ok" || retry.Result == "slow":
+			s.Facts["res.retry"] = "partial"
+		default:
+			s.Facts["res.retry"] = "failed"
+		}
+	}
 
 	// What the real browser loaded fine outranks whynet's own request to the same server.
 	browserOK := map[string]bool{}
@@ -530,12 +568,13 @@ func (p *prober) fetchSample(h *HostCheck, target string, measureSpeed bool) {
 	readStart := time.Now()
 	buf := make([]byte, 32<<10)
 	for h.Bytes < sampleLimit {
-		n, err := resp.Body.Read(buf)
+		n, err := resp.Body.Read(buf[:min(int64(len(buf)), sampleLimit-h.Bytes)])
 		h.Bytes += int64(n)
 		if n > 0 {
 			last.Store(time.Now().UnixNano())
 		}
 		if err != nil {
+			h.complete = err == io.EOF && resp.StatusCode == http.StatusOK && h.Bytes > 0 && !stalled.Load()
 			if err != io.EOF && !stalled.Load() {
 				h.Result, h.Detail = "ip", "read: "+netClass(err)
 				return

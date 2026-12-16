@@ -27,6 +27,7 @@ type BrowserResult struct {
 	Title        string              `json:"title,omitempty"` // the page title the browser ended on
 	text         string              // start of the page's visible text: matched against markers, never reported (may be personal)
 	Visible      bool                `json:"visible,omitempty"`
+	Blank        bool                `json:"blank,omitempty"`   // observed in a rendered HTML document, never inferred from a missing measurement
 	DomMs        int64               `json:"dom_ms,omitempty"`  // navigation to "page parsed and shown"; 0: never
 	LoadMs       int64               `json:"load_ms,omitempty"` // navigation to the load event; 0: never
 	Requests     int                 `json:"requests"`
@@ -43,7 +44,8 @@ type fileSeen struct {
 
 // SlowFile is one file of the page that came late, never came or failed: the thing to name, not just its server.
 type SlowFile struct {
-	URL        string           `json:"url"` // without the query: signed links carry tokens
+	StartMs    int64            `json:"start_ms"` // from the first observed page request
+	URL        string           `json:"url"`      // without the query: signed links carry tokens
 	Host       string           `json:"host"`
 	IP         string           `json:"ip,omitempty"`
 	Kind       string           `json:"kind"` // image, script, style, font, media
@@ -131,22 +133,30 @@ func (p *prober) browser(s *Step) {
 	r.Slow = slices.DeleteFunc(slices.Clone(r.Slow), func(f *SlowFile) bool {
 		return isUnder(f.Host, p.env.Markers.BrowserOwn) || p.env.Markers.IsAd(f.Host) || firstIn(f.URL, p.env.Markers.LateNoise) != ""
 	})
+	// Pick retry candidates before cutting the table. A row of failed thumbnails
+	// must not hide an unfinished script from the sample check.
+	for _, f := range r.Slow {
+		if f.Host == p.host && f.Unfinished && f.Kind != "media" && (f.Error == "" || f.Error == hungError) {
+			if p.pendingFiles == nil {
+				p.pendingFiles = make(map[string]bool)
+			}
+			p.pendingFiles[f.URL] = f.Kind == "script"
+		}
+	}
 	r.Slow = r.Slow[:min(len(r.Slow), maxSlow)]
 	s.Evidence["browser"] = r
 	p.browserHosts = r.Hosts
 	s.Facts["br.requests"] = strconv.Itoa(r.Requests)
+	if r.Blank && !r.Visible {
+		s.Facts["br.blank"] = "true"
+		s.Status = "warn"
+	}
 	// Files that came late or never, while the rest of their server's files came (one image stuck
 	// in a feed): the worst one is named. Other errors are the failures below.
 	var late []string
 	for _, f := range r.Slow {
 		if f.Error != "" && f.Error != hungError {
 			continue
-		}
-		if f.Host == p.host && f.Unfinished && f.Kind != "media" {
-			if p.pendingFiles == nil {
-				p.pendingFiles = make(map[string]bool)
-			}
-			p.pendingFiles[f.URL] = true
 		}
 		if slices.Contains(late, f.Host) {
 			continue
@@ -510,6 +520,10 @@ var lateKinds = []string{"image", "script", "style", "font", "media"}
 // slow lists the files that failed, never answered or took lateAfter or longer, failed first.
 // Call it after result() has marked the hung requests.
 func (a *cdpAgg) slow() []*SlowFile {
+	if len(a.order) == 0 {
+		return nil
+	}
+	first := a.reqs[a.order[0]].start
 	// HTTP/2 sends every file of a server over one connection: the files queued behind
 	// a connect that took seconds show the wait as "queue". Blame the server's slowest connect.
 	type phase struct {
@@ -518,6 +532,7 @@ func (a *cdpAgg) slow() []*SlowFile {
 	}
 	slowNet := map[string]phase{}
 	for _, r := range a.reqs {
+		first = min(first, r.start)
 		ph := r.phases(r.end)
 		for _, k := range []string{"dns", "connect", "tls"} {
 			if ph[k] > slowNet[r.host].ms {
@@ -538,7 +553,7 @@ func (a *cdpAgg) slow() []*SlowFile {
 		if !slices.Contains(lateKinds, kind) || r.aborted || r.failed == "" && (kind == "media" || secs < lateAfter) {
 			continue
 		}
-		f := &SlowFile{URL: noQuery(r.url), Host: r.host, IP: r.ip, Kind: kind, Ms: int64(secs * 1000),
+		f := &SlowFile{URL: noQuery(r.url), Host: r.host, IP: r.ip, Kind: kind, StartMs: int64((r.start - first) * 1000), Ms: max(0, int64(secs*1000)),
 			Unfinished: !r.done, Error: r.failed, Phases: r.phases(end)}
 		f.Phase = mainPhase(f.Phases)
 		switch {
@@ -792,13 +807,26 @@ loop:
 			break loop
 		}
 	}
-	// The title and the start of the visible text, to recognise a site's own block pages.
-	title, text := "", ""
-	if raw, err := call("Runtime.evaluate", map[string]any{"returnByValue": true,
-		"expression": "[document.title, (document.body && document.body.innerText || '').slice(0, 3000)]"}); err == nil {
-		var ev struct{ Result struct{ Value []string } }
-		if json.Unmarshal(raw, &ev) == nil && len(ev.Result.Value) == 2 {
-			title, text = ev.Result.Value[0], ev.Result.Value[1]
+	// A text-free canvas, image, sign-in form or embedded page is not an empty document.
+	// Only the flag is exported. As before, visible text is for local marker matching.
+	const inspectPage = `(() => {
+		const body = document.body, text = body?.innerText || "";
+		const blank = !!body && document.contentType === "text/html" &&
+			location.protocol === "https:" && document.readyState !== "loading" &&
+			!text.trim() && !body.querySelector("img,svg,video,audio,canvas,iframe,object,embed,form,input,button,textarea,select") &&
+			getComputedStyle(body).backgroundImage === "none" && getComputedStyle(document.documentElement).backgroundImage === "none";
+		return {title:document.title, text:text.slice(0,3000), blank};
+	})()`
+	var page struct {
+		Title, Text string
+		Blank       bool
+	}
+	if raw, err := call("Runtime.evaluate", map[string]any{"returnByValue": true, "expression": inspectPage}); err == nil {
+		var ev struct {
+			Result struct{ Value json.RawMessage }
+		}
+		if json.Unmarshal(raw, &ev) == nil {
+			_ = json.Unmarshal(ev.Result.Value, &page)
 		}
 	}
 	session = ""
@@ -808,7 +836,7 @@ loop:
 	agg.lastTs += time.Since(lastEvent).Seconds()
 	res = agg.result()
 	res.Browser = filepath.Base(exe)
-	res.Title, res.text = title, text
+	res.Title, res.text, res.Blank = page.Title, page.Text, page.Blank
 	if !domAt.IsZero() {
 		res.DomMs = domAt.Sub(navStart).Milliseconds()
 	}

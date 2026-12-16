@@ -227,6 +227,7 @@ health: health.Run(ctx, markers, onStep) -> Result{Steps per area}
 | `br.requests` / `br.failed` | requests the page made / that failed (cancelled ones and `ERR_ABORTED` excluded) |
 | `br.problem`, `br.failed_hosts`, `br.worst` | true / up to 3 servers / reset, timeout, dns, refused, eof, cert, tls, quic, other. Ads don't count; nor does a server whose only failures are silent requests while others succeeded |
 | `br.dom_s` / `br.loaded` / `br.slow_load` | seconds until the page showed ("20+" if never) / false when it never showed / true over 8 s |
+| `br.blank` | true only when the hidden browser observed an HTML body with no rendered text, common media, controls or document background image at the end of the run. A missing observation never sets it. CSS-only artwork and delayed scripts can still change the page. |
 | `br.antibot` | true: the automated browser got the site's block page (anti-bot check, "turn off VPN") |
 | `br.blocked_page` / `br.page_title` | true: the plain window got such a page / its title |
 | `br.visible` | true: the person used a visible window |
@@ -236,6 +237,8 @@ health: health.Run(ctx, markers, onStep) -> Result{Steps per area}
 | `res.browser_dead` | true: every server the browser failed on is a name neither DNS knows (`gone`): dead links in the page |
 | `res.problem`, `res.worst`, `res.failed_hosts` | true / dns, ip, sni, tls, cert, http, stall (worst first) / up to 3 |
 | `res.stall`, `res.stall_hosts` | true / servers that froze before 64 KB (the "16 KB" pattern) |
+| `res.startup_script` | true if an unfinished script matched a non-async script in the HTML. This is a candidate for a startup dependency, not proof of execution order. |
+| `res.retry_file`, `res.retry_bytes`, `res.retry` | short address without query, sampled bytes and outcome of the single retry on the page host. Only nonempty HTTP 200 responses read through EOF count as `complete`. Other outcomes are `stall`, `partial` (including a sample capped at 512 KiB) and `failed`. |
 | `res.lossy`, `res.lossy_hosts` | true / servers where 2+ of 5 ping tries lost a packet (a try 800 ms+ slower than the best: Windows resends a lost connect after 1 s) |
 | `res.lossy_lost`, `res.lossy_tries` | the worst such server's lost tries / tries |
 | `res.late_lossy` | true: a server from `br.late_hosts` is lossy |

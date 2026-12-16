@@ -26,6 +26,7 @@ type SiteSummary struct {
 	Requests   int                   `json:"requests,omitempty"`
 	Failed     int                   `json:"failed,omitempty"`
 	StallBytes int64                 `json:"stall_bytes,omitempty"`
+	Retry      string                `json:"retry,omitempty"`
 }
 
 type SiteTiming struct {
@@ -55,6 +56,7 @@ func SummarizeSite(res *probe.Result, verdict rules.Verdict) SiteSummary {
 				}
 			}
 		case "res":
+			out.Retry = s.Facts["res.retry"]
 			if s.Facts["res.stall"] == "true" {
 				hosts, _ := s.Evidence["hosts"].([]*probe.HostCheck)
 				for _, h := range hosts {
@@ -87,6 +89,8 @@ func CompareSite(before, after SiteSummary, t *locales.Texts) *SiteComparison {
 	c := &SiteComparison{Note: ui["compare_hint"]}
 	if before.Visible != after.Visible || before.HAR != after.HAR {
 		c.Note = ui["compare_modes"]
+	} else if before.Browser && after.Browser && !before.Visible && (before.Load > 0) != (after.Load > 0) {
+		c.Note = ui["compare_variable"]
 	}
 	row := func(key string, value func(SiteSummary) string) {
 		a, b := value(before), value(after)
@@ -155,6 +159,12 @@ func CompareSite(before, after SiteSummary, t *locales.Texts) *SiteComparison {
 			return ""
 		}
 		return fmt.Sprintf("%d / %d", s.Failed, s.Requests)
+	})
+	row("retry", func(s SiteSummary) string {
+		if s.Retry == "" {
+			return ""
+		}
+		return ui["compare_retry_"+s.Retry]
 	})
 	if before.StallBytes > 0 || after.StallBytes > 0 {
 		row("stall", func(s SiteSummary) string {

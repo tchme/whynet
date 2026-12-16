@@ -4,7 +4,7 @@ import '@fontsource/golos-text/600.css';
 import '@fontsource/jetbrains-mono/400.css';
 import './style.css';
 import { icon, landscape, logo } from './art';
-import { segments, overviewLink, peakIndex } from './series.mjs';
+import { segments, overviewLink, peakIndex, resourceBars } from './series.mjs';
 
 import { Info, Check, RepeatSiteCheck, CheckInBrowser, FinishBrowser, Report, SaveReport, CopyReport, CheckUpdate, Update,
   StartLive, FinishLive, CancelLive, MarkLag, ReadHAR, PasteHAR, ReadHARFile, PickHAR, CompareHAR,
@@ -165,16 +165,24 @@ const shortFile = f => { f = f.replace(/^https?:\/\//, ''); return f.length > 70
 function slowHTML() {
   const ui = state.ui;
   if (!state.slow.length) return '';
-  const rows = state.slow.map(f => `<tr>
+  const bars = resourceBars(state.slow);
+  const rows = state.slow.map((f, index) => {
+    const bar = bars[index], duration = num(f.ms / 1000) + (f.unfinished ? '+' : '');
+    const label = fill(ui.timeline_file, { start: num(f.start_ms / 1000), duration });
+    return `<tr>
       <td class="host" title="${esc(f.file)}">${esc(shortFile(f.file))}</td>
       <td>${esc(f.kind)}</td>
-      <td class="num">${num(f.ms / 1000)}${f.unfinished ? '+' : ''} ${esc(ui.sec)}</td>
+      <td class="num"><div class="resource-bar" title="${esc(label)}" role="img" aria-label="${esc(label)}">
+        <span class="track"><i class="${f.unfinished ? 'pending' : ''}" style="left:${bar.left}%;width:${bar.width}%"></i></span>
+        ${duration} ${esc(ui.sec)}</div></td>
       <td>${esc(f.where)}</td>
       <td class="num">${pingCell(f)}</td>
-    </tr>`).join('');
+    </tr>`;
+  }).join('');
   return `<div class="details-title">${esc(ui.slow_title)}</div>
+    <div class="muted small">${esc(ui.timeline_hint)}</div>
     <div class="table-wrap"><table class="hosts">
-      <thead><tr><th>${esc(ui.col_file)}</th><th>${esc(ui.col_kind)}</th><th class="num">${esc(ui.col_time)}</th>
+      <thead><tr><th>${esc(ui.col_file)}</th><th>${esc(ui.col_kind)}</th><th>${esc(ui.timeline)}</th>
         <th>${esc(ui.col_where)}</th><th class="num">${esc(ui.col_server_ping)}</th></tr></thead>
       <tbody>${rows}</tbody></table></div>`;
 }

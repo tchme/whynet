@@ -1,3 +1,10 @@
+// All resource bars use the same zero and end time. The order stays the
+// browser's (failed first), so the chart and the details never diverge.
+export function resourceBars(files) {
+  const end = Math.max(1, ...files.map(f => f.start_ms + f.ms));
+  return files.map(f => ({ left: f.start_ms / end * 100, width: f.ms / end * 100 }));
+}
+
 // Negative samples mean no response or a game in the background. Never join across a gap.
 export function segments(values, count, width, y) {
   const parts = [];
