@@ -534,6 +534,8 @@ export namespace main {
 		}
 	}
 	export class CheckView {
+	    provider?: string;
+	    remote?: string;
 	    public_name: boolean;
 	    history: HistoryView;
 	    can_compare_saved: boolean;
@@ -553,6 +555,8 @@ export namespace main {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.provider = source["provider"];
+	        this.remote = source["remote"];
 	        this.public_name = source["public_name"];
 	        this.history = this.convertValues(source["history"], HistoryView);
 	        this.can_compare_saved = source["can_compare_saved"];

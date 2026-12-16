@@ -115,6 +115,9 @@ func (a *App) CompareSuccessful() (*CheckView, error) {
 	a.addComparison(view, summary, prev)
 	a.mu.Lock()
 	a.prevSite = prev
+	if a.remote != nil {
+		view.Remote = report.SecondText(*a.remote, a.t)
+	}
 	a.mu.Unlock()
 	return view, nil
 }

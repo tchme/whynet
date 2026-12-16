@@ -7,7 +7,7 @@ import { icon, landscape, logo } from './art';
 import { segments, overviewLink, peakIndex, resourceBars, responseBars } from './series.mjs';
 
 import { Info, Check, RepeatSiteCheck, CheckInBrowser, FinishBrowser, Report, SaveReport, CopyReport, CheckUpdate, Update,
-  SetSiteHistory, SetFavorite, ClearSiteHistory, CompareSuccessful,
+  SetSiteHistory, SetFavorite, ClearSiteHistory, CompareSuccessful, SecondNetwork,
   StartLive, FinishLive, CancelLive, MarkLag, ReadHAR, PasteHAR, ReadHARFile, PickHAR, CompareHAR,
   ListPrograms, RecordApp, FinishApp, CancelApp, FitWindow, CheckHealth, FixHealth, UndoHealth, CheckSites, StopSites } from '../wailsjs/go/main/App';
 import { EventsOn, OnFileDrop, WindowGetSize, WindowSetDarkTheme, WindowSetLightTheme } from '../wailsjs/runtime/runtime';
@@ -57,13 +57,14 @@ const state = {
   health: freshHealth(),
   sites: freshSites(),
   history: {}, historyOpen: false, historyFilter: '', historyBusy: false, savedAvailable: false, notRecorded: false,
+  provider: '', remote: '', remoteError: '', remoteBusy: false,
 };
 
 // What the AI report buttons ask for: the sites list has its own report, a site's result another.
 const reportKind = () => state.mode === 'site' && state.sites.shown ? 'sites' : state.mode;
 
 function checkBusy() {
-  return state.historyBusy || state.phase === 'running' || state.sites.phase === 'running' || liveBusy() || ['recording', 'checking'].includes(state.app.phase) || healthBusy() || !!state.ownModal;
+  return state.remoteBusy || state.historyBusy || state.phase === 'running' || state.sites.phase === 'running' || liveBusy() || ['recording', 'checking'].includes(state.app.phase) || healthBusy() || !!state.ownModal;
 }
 
 function updateHTML() {
@@ -108,11 +109,26 @@ function rightHTML() {
   const pinned = state.history.favorites?.includes(state.host);
   const favorite = !state.publicName ? '' : `<button class="btn sm" data-act="favorite" aria-pressed="${!!pinned}" data-host="${esc(state.host)}">${pinned ? '★' : '☆'} ${esc(pinned ? ui.favorite_remove : ui.favorite_add)}</button>`;
   const message = state.history.error || (state.notRecorded ? ui.history_skip : '');
-  const tools = `<div class="actions">${saved}${favorite}</div>${message ? `<p class="small">${esc(message)}</p>` : ''}`;
+  const second = !state.provider || state.remote ? '' : `<button class="btn sm" data-act="second">${esc(state.remoteBusy ? ui.second_busy : ui.second_action)}</button>`;
+  const tools = `<div class="actions">${saved}${favorite}${second}</div>${message ? `<p class="small">${esc(message)}</p>` : ''}
+    ${state.remote || state.remoteError ? `<p role="status" class="small"><strong>${esc(ui.second_title)}</strong><br>${esc(state.remote || state.remoteError)}</p>` : ''}`;
   return verdictCard(state.verdict, `${repeat}${tools}${health}${back}<div class="deeper"><div class="deeper-cap">${esc(ui.deeper)}</div><div class="actions">
         <button class="btn sm" data-act="own">${esc(ui.own_open)}</button>
         <button class="btn sm" data-act="in-browser">${esc(ui.in_browser)}</button>
       </div></div>`);
+}
+
+async function compareNetwork() {
+  const { host, provider, ui } = state;
+  if (!provider || checkBusy() || state.updating) return;
+  if (!await confirmAction('second-consent', ui.second_title, fill(ui.second_consent, {host, provider}), ui.second_accept)) return;
+  if (checkBusy() || state.updating || state.host !== host || state.provider !== provider) return;
+  state.remoteBusy = true;
+  state.remoteError = '';
+  render();
+  try { state.remote = await SecondNetwork(host, provider); }
+  catch (err) { state.remoteError = err?.message ?? String(err); }
+  finally { state.remoteBusy = false; render(); }
 }
 
 async function changeHistory(change, kind) {
@@ -1192,6 +1208,7 @@ function render() {
     + (state.modal ? modalHTML() : '') + (state.ownModal ? ownModalHTML() : '');
   restore();
   const busy = state.updating || checkBusy();
+  if (state.remoteBusy) for (const button of out.querySelectorAll('button')) button.disabled = true;
   checkBtn.disabled = busy;
   input.setAttribute('aria-label', live ? state.L.placeholder : app ? state.A.placeholder : state.ui.site_title);
   input.disabled = (live || app) && busy;
@@ -1312,12 +1329,13 @@ function confirmAction(id, title, description, label) {
 }
 
 async function startCheck(site, visible, repeat = false) {
-  if (!site || state.historyBusy || state.phase === 'running' || state.sites.phase === 'running' || $('browser-consent')) return;
+  if (!site || state.remoteBusy || state.historyBusy || state.phase === 'running' || state.sites.phase === 'running' || $('browser-consent')) return;
   const ui = state.ui;
   if (visible && !await confirmAction('browser-consent', ui.browser_consent_title, ui.browser_consent_risk, ui.browser_consent_open)) return;
   const prior = repeat && state.phase === 'done' ? {
     host: state.host, public_name: state.publicName, verdict: state.verdict, steps: state.steps, hosts: state.hosts, slow: state.slow, own: state.own,
     compare: state.comparison?.rows, compare_note: state.comparison?.note,
+    provider: state.provider, remote: state.remote,
     history: state.history, can_compare_saved: state.savedAvailable, not_recorded: state.notRecorded,
   } : null;
   state.repeating = repeat;
@@ -1348,6 +1366,7 @@ function running(site, visible) {
 
 function showView(view) {
   Object.assign(state, { phase: 'done', host: view.host, publicName: view.public_name, verdict: view.verdict, steps: view.steps,
+    provider: view.provider || '', remote: view.remote || '', remoteError: '',
     history: view.history || state.history, savedAvailable: !!view.can_compare_saved, notRecorded: !!view.not_recorded,
     hosts: view.hosts || [], slow: view.slow || [], own: view.own || null,
     comparison: view.compare ? { rows: view.compare, note: view.compare_note } : null });
@@ -1443,6 +1462,7 @@ out.addEventListener('click', async e => {
   }
   else if (act === 'favorite') changeHistory(() => SetFavorite(el.dataset.host, !state.history.favorites?.includes(el.dataset.host)));
   else if (act === 'compare-saved') changeHistory(() => CompareSuccessful(), 'compare');
+  else if (act === 'second') compareNetwork();
   else if (act === 'history-pick') { input.value = el.dataset.host; input.focus(); }
   else if (act === 'in-browser') startCheck(input.value.trim() || state.host, true);
   else if (act === 'own') { state.ownModal = { tab: state.browser, status: '', msg: '' }; render(); }

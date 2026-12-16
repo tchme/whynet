@@ -70,6 +70,8 @@ WhyNet проверяет адаптер, адрес и маршрут, DNS, п�
 
 ## Отчёт и приватность
 
+**Проверка из другой сети** выключена, пока не настроен [свой сервер сводок](docs/second-network.md). После отдельного подтверждения WhyNet получает один общий файл и ищет домен на этом ПК. Сервер видит IP, но не получает адрес проверяемого сайта и отчёт. Замер главной страницы из одной сети не доказывает, что сайт работает у всех.
+
 История по умолчанию выключена. Если её включить, WhyNet хранит на этом ПК до 100 результатов в `%LOCALAPPDATA%\whynet\sites.json`. В файле видны домены, время, диагнозы и замеры. Для сопоставления страниц сохраняется хеш пути. Ссылки с параметрами, фрагментом или данными входа, проверки в видимом окне и анализ HAR пропускаются. Отключение записи сохраняет старые результаты. «Очистить историю» удаляет их и оставляет избранное.
 
 Нажми **«Сохранить отчёт для ИИ»**, проверь содержимое и сохрани Markdown-файл или скопируй текст. В начале отчёта уже есть вопрос для ИИ. Если хочешь, прикрепи файл к чату с ChatGPT или Claude. WhyNet сам отчёт не отправляет.
@@ -173,6 +175,8 @@ WhyNet checks the adapter, address and route, DNS, proxy, `hosts` file, TCP, IPv
 **“Вернуть как было”** (Undo) restores settings whose previous values were saved. It cannot reverse cache flushes, DHCP address renewal or clock adjustments.
 
 ## Reports and privacy
+
+**Second network** is off until you configure [your own status server](docs/second-network.md). After you confirm, WhyNet downloads a common file and looks up the site on this PC. The server sees the client's IP. It receives neither the checked domain nor the report. One network's response to a root request cannot establish global availability.
 
 History is off by default. When enabled it holds up to 100 checks on this PC in `%LOCALAPPDATA%\whynet\sites.json`. The file contains readable domains, timestamps, verdicts, measurements and a path hash for page matching. WhyNet skips URLs with queries, fragments or credentials, visible browser sessions and HAR analysis. Turning recording off keeps old entries. Clearing history keeps favorites.
 

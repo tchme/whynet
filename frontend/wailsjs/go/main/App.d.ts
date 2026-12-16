@@ -58,6 +58,8 @@ export function Report(arg1:string,arg2:boolean):Promise<string>;
 
 export function SaveReport(arg1:string,arg2:boolean):Promise<string>;
 
+export function SecondNetwork(arg1:string,arg2:string):Promise<string>;
+
 export function SetFavorite(arg1:string,arg2:boolean):Promise<main.HistoryView>;
 
 export function SetSiteHistory(arg1:boolean):Promise<main.HistoryView>;

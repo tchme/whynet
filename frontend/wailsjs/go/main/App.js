@@ -110,6 +110,10 @@ export function SaveReport(arg1, arg2) {
   return window['go']['main']['App']['SaveReport'](arg1, arg2);
 }
 
+export function SecondNetwork(arg1, arg2) {
+  return window['go']['main']['App']['SecondNetwork'](arg1, arg2);
+}
+
 export function SetFavorite(arg1, arg2) {
   return window['go']['main']['App']['SetFavorite'](arg1, arg2);
 }

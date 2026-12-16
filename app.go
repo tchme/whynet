@@ -19,6 +19,7 @@ import (
 	"whynet/internal/live"
 	"whynet/internal/probe"
 	"whynet/internal/report"
+	"whynet/internal/second"
 	"whynet/internal/update"
 	"whynet/locales"
 	"whynet/rules"
@@ -41,6 +42,8 @@ type App struct {
 	last        *probe.Result
 	prevSite    *report.SiteSummary // only for an explicit repeat of the same address
 	history     history.Store
+	statusFeed  *second.Source
+	remote      *second.Observation
 	ownRec      *probe.OwnRecord // read from the window, waiting for CompareHAR
 	verdict     rules.Verdict
 
@@ -99,6 +102,7 @@ func NewApp() (*App, error) {
 func (a *App) startup(ctx context.Context) {
 	a.ctx, a.stop = context.WithCancel(ctx) // shutdown cancels it, and every check ends through it
 	a.setupHistory()
+	a.statusFeed = second.Configure(os.Getenv("WHYNET_STATUS_URL"))
 }
 
 // CheckUpdate returns a newer release from GitHub, or nil when there's none or GitHub can't be asked.
@@ -171,6 +175,8 @@ type VerdictView struct {
 }
 
 type CheckView struct {
+	Provider        string      `json:"provider,omitempty"`
+	Remote          string      `json:"remote,omitempty"`
 	PublicName      bool        `json:"public_name"`
 	History         HistoryView `json:"history"`
 	CanCompareSaved bool        `json:"can_compare_saved"`
@@ -477,6 +483,7 @@ func (a *App) finishSiteWith(res *probe.Result, previous *report.SiteSummary) *C
 	a.addComparison(view, summary, previous)
 	a.mu.Lock()
 	a.last, a.verdict, a.prevSite = res, v, previous
+	a.remote = nil
 	a.mu.Unlock()
 	return view
 }
@@ -510,6 +517,9 @@ func (a *App) view(res *probe.Result, v rules.Verdict) *CheckView {
 	view.Hosts = a.hostViews(res)
 	view.Slow = a.slowViews(res)
 	view.Own = a.ownView(res)
+	if view.PublicName {
+		view.Provider = a.statusFeed.Provider()
+	}
 	return view
 }
 
@@ -537,7 +547,7 @@ func (a *App) report(kind string, hide bool) (md, name string) {
 	case kind == "live" && a.lastLive != nil:
 		return report.LiveMarkdown(a.lastLive, a.liveVerdict, a.t, hide, a.prevLive), report.LiveFileName(a.lastLive)
 	case kind == "site" && a.last != nil:
-		return report.SiteMarkdown(a.last, a.verdict, a.t, hide, a.prevSite), report.FileName(a.last)
+		return report.SiteMarkdown(a.last, a.verdict, a.t, hide, a.prevSite, a.remote), report.FileName(a.last)
 	}
 	return "", ""
 }

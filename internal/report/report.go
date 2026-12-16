@@ -15,13 +15,14 @@ import (
 	"unicode/utf8"
 
 	"whynet/internal/probe"
+	"whynet/internal/second"
 	"whynet/locales"
 	"whynet/rules"
 )
 
 // Version is a variable so a test build can claim to be older and a CI build can carry its commit
 // (1.2.0-4ace281): -ldflags "-X whynet/internal/report.Version=0.1.0".
-var Version = "1.5.0-dev"
+var Version = "1.6.0-dev"
 
 // cell makes text safe inside a Markdown table cell.
 func cell(s string) string {
@@ -37,11 +38,11 @@ func FileName(res *probe.Result) string {
 // Markdown renders a site report. URL fields and URL details in diagnostics are
 // masked on export only. The original result can still be used for a raw export.
 func Markdown(res *probe.Result, v rules.Verdict, t *locales.Texts, hide bool) string {
-	return SiteMarkdown(res, v, t, hide, nil)
+	return SiteMarkdown(res, v, t, hide, nil, nil)
 }
 
 // SiteMarkdown includes previous measurements only for a deliberate comparison.
-func SiteMarkdown(res *probe.Result, v rules.Verdict, t *locales.Texts, hide bool, previous *SiteSummary) string {
+func SiteMarkdown(res *probe.Result, v rules.Verdict, t *locales.Texts, hide bool, previous *SiteSummary, remote *second.Observation) string {
 	facts := res.Facts()
 	d := t.Diagnoses[v.ID]
 	r := t.Report
@@ -65,6 +66,10 @@ func SiteMarkdown(res *probe.Result, v rules.Verdict, t *locales.Texts, hide boo
 		w("- %s\n", r["privacy_site_urls"])
 	}
 	data := map[string]any{"verdict": v, "check": res}
+	if remote != nil && remote.Host == res.Host {
+		w("\n## %s\n\n%s\n", t.UI["second_title"], SecondText(*remote, t))
+		data["second_network"] = remote
+	}
 	if previous != nil {
 		c := CompareSite(*previous, SummarizeSite(res, v), t)
 		w("\n## %s\n\n", t.Live["compare_title"])
