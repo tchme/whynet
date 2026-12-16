@@ -29,6 +29,7 @@ func SitesMarkdown(res *probe.SitesResult, v rules.Verdict, sites map[string]rul
 	w("## %s\n\n", r["summary"])
 	w("- %s: %s\n", r["time"], res.Started.Format("2006-01-02 15:04:05 -07:00"))
 	w("- %s: **%s** (%s). %s\n", r["verdict"], d.Title, t.Confidence[v.Confidence], locales.Fill(d.Explain, facts))
+	w("- %s: %s\n", t.UI["rules_name"], ruleLabel(t, v.Revision))
 	w("- %s: %s\n", r["advice"], locales.Fill(d.Advice, facts))
 	// The zapret lists are looked up per site: the line in the summary points to the table.
 	env := maps.Clone(facts)

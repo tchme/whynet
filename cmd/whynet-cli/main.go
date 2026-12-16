@@ -14,6 +14,7 @@ import (
 	"whynet/internal/etw"
 	"whynet/internal/probe"
 	"whynet/internal/report"
+	"whynet/internal/rulepack"
 	"whynet/locales"
 	"whynet/rules"
 )
@@ -80,10 +81,11 @@ func main() {
 }
 
 func run(site string, asJSON, save, hide, browser bool) error {
-	rs, markers, err := rules.Load()
+	store, markers, err := rulepack.Open()
 	if err != nil {
 		return err
 	}
+	rs := store.Load(time.Now()).Site
 	t, err := locales.Load(*language)
 	if err != nil {
 		return err

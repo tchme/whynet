@@ -8,12 +8,12 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
 	"whynet/internal/domain"
+	"whynet/internal/localfile"
 	"whynet/internal/probe"
 	"whynet/internal/report"
 )
@@ -175,43 +175,22 @@ func (s Store) Favorite(host string, add bool) (Data, error) {
 // Reload under the cross-process lock. A second window cannot resurrect cleared
 // checks or overwrite a newer setting with its cached list.
 func (s Store) change(edit func(*Data) error) (Data, error) {
-	if s.Path == "" {
-		return Data{}, os.ErrNotExist
-	}
-	dir := filepath.Dir(s.Path)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return Data{}, err
-	}
-	unlock, err := lock(s.Path + ".lock")
-	if err != nil {
-		return Data{}, err
-	}
-	defer unlock()
-	d, err := s.Read()
-	if err != nil {
-		return Data{}, err
-	}
-	if err := edit(&d); err != nil {
-		return Data{}, err
-	}
-	b, err := json.Marshal(d)
-	if err != nil || len(b) > maxBytes {
-		return Data{}, ErrInvalid
-	}
-	f, err := os.CreateTemp(dir, "sites-*.tmp")
-	if err != nil {
-		return Data{}, err
-	}
-	defer os.Remove(f.Name())
-	if _, err = f.Write(b); err == nil {
-		err = f.Sync()
-	}
-	if e := f.Close(); err == nil {
-		err = e
-	}
-	if err == nil {
-		err = os.Rename(f.Name(), s.Path)
-	}
+	var d Data
+	err := localfile.Update(s.Path, func() ([]byte, error) {
+		var err error
+		d, err = s.Read()
+		if err != nil {
+			return nil, err
+		}
+		if err := edit(&d); err != nil {
+			return nil, err
+		}
+		b, err := json.Marshal(d)
+		if err != nil || len(b) > maxBytes {
+			return nil, ErrInvalid
+		}
+		return b, nil
+	})
 	if err != nil {
 		return Data{}, err
 	}

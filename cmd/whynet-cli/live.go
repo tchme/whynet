@@ -12,20 +12,18 @@ import (
 	"whynet/internal/live"
 	"whynet/internal/probe"
 	"whynet/internal/report"
+	"whynet/internal/rulepack"
 	"whynet/locales"
 	"whynet/rules"
 )
 
 // runLive records a stability check for dur (or until Ctrl+C), then prints the verdict.
 func runLive(server string, dur time.Duration, frames, asJSON, save, hide bool) error {
-	rs, err := rules.LoadLive()
+	store, markers, err := rulepack.Open()
 	if err != nil {
 		return err
 	}
-	_, markers, err := rules.Load()
-	if err != nil {
-		return err
-	}
+	rs := store.Load(time.Now()).Live
 	t, err := locales.Load(*language)
 	if err != nil {
 		return err

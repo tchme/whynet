@@ -13,7 +13,7 @@ Order of work agreed on 2026-12-16. The app stays on Go + Wails: a Rust rewrite 
 | 7 | 1.5.0 — Optional local history | implemented locally. [Stored data and limits](history.md), successful baseline, HTTP timings, favorites and deletion |
 | 8 | 1.6.0 — Optional second network | [Code and offline tests](second-network.md) ready locally. Off until the owner sets up a separate server. |
 | 9 | 1.7.0 — English UI | implemented locally. Switch between Russian and English without repeating a check. CLI uses `-lang en`. |
-| 10 | 2.0.0 — Independent rule updates | signed bundles and rollback, with embedded rules as fallback |
+| 10 | 2.0.0 — Independent rule updates | implemented locally. [Signed bundles and rollback](rule-updates.md) with embedded fallback. No publisher key or address configured. |
 
 ### Site comparison
 
@@ -41,4 +41,4 @@ Every finding is fixed; released in 1.2.0. Fixed bugs are described in [bugs-aud
 | 12 | An unreadable HAR file shows a raw Windows error | own text | done |
 | 13 | Doc comments above the wrong functions, unused `build/darwin` | move; remove | done: comments in `internal/report`, `internal/live` and `internal/health` (the stale `editHostsFile` line), `build/darwin` removed |
 
-Needs the owner, not code: a code-signing certificate, a VPS for "down for everyone or only for you?", runs on more ISPs and on Windows 10.
+Remaining operator work includes a code-signing certificate, a second network for the optional static snapshot, a rules publisher and public key for configured builds, and tests on more ISPs and Windows 10. The default builds work offline with respect to both optional services.

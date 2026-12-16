@@ -8,6 +8,10 @@ whynet/
                            The language preference is stored in WebView localStorage. Switching languages
                            does not rerun probes or re-read the repair journal.
   internal/history/        opt-in local site summaries, capped and locked across windows (see history.md)
+  internal/localfile/      exclusive Windows lock, synced temporary file and same-directory replacement
+  app_rules.go             local rule status, explicit download, install and rollback in Help
+  internal/rulepack/       signed diagnosis sets and local revision tracking (see rule-updates.md)
+  cmd/whynet-rules/        prepare the publisher's message and verify a detached signature
   app_second.go            opt-in download of a static snapshot, exact site match and report scope
   internal/second/         snapshot format and bounded HTTPS client (see second-network.md)
   cmd/whynet-status/       one-shot snapshot publisher for the operator's separate network
@@ -159,24 +163,26 @@ whynet/
 
 ## Data flow
 
+The window and CLI select one diagnostic catalog. The [rule update format](rule-updates.md) permits a signed revision to supply the four groups below. Without a configured publisher or a valid installed revision, the catalog comes from the executable. Windows health always uses embedded rules. An operation keeps its catalog until it finishes. Saved verdicts retain their revision when redrawn or exported.
+
 ```
 input -> probe.Target -> probe.Run(ctx, Env, onStep) -> Result{Steps[{facts, evidence}], Mask}
-      -> rules.Match(rules, Result.Facts()) -> Verdict{id, confidence}
+      -> rules.Match(catalog.Site, Result.Facts()) -> Verdict{id, confidence, rule_revision?}
       -> CLI / UI text from locales by id ({fact} placeholders filled)
       -> report.Markdown(Result, Verdict, texts, hide) -> .md file
 
 stability: target -> live.Start(ctx, Env, target, onUpdate) -> Session (ticks, trace rounds, lag marks)
       -> Session.Finish -> live.Result{Facts, Links, Trace, WiFi, Lags, Spikes, Buckets, Chart, Mask}
-      -> rules.Match(rules.LoadLive(), Result.Facts) -> Verdict (live_* texts)
+      -> rules.Match(catalog.Live, Result.Facts) -> Verdict (live_* texts)
       -> report.LiveMarkdown(Result, Verdict, texts, hide, previous) -> .md file
 
 app check: exe -> probe.RecordApp(ctx, exe, done, progress) -> []AppServer (what the program went through)
       -> probe.CheckApp(ctx, Env, exe, servers, recorded, DNSCacheNames(), onStep) -> AppResult{Result, Servers}
-      -> rules.Match(rules.LoadApp(), AppResult.Facts()) -> Verdict (app_* texts)
+      -> rules.Match(catalog.App, AppResult.Facts()) -> Verdict (app_* texts)
       -> report.AppMarkdown(AppResult, Verdict, texts, hide) -> .md file
 
 popular sites: probe.RunSites(ctx, Env, onSite) -> SitesResult{Result (the shared local step), Sites[{host, zone, Check *Result}]}
-      -> rules.JudgeSites(diagnoses, rules.LoadSites(), SitesResult) -> every site's Verdict, the `sites` step appended,
+      -> rules.JudgeSites(catalog.Site, catalog.Sites, SitesResult) -> every site's Verdict, the `sites` step appended,
          and the overall Verdict (sites_* texts); a site that was not finished has no verdict of its own
       -> report.SitesMarkdown(SitesResult, Verdict, site verdicts, texts, hide) -> .md file
 

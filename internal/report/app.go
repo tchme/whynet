@@ -83,6 +83,7 @@ func AppMarkdown(res *probe.AppResult, v rules.Verdict, t *locales.Texts, hide b
 	w("- %s: %s\n", a["recorded"], locales.Fill(a["recorded_line"], map[string]string{
 		"start": res.Started.Format("2006-01-02 15:04:05 -07:00"), "seconds": strconv.Itoa(int(res.Seconds + 0.5))}))
 	w("- %s: **%s** (%s). %s\n", r["verdict"], d.Title, t.Confidence[v.Confidence], locales.Fill(d.Explain, facts))
+	w("- %s: %s\n", t.UI["rules_name"], ruleLabel(t, v.Revision))
 	w("- %s: %s\n", r["advice"], locales.Fill(d.Advice, facts))
 	writeEnv(w, t, res.Steps, facts, hide)
 	writeSteps(w, t, res.Steps)

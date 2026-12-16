@@ -1,9 +1,9 @@
-package history
+package localfile
 
 import "golang.org/x/sys/windows"
 
-// An exclusive handle is released even if the process dies.
-func lock(path string) (func(), error) {
+// Lock returns a release function. The exclusive handle is also released if the process dies.
+func Lock(path string) (func(), error) {
 	file, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err

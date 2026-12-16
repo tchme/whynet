@@ -6,7 +6,7 @@ Only the desktop site check can record visits. Recording starts off. The first e
 
 - Version 1 JSON stores `enabled`, up to 20 favorite domain names and up to 100 entries in reverse completion order. Favorites open the HTTPS root, never a saved URL.
 - An entry holds a readable ASCII domain, `page` (hex SHA-256 of the canonical host, a NUL byte and the escaped path) and a typed `report.SiteSummary`. The hash supports equality checks. Someone with the file could guess a common path and check its hash.
-- The summary contains the start time, diagnosis identifier, confidence and a limited set of numeric timings, statuses and counts. No headers, user names, content, IP addresses, report text, raw URLs or browser records are copied into it.
+- The summary contains the start time, diagnosis identifier, confidence, optional signed rule revision and a limited set of numeric timings, statuses and counts. A missing revision means built-in rules. No headers, user names, content, IP addresses, report text, raw URLs or browser records are copied into it.
 - Skip URLs containing `?`, `#` or `@`, visible browser checks even if the browser fails, HAR analysis, IP literals and names outside known public DNS suffixes. A public suffix alone cannot guarantee a public destination. Only an explicit favorite action stores a favorite.
 - Every change reloads the file under an exclusive Windows handle, syncs a temporary file in the same directory and renames it. An unreadable, malformed, incompatible or oversized (over 1 MiB) file is left in place. The check still returns its diagnosis. Close other windows and move an incompatible file aside before starting fresh.
 

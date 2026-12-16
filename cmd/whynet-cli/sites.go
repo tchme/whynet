@@ -11,6 +11,7 @@ import (
 
 	"whynet/internal/probe"
 	"whynet/internal/report"
+	"whynet/internal/rulepack"
 	"whynet/locales"
 	"whynet/rules"
 )
@@ -18,14 +19,12 @@ import (
 // runSites is the popular sites check from the console: every site of the built-in list, each row
 // printed as it ends (Ctrl+C stops and judges what was finished), then the overall verdict.
 func runSites(asJSON, save, hide bool) error {
-	rs, markers, err := rules.Load()
+	store, markers, err := rulepack.Open()
 	if err != nil {
 		return err
 	}
-	sitesRules, err := rules.LoadSites()
-	if err != nil {
-		return err
-	}
+	active := store.Load(time.Now())
+	rs, sitesRules := active.Site, active.Sites
 	t, err := locales.Load(*language)
 	if err != nil {
 		return err

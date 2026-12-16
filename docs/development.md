@@ -9,14 +9,15 @@ go install github.com/wailsapp/wails/v2/cmd/wails@latest
 wails doctor          # must report no missing dependencies
 ```
 
-WebView2 ships with Windows 11.
+WebView2 ships with Windows 11. For local race tests, add the `bin` folder of an x64 MinGW-w64 GCC distribution to the current shell's PATH and set `$env:CGO_ENABLED = "1"`. See [Windows race test setup](bugs-diagnostics.md#windows-race-tests-could-not-start-with-the-local-compiler).
 
 ## Commands
 
 ```powershell
-go test ./...                                # unit tests and the failure lab (~5 s)
+go test ./...                                # unit tests and the failure lab
+go test -race ./...                          # CI race check (requires a C compiler)
 go vet ./...
-node --test frontend/src/series.test.mjs     # graph selection and missing samples
+node --test frontend/src/series.test.mjs     # graph selection, missing samples and timing bars
 npm --prefix frontend run build              # production frontend
 go run ./cmd/whynet-cli youtube.com          # progress + verdict
 go run ./cmd/whynet-cli -lang en example.org # English output for any mode, including saved reports
@@ -42,6 +43,8 @@ Markdown reports are masked by default. `-no-hide` controls the Markdown written
 `.github/workflows/ci.yml` runs on every push and pull request on a Windows runner: the frontend test, `go vet`, `go test -race`, `wails build` (the CLI version comes from `go.mod`), opens the built window, closes it in the middle of a site check and fails if its Edge or profile folder stays (`.github/window-smoke.ps1`; it counts every whynet browser on the machine, so it is meant for the runner), then fails if the generated `frontend/wailsjs` differs from the committed files. The exe is kept as the `whynet-unreleased` artifact for 14 days and calls itself `<version>-<commit>`, so a report shows which build wrote it (the updater ignores the suffix). A local `wails build` has no such mark: Wails builds with `-buildvcs=false`; pass the same `-ldflags` as `ci.yml` when the exe goes to someone. It is not a release: releases still follow the steps below.
 
 ## Releasing
+
+For releases using optional services, check the [second-network operator guide](second-network.md) and [rules publisher guide](rule-updates.md). Default builds have no rules publisher. The second network requires explicit setup on the client.
 
 1. Bump the version in `wails.json` (`info.productVersion`) and `internal/report/report.go` (`Version`).
 2. Run Go tests and vet, check the frontend, then commit and build `whynet.exe` from that revision in a clean directory. Build `cmd/whynet-cli` for smoke tests. Keep the build SHA-256 and the results for the exact Windows version, network and VPN profiles in a separate record. Recheck applicable scenarios if the executable's bytes change.

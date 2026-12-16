@@ -14,6 +14,8 @@ export function CheckHealth():Promise<main.HealthView>;
 
 export function CheckInBrowser(arg1:string):Promise<main.CheckView>;
 
+export function CheckRuleUpdates():Promise<main.RuleView>;
+
 export function CheckSites():Promise<main.SitesView>;
 
 export function CheckUpdate():Promise<update.Release>;
@@ -38,6 +40,8 @@ export function FixHealth():Promise<main.HealthView>;
 
 export function Info():Promise<main.InfoView>;
 
+export function InstallRules(arg1:number):Promise<main.RuleView>;
+
 export function ListPrograms():Promise<Array<probe.Program>>;
 
 export function MarkLag():Promise<void>;
@@ -55,6 +59,10 @@ export function RecordApp(arg1:string,arg2:boolean):Promise<main.AppView>;
 export function RepeatSiteCheck():Promise<main.CheckView>;
 
 export function Report(arg1:string,arg2:boolean):Promise<string>;
+
+export function RollbackRules(arg1:number,arg2:number):Promise<main.RuleView>;
+
+export function RuleStatus():Promise<main.RuleView>;
 
 export function SaveReport(arg1:string,arg2:boolean):Promise<string>;
 

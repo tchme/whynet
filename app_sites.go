@@ -55,9 +55,9 @@ func (a *App) CheckSites() (*SitesView, error) {
 	}()
 
 	res := probe.RunSites(ctx, probe.DefaultEnv(a.markers), func(c probe.SiteCheck) {
-		runtime.EventsEmit(a.ctx, "site-row", a.siteRow(c))
+		runtime.EventsEmit(a.ctx, "site-row", a.siteRow(c, ""))
 	})
-	v, per := rules.JudgeSites(a.rules, a.sitesRules, res)
+	v, per := rules.JudgeSites(a.diagnoses.Site, a.diagnoses.Sites, res)
 	a.mu.Lock()
 	a.lastSites, a.sitesVerdict, a.sitesVerdicts = res, v, per
 	a.mu.Unlock()
@@ -83,14 +83,16 @@ func (a *App) siteRows() []SiteRowView {
 }
 
 // siteRow words one site by the ordinary site rules, in the few words of the list.
-func (a *App) siteRow(c probe.SiteCheck) SiteRowView {
+func (a *App) siteRow(c probe.SiteCheck, id string) SiteRowView {
 	tx := a.texts()
 	row := SiteRowView{Host: c.Host, Zone: c.Zone}
 	if c.Check == nil {
 		row.Text = tx.Sites["not_checked"]
 		return row
 	}
-	id := rules.Match(a.rules, c.Check.Facts()).ID
+	if id == "" { // A progress row has no saved verdict yet.
+		id = rules.Match(a.diagnoses.Site, c.Check.Facts()).ID
+	}
 	row.Text, row.Tone = tx.SiteRow(id), tones[id]
 	switch {
 	case id == "http_reached":
@@ -114,7 +116,7 @@ func (a *App) sitesView(res *probe.SitesResult, v rules.Verdict) *SitesView {
 		Explain: locales.Fill(d.Explain, facts), Advice: locales.Fill(d.Advice, facts),
 	}}
 	for _, c := range res.Sites {
-		view.Rows = append(view.Rows, a.siteRow(c))
+		view.Rows = append(view.Rows, a.siteRow(c, a.sitesVerdicts[c.Host].ID))
 	}
 	if len(res.Steps) > 0 {
 		view.Note = tx.Note(res.Steps[0].Facts, true)

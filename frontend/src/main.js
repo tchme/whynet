@@ -8,6 +8,7 @@ import { segments, overviewLink, peakIndex, resourceBars, responseBars } from '.
 
 import { Info, Check, RepeatSiteCheck, CheckInBrowser, FinishBrowser, Report, SaveReport, CopyReport, CheckUpdate, Update,
   SetSiteHistory, SetFavorite, ClearSiteHistory, CompareSuccessful, SecondNetwork, SetLanguage,
+  RuleStatus, CheckRuleUpdates, InstallRules, RollbackRules,
   StartLive, FinishLive, CancelLive, MarkLag, ReadHAR, PasteHAR, ReadHARFile, PickHAR, CompareHAR,
   ListPrograms, RecordApp, FinishApp, CancelApp, FitWindow, CheckHealth, FixHealth, UndoHealth, CheckSites, StopSites } from '../wailsjs/go/main/App';
 import { EventsOn, OnFileDrop, WindowGetSize, WindowSetDarkTheme, WindowSetLightTheme } from '../wailsjs/runtime/runtime';
@@ -58,14 +59,14 @@ const state = {
   sites: freshSites(),
   history: {}, historyOpen: false, historyFilter: '', historyBusy: false, savedAvailable: false, notRecorded: false,
   provider: '', remote: '', remoteError: '', remoteBusy: false,
-  lang: 'ru', translating: false,
+  lang: 'ru', translating: false, rulesBusy: false,
 };
 
 // What the AI report buttons ask for: the sites list has its own report, a site's result another.
 const reportKind = () => state.mode === 'site' && state.sites.shown ? 'sites' : state.mode;
 
 function checkBusy() {
-  return state.translating || state.remoteBusy || state.historyBusy || state.phase === 'running' || state.sites.phase === 'running' || liveBusy() || ['recording', 'checking'].includes(state.app.phase) || healthBusy() || !!state.ownModal;
+  return state.rulesBusy || state.translating || state.remoteBusy || state.historyBusy || state.phase === 'running' || state.sites.phase === 'running' || liveBusy() || ['recording', 'checking'].includes(state.app.phase) || healthBusy() || !!state.ownModal;
 }
 
 function updateHTML() {
@@ -1153,9 +1154,59 @@ function setupWindow() {
   $('help').setAttribute('aria-label', ui.help);
   $('guide').innerHTML = `<h2 id="guide-title">${esc(ui.guide)}</h2>
     ${labels.map((name, i) => `<p><b>${esc(name)}</b> · ${esc(hints[i])}</p>`).join('')}
+    <section id="rule-box" aria-live="polite"></section>
     <form method="dialog" class="actions end"><button class="btn primary">${esc(ui.close)}</button></form>`;
-  $('help').onclick = () => $('guide').showModal();
+  $('help').onclick = async () => {
+    $('guide').showModal();
+    const box = $('rule-box');
+    if (state.rulesBusy) return;
+    box.replaceChildren();
+    try { showRules(box, await RuleStatus()); }
+    catch { box.textContent = ui.rules_write_error; }
+  };
   $('hero').innerHTML = landscape() + '<h1></h1><p></p>';
+}
+
+// Opening help reads local status. Downloading and applying a revision require separate choices.
+function showRules(box, view, message = '', error = false) {
+  const { ui } = state;
+  const revision = n => n ? fill(ui.rules_revision, { n }) : ui.rules_builtin;
+  const button = (action, label) => `<button class="btn" data-rule="${action}">${esc(label)}</button>`;
+  const controls = view.provider && !checkBusy() && !state.updating;
+  box.innerHTML = `<p><b>${esc(ui.rules_name)}</b> · ${esc(revision(view.revision))}</p>
+    ${view.warning ? `<p>${esc(ui.rules_warning)}</p>` : ''}
+    ${view.offered ? `<p>${esc(fill(ui.rules_verified, { n: view.offered }))}</p>` : ''}
+    ${message ? `<p class="${error ? 'error-text' : ''}">${esc(message)}</p>` : ''}
+    ${controls ? `<div class="actions">${view.offered ? button('install', ui.rules_install) : button('check', ui.rules_check)}
+      ${view.revision ? button('rollback', ui.rules_rollback) : ''}</div>` : ''}`;
+  box.onclick = async e => {
+    const action = e.target.dataset.rule;
+    if (!action || state.rulesBusy) return;
+    const [description, label, run] = {
+      check: [fill(ui.rules_consent, { provider: view.provider }), ui.rules_download, CheckRuleUpdates],
+      install: [fill(ui.rules_install_confirm, { n: view.offered }), ui.rules_install, () => InstallRules(view.offered)],
+      rollback: [fill(ui.rules_rollback_confirm, { target: revision(view.previous) }), ui.rules_rollback,
+        () => RollbackRules(view.revision, view.previous)],
+    }[action];
+    if (!await confirmAction('rule-consent', ui.rules_name, description, label)) return;
+    state.rulesBusy = true;
+    box.textContent = action === 'check' ? ui.rules_checking : ui.rules_name;
+    render();
+    let updated = view, note, failed = false;
+    try {
+      updated = await run();
+      note = action !== 'check' ? ui.rules_applied : updated.offered ? '' : ui.rules_current;
+    } catch (err) {
+      note = err?.message ?? String(err);
+      failed = true;
+      updated = await RuleStatus().catch(() => view);
+    } finally {
+      state.rulesBusy = false;
+      render();
+    }
+    showRules(box, updated, note, failed);
+    if ($('guide').open) box.querySelector('button')?.focus();
+  };
 }
 
 function updateHeader() {
@@ -1216,7 +1267,7 @@ function render() {
     + (state.modal ? modalHTML() : '') + (state.ownModal ? ownModalHTML() : '');
   restore();
   const busy = state.updating || checkBusy();
-  if (state.remoteBusy || state.translating) for (const button of out.querySelectorAll('button')) button.disabled = true;
+  if (state.rulesBusy || state.remoteBusy || state.translating) for (const button of out.querySelectorAll('button')) button.disabled = true;
   $('language').disabled = busy || !!state.modal;
   $('settings').disabled = busy;
   checkBtn.disabled = busy;

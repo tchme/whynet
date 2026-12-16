@@ -20,6 +20,7 @@ import (
 	"whynet/internal/live"
 	"whynet/internal/probe"
 	"whynet/internal/report"
+	"whynet/internal/rulepack"
 	"whynet/internal/second"
 	"whynet/internal/update"
 	"whynet/locales"
@@ -28,11 +29,13 @@ import (
 
 // App is what the window calls. One check runs at a time and each mode keeps its result.
 type App struct {
-	ctx      context.Context
-	rules    []rules.Rule
-	markers  probe.Markers
-	t        *locales.Texts // immutable Russian default
-	selected atomic.Pointer[locales.Texts]
+	ctx       context.Context
+	bundles   *rulepack.Store
+	diagnoses rulepack.State // fixed for the duration of a check
+	candidate rulepack.Candidate
+	markers   probe.Markers
+	t         *locales.Texts // immutable Russian default
+	selected  atomic.Pointer[locales.Texts]
 
 	stop context.CancelFunc // cancels ctx: the window is closing (or an update was installed)
 
@@ -49,14 +52,12 @@ type App struct {
 	ownRec      *probe.OwnRecord // read from the window, waiting for CompareHAR
 	verdict     rules.Verdict
 
-	liveRules   []rules.Rule
 	session     *live.Session // a stability check being recorded
 	hotkey      *live.Hotkey
 	lastLive    *live.Result
 	prevLive    *live.Result // the check "Проверить ещё раз и сравнить" compares with
 	liveVerdict rules.Verdict
 
-	appRules    []rules.Rule
 	appDone     chan struct{}      // closed by FinishApp to end a recording
 	appCancel   context.CancelFunc // CancelApp: end the recording without a check
 	appCanceled bool
@@ -66,7 +67,6 @@ type App struct {
 	healthRules []rules.Rule
 	health      *healthState // the last Windows network health check and the fixes since
 
-	sitesRules    []rules.Rule
 	sitesCancel   context.CancelFunc // StopSites: end the popular sites check, keeping the finished sites
 	lastSites     *probe.SitesResult
 	sitesVerdict  rules.Verdict
@@ -74,15 +74,7 @@ type App struct {
 }
 
 func NewApp() (*App, error) {
-	rs, m, err := rules.Load()
-	if err != nil {
-		return nil, err
-	}
-	lrs, err := rules.LoadLive()
-	if err != nil {
-		return nil, err
-	}
-	ars, err := rules.LoadApp()
+	store, m, err := rulepack.Open()
 	if err != nil {
 		return nil, err
 	}
@@ -90,15 +82,11 @@ func NewApp() (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	srs, err := rules.LoadSites()
-	if err != nil {
-		return nil, err
-	}
 	t, err := locales.Load("ru")
 	if err != nil {
 		return nil, err
 	}
-	return &App{rules: rs, liveRules: lrs, appRules: ars, healthRules: hrs, sitesRules: srs, markers: m, t: t}, nil
+	return &App{bundles: store, diagnoses: store.Load(time.Now()), healthRules: hrs, markers: m, t: t}, nil
 }
 
 func (a *App) startup(ctx context.Context) {
@@ -488,7 +476,7 @@ func (a *App) finishSite(res *probe.Result) *CheckView {
 }
 
 func (a *App) finishSiteWith(res *probe.Result, previous *report.SiteSummary) *CheckView {
-	v := rules.Match(a.rules, res.Facts())
+	v := rules.Match(a.diagnoses.Site, res.Facts())
 	view := a.view(res, v)
 	summary := report.SummarizeSite(res, v)
 	a.recordSite(res, summary, view)

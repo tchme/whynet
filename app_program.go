@@ -135,7 +135,7 @@ func (a *App) RecordApp(exe string, udp bool) (*AppView, error) {
 	res := probe.CheckApp(checkCtx, env, exe, servers, udpRes, recorded, probe.DNSCacheNames(), func(s probe.Step) {
 		runtime.EventsEmit(a.ctx, "app-step", a.stepView(s))
 	})
-	v := rules.Match(a.appRules, res.Facts())
+	v := rules.Match(a.diagnoses.App, res.Facts())
 	a.mu.Lock()
 	a.lastApp, a.appVerdict = res, v
 	a.mu.Unlock()

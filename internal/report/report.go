@@ -22,7 +22,14 @@ import (
 
 // Version is a variable so a test build can claim to be older and a CI build can carry its commit
 // (1.2.0-4ace281): -ldflags "-X whynet/internal/report.Version=0.1.0".
-var Version = "1.7.0-dev"
+var Version = "2.0.0-dev"
+
+func ruleLabel(t *locales.Texts, revision uint32) string {
+	if revision == 0 {
+		return t.UI["rules_builtin"]
+	}
+	return locales.Fill(t.UI["rules_revision"], map[string]string{"n": strconv.FormatUint(uint64(revision), 10)})
+}
 
 // cell makes text safe inside a Markdown table cell.
 func cell(s string) string {
@@ -60,6 +67,7 @@ func SiteMarkdown(res *probe.Result, v rules.Verdict, t *locales.Texts, hide boo
 	w("- %s: %s (`%s`)\n", r["site"], input, res.Host)
 	w("- %s: %s\n", r["time"], res.Started.Format("2006-01-02 15:04:05 -07:00"))
 	w("- %s: **%s** (%s). %s\n", r["verdict"], d.Title, t.Confidence[v.Confidence], locales.Fill(d.Explain, facts))
+	w("- %s: %s\n", t.UI["rules_name"], ruleLabel(t, v.Revision))
 	w("- %s: %s\n", r["advice"], locales.Fill(d.Advice, facts))
 	writeEnv(w, t, res.Steps, facts, hide)
 	if hide {

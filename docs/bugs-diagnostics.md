@@ -87,6 +87,13 @@ lookups to limit them to 20 servers. Verify with synthetic traffic and call coun
 - **Fix:** `go 1.26.12` in `go.mod`, so CI and every build get a toolchain with the fix.
 - **Verified:** by CI runs after the change, see the history of the `claude/http3` branch.
 
+## Windows race tests could not start with the local compiler
+
+- **Symptom:** `go test -race` stopped with “requires cgo”. Trying Zig 0.14.1 as the C compiler gave unresolved Windows synchronization functions. Even with the extra import library, ThreadSanitizer stopped before the first test with allocation error 87.
+- **Cause:** this Windows setup had no C compiler on PATH. The alternate linker produced a test binary that the Go 1.26.12 race runtime could not start.
+- **Fix:** use a compatible x64 MinGW-w64 GCC and set `CGO_ENABLED=1` for the test process. A portable compiler on the shell's PATH is sufficient.
+- **Verified:** `go test -race -count=1 ./...` passed locally on Windows amd64 with Go 1.26.12 and WinLibs GCC 16.2.0 (POSIX, UCRT).
+
 ## CI: a child process test failed only with `-race`
 
 - **Symptom:** `TestQUICChildFailures/child-garbage` got "the attempt did not end" after 1.02 s.

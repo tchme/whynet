@@ -110,6 +110,10 @@ func CompareSite(before, after SiteSummary, t *locales.Texts) *SiteComparison {
 		c.Rows = append(c.Rows, SiteRow{ui["compare_"+key], a, b})
 	}
 	row("verdict", func(s SiteSummary) string { return t.Diagnoses[s.Verdict.ID].Title })
+	if before.Verdict.Revision != after.Verdict.Revision {
+		row("rules", func(s SiteSummary) string { return ruleLabel(t, s.Verdict.Revision) })
+		c.Note = ui["compare_rules_note"] + " " + c.Note
+	}
 	layout := "15:04:05"
 	if before.Started.Format("2006-01-02") != after.Started.Format("2006-01-02") {
 		layout = "02.01.2006 15:04:05"

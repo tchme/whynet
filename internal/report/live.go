@@ -170,6 +170,7 @@ func LiveMarkdown(res *live.Result, v rules.Verdict, t *locales.Texts, hide bool
 	w("- %s: %s\n", r["time"], res.Started.Format("2006-01-02 15:04:05 -07:00"))
 	w("- %s: %d %s %02d %s\n", L["duration"], res.Seconds/60, L["min_unit"], res.Seconds%60, t.UI["sec"])
 	w("- %s: **%s** (%s). %s\n", r["verdict"], d.Title, t.Confidence[v.Confidence], locales.Fill(d.Explain, res.Facts))
+	w("- %s: %s\n", t.UI["rules_name"], ruleLabel(t, v.Revision))
 	for _, x := range LiveExtras(t, res, v.ID) {
 		w("  %s\n", x)
 	}

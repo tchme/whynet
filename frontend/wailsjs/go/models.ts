@@ -1075,6 +1075,26 @@ export namespace main {
 	
 	
 	
+	export class RuleView {
+	    provider: string;
+	    revision: number;
+	    previous: number;
+	    offered: number;
+	    warning: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new RuleView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.provider = source["provider"];
+	        this.revision = source["revision"];
+	        this.previous = source["previous"];
+	        this.offered = source["offered"];
+	        this.warning = source["warning"];
+	    }
+	}
 	
 	
 	

@@ -185,7 +185,7 @@ func TestSitesView(t *testing.T) {
 		Result: probe.Result{Steps: []probe.Step{{ID: "local", Facts: map[string]string{"local.net": "ok", "local.proxy": "on"}}}},
 		Sites:  []probe.SiteCheck{{Host: "ya.ru", Zone: "ru", Check: opened}, {Host: "vk.com", Zone: "ru", Check: silent}, {Host: "google.com", Zone: "world"}},
 	}
-	v, _ := rules.JudgeSites(a.rules, a.sitesRules, res)
+	v, _ := rules.JudgeSites(a.diagnoses.Site, a.diagnoses.Sites, res)
 	view := a.sitesView(res, v)
 	want := []SiteRowView{
 		{Host: "ya.ru", Zone: "ru", Text: a.t.Sites["row_http_reached"], Tone: "ok"},

@@ -136,6 +136,9 @@ func (a *App) begin() bool {
 	if a.running || a.closing() {
 		return false
 	}
+	if now := time.Now(); !a.diagnoses.ValidAt(now) {
+		a.diagnoses = a.bundles.Load(now)
+	}
 	a.running = true
 	return true
 }

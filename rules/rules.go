@@ -20,6 +20,7 @@ import (
 var files embed.FS
 
 type Rule struct {
+	Revision   uint32         `yaml:"-" json:"-"` // 0 for rules embedded in the executable
 	ID         string         `yaml:"id"`
 	Confidence string         `yaml:"confidence"` // high | likely
 	When       map[string]any `yaml:"when"`
@@ -32,6 +33,7 @@ type Rule struct {
 type Verdict struct {
 	ID         string `json:"id"`
 	Confidence string `json:"confidence"`
+	Revision   uint32 `json:"rule_revision,omitempty"`
 }
 
 // Load reads the built-in rules and markers.
@@ -136,7 +138,7 @@ var adSet = sync.OnceValues(func() (map[string]bool, error) {
 func Match(rs []Rule, facts map[string]string) Verdict {
 	for _, r := range rs {
 		if matches(r.When, facts) {
-			return Verdict{ID: r.ID, Confidence: r.Confidence}
+			return Verdict{ID: r.ID, Confidence: r.Confidence, Revision: r.Revision}
 		}
 	}
 	return Verdict{ID: "unknown", Confidence: "likely"}

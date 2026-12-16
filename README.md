@@ -70,6 +70,8 @@ WhyNet проверяет адаптер, адрес и маршрут, DNS, п�
 
 ## Отчёт и приватность
 
+В разделе **«Помощь»** видна версия правил диагностики. Обычно WhyNet использует встроенные правила. Если при сборке настроен [издатель правил](docs/rule-updates.md), можно отдельно скачать подписанное обновление, подтвердить установку или вернуть прежнюю версию. Издатель увидит IP-адрес. Проверяемый сайт и отчёт ему не передаются. Готовые отчёты и правила исправления Windows останутся прежними.
+
 **Проверка из другой сети** выключена, пока не настроен [свой сервер сводок](docs/second-network.md). После отдельного подтверждения WhyNet получает один общий файл и ищет домен на этом ПК. Сервер видит IP, но не получает адрес проверяемого сайта и отчёт. Замер главной страницы из одной сети не доказывает, что сайт работает у всех.
 
 История по умолчанию выключена. Если её включить, WhyNet хранит на этом ПК до 100 результатов в `%LOCALAPPDATA%\whynet\sites.json`. В файле видны домены, время, диагнозы и замеры. Для сопоставления страниц сохраняется хеш пути. Ссылки с параметрами, фрагментом или данными входа, проверки в видимом окне и анализ HAR пропускаются. Отключение записи сохраняет старые результаты. «Очистить историю» удаляет их и оставляет избранное.
@@ -175,6 +177,8 @@ WhyNet checks the adapter, address and route, DNS, proxy, `hosts` file, TCP, IPv
 **“Undo changes”** restores settings whose previous values were saved. It cannot reverse cache flushes, DHCP address renewal or clock adjustments.
 
 ## Reports and privacy
+
+**Help** shows the active diagnostic rules. The default build uses built-in rules. If the build has a [rules publisher](docs/rule-updates.md), you can download a signed update, confirm installation or roll back. The publisher sees the client's IP address. Site names and reports stay on the PC. Existing reports and Windows repair rules stay unchanged.
 
 **Second network** is off until you configure [your own status server](docs/second-network.md). After you confirm, WhyNet downloads a common file and looks up the site on this PC. The server sees the client's IP. It receives neither the checked domain nor the report. One network's response to a root request cannot establish global availability.
 

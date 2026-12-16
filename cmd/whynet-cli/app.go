@@ -13,6 +13,7 @@ import (
 	"whynet/internal/live"
 	"whynet/internal/probe"
 	"whynet/internal/report"
+	"whynet/internal/rulepack"
 	"whynet/locales"
 	"whynet/rules"
 )
@@ -21,14 +22,11 @@ import (
 // connections (and with withUDP its UDP, admin rights) for dur (Ctrl+C ends early), check its
 // servers, print the verdict.
 func runApp(target string, dur time.Duration, withUDP, asJSON, save, hide bool) error {
-	rs, err := rules.LoadApp()
+	store, markers, err := rulepack.Open()
 	if err != nil {
 		return err
 	}
-	_, markers, err := rules.Load()
-	if err != nil {
-		return err
-	}
+	rs := store.Load(time.Now()).App
 	t, err := locales.Load(*language)
 	if err != nil {
 		return err

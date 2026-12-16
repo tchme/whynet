@@ -22,6 +22,10 @@ export function CheckInBrowser(arg1) {
   return window['go']['main']['App']['CheckInBrowser'](arg1);
 }
 
+export function CheckRuleUpdates() {
+  return window['go']['main']['App']['CheckRuleUpdates']();
+}
+
 export function CheckSites() {
   return window['go']['main']['App']['CheckSites']();
 }
@@ -70,6 +74,10 @@ export function Info() {
   return window['go']['main']['App']['Info']();
 }
 
+export function InstallRules(arg1) {
+  return window['go']['main']['App']['InstallRules'](arg1);
+}
+
 export function ListPrograms() {
   return window['go']['main']['App']['ListPrograms']();
 }
@@ -104,6 +112,14 @@ export function RepeatSiteCheck() {
 
 export function Report(arg1, arg2) {
   return window['go']['main']['App']['Report'](arg1, arg2);
+}
+
+export function RollbackRules(arg1, arg2) {
+  return window['go']['main']['App']['RollbackRules'](arg1, arg2);
+}
+
+export function RuleStatus() {
+  return window['go']['main']['App']['RuleStatus']();
 }
 
 export function SaveReport(arg1, arg2) {

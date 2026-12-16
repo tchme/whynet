@@ -181,7 +181,7 @@ func (a *App) FinishLive() (*LiveView, error) {
 	}
 	defer a.end()
 	res := s.Finish(a.ctx)
-	v := rules.Match(a.liveRules, res.Facts)
+	v := rules.Match(a.diagnoses.Live, res.Facts)
 	a.mu.Lock()
 	a.lastLive, a.liveVerdict = &res, v
 	prev := a.prevLive

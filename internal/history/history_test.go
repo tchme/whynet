@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"whynet/internal/localfile"
 	"whynet/internal/probe"
 	"whynet/internal/report"
 	"whynet/rules"
@@ -107,7 +108,7 @@ func TestHistoryBoundAndConcurrentWindows(t *testing.T) {
 	if d, err = a.Favorite("example.com", false); err != nil || len(d.Favorites) != 0 {
 		t.Fatal(d, err)
 	}
-	release, err := lock(a.Path + ".lock")
+	release, err := localfile.Lock(a.Path + ".lock")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -40,6 +40,9 @@ footer { justify-content: space-between; padding: 10px 4px 0 12px; border-top: 1
 #guide { color: var(--fg); width: min(460px, 92vw); overflow: auto; }
 #guide:not([open]) { display: none; }
 #guide::backdrop { background: var(--scrim); }
+#rule-box { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; font-size: 13.5px; overflow-wrap: anywhere; }
+#rule-box:empty { display: none; }
+#rule-box .error-text { color: var(--bad); }
 #workspace { overflow: auto; position: relative; }
 #hero { position: relative; isolation: isolate; min-height: 214px; padding: 38px var(--pad) 60px; overflow: hidden; }
 #hero h1 { font-size: clamp(24px, 3vw, 34px); line-height: 1.24; margin: 0 0 8px; letter-spacing: -.035em; }
