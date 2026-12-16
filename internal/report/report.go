@@ -21,7 +21,7 @@ import (
 
 // Version is a variable so a test build can claim to be older and a CI build can carry its commit
 // (1.2.0-4ace281): -ldflags "-X whynet/internal/report.Version=0.1.0".
-var Version = "1.2.2"
+var Version = "1.3.0-dev"
 
 // cell makes text safe inside a Markdown table cell.
 func cell(s string) string {
@@ -37,6 +37,11 @@ func FileName(res *probe.Result) string {
 // Markdown renders a site report. URL fields and URL details in diagnostics are
 // masked on export only. The original result can still be used for a raw export.
 func Markdown(res *probe.Result, v rules.Verdict, t *locales.Texts, hide bool) string {
+	return SiteMarkdown(res, v, t, hide, nil)
+}
+
+// SiteMarkdown includes previous measurements only for a deliberate comparison.
+func SiteMarkdown(res *probe.Result, v rules.Verdict, t *locales.Texts, hide bool, previous *SiteSummary) string {
 	facts := res.Facts()
 	d := t.Diagnoses[v.ID]
 	r := t.Report
@@ -58,6 +63,17 @@ func Markdown(res *probe.Result, v rules.Verdict, t *locales.Texts, hide bool) s
 	writeEnv(w, t, res.Steps, facts, hide)
 	if hide {
 		w("- %s\n", r["privacy_site_urls"])
+	}
+	data := map[string]any{"verdict": v, "check": res}
+	if previous != nil {
+		c := CompareSite(*previous, SummarizeSite(res, v), t)
+		w("\n## %s\n\n", t.Live["compare_title"])
+		w("| %s | %s | %s |\n|---|---|---|\n", t.UI["compare_metric"], t.Live["compare_before"], t.Live["compare_after"])
+		for _, row := range c.Rows {
+			w("| %s | %s | %s |\n", cell(row.Label), cell(row.Before), cell(row.After))
+		}
+		w("\n%s\n", c.Note)
+		data["previous"] = previous
 	}
 	writeSteps(w, t, res.Steps)
 
@@ -149,7 +165,7 @@ func Markdown(res *probe.Result, v rules.Verdict, t *locales.Texts, hide bool) s
 		}
 	}
 
-	return finishReport(b.String(), r, map[string]any{"verdict": v, "check": res}, hide, res.Mask)
+	return finishReport(b.String(), r, data, hide, res.Mask)
 }
 
 var (

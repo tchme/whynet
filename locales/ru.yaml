@@ -1230,6 +1230,27 @@ notes:
   - {fact: res.slow=true, text: "Очень медленно — {res.slow_hosts}, около {res.slow_kbps} КБ/с."}
 
 ui:
+  compare_metric: Показатель
+  compare_verdict: Результат
+  compare_time: Начало
+  compare_dns: Поиск адреса (DNS)
+  compare_tcp: Подключение (TCP)
+  compare_tls: Защита (TLS)
+  compare_http: Код HTTP
+  compare_load: Загрузка страницы
+  compare_requests: Ошибок / запросов
+  compare_stall: Зависание файла
+  compare_bytes: После {n} байт
+  compare_not_seen: Не замечено
+  compare_unfinished: Не завершилась
+  compare_warn: Есть замечания
+  compare_failed: Не удалось
+  compare_hint: "Прочерк означает, что замера нет. Время этапов может меняться от запуска к запуску."
+  compare_modes: "Способ проверки изменился. При повторе WhyNet открывает страницу в фоне без записи твоего браузера. Прочерк означает, что замера нет."
+  compare_steps: Этапы последней проверки
+  compare_action: Повторить и сравнить
+  compare_tip: Повторить проверку этой страницы в фоне. Настройки сети останутся без изменений.
+  compare_running: Повторная проверка {host}
   site_port: "Проверка сайта работает по HTTPS на порту 443. Адрес с другим нестандартным портом проверить нельзя."
   own_pages: "В записи несколько страниц, и запросы нельзя разделить. Очисти журнал сети и запиши одну страницу заново."
   bad_input: Это не похоже на адрес сайта. Пример — youtube.com

@@ -8,8 +8,18 @@ Order of work agreed on 2026-12-16. The app stays on Go + Wails: a Rust rewrite 
 | 2 | ISP stub pages in windows-1251 | done, lab case; not seen live yet |
 | 3 | Check popular sites in one click: everything broken, or only some sites? | done: a button in "Сайт" and `whynet-cli -sites`. Seen live only from the console on the author's PC (12 of 12 in 3.5 s). Not seen live: the window itself (checked in a browser with a stubbed backend), a block, a dead router VPN, a slow line |
 | 4 | HTTP/3 (QUIC) as its own fact: browsers use it, the checks go over TCP only | done: step `quic`, verdict `tcp_cut_h3_ok`, no new dependency (`golang.org/x/net/quic` in a child process). Tested on loopback servers and live for the "ok" and "closed" facts; not seen: a network that cuts TCP and passes QUIC (needs a friend on Beeline) |
-| 5 | "Compare without the bypass": stop zapret/GoodbyeDPI for one check | not started; needs the owner's approval, it stops a running program |
-| 6 | English UI | not started |
+| 5 | 1.3.0 — Compare two checks of one page | implemented locally. The person changes the connection, WhyNet never stops a program. |
+| 6 | 1.4.0 — Page diagnostics | critical scripts, empty pages, repeat evidence and timing |
+| 7 | 1.5.0 — Optional local history | previous successful checks, timing trends, favorites and deletion |
+| 8 | 1.6.0 — Optional second network | requires a separate service and explicit consent |
+| 9 | 1.7.0 — English UI | keep diagnoses and reports in sync |
+| 10 | 2.0.0 — Independent rule updates | signed bundles and rollback, with embedded rules as fallback |
+
+### Site comparison
+
+After a site check, choose **Повторить и сравнить**. The app checks the previous input again in a fresh hidden browser. It never changes network settings, imports cookies or replays a HAR. The comparison shows the previous and current verdicts, the start times, DNS/TCP/TLS step durations, HTTP status, page load event, failed and total requests, and confirmed stalls. A dash means no measurement. A missing load event means the check ended before the event. A difference in timings alone does not establish a cause.
+
+The same table appears in the Markdown report. Only a fixed set of measurements and the previous verdict go into the `previous` JSON field. A third run compares with the second one. A new check or HAR analysis starts a fresh result. A failed attempt to start a repeat preserves the previous result.
 
 ## Audit of 2026-12-16
 

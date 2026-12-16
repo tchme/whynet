@@ -478,6 +478,8 @@ export namespace main {
 	    }
 	}
 	export class CheckView {
+	    compare?: string[][];
+	    compare_note?: string;
 	    host: string;
 	    verdict: VerdictView;
 	    steps: StepView[];
@@ -491,6 +493,8 @@ export namespace main {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.compare = source["compare"];
+	        this.compare_note = source["compare_note"];
 	        this.host = source["host"];
 	        this.verdict = this.convertValues(source["verdict"], VerdictView);
 	        this.steps = this.convertValues(source["steps"], StepView);

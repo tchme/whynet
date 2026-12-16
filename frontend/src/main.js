@@ -46,7 +46,7 @@ const state = {
   browser: 'chromium', // the default browser: which instructions to show first
   mode: 'site', // site | live | app | health
   phase: 'idle', // idle | running | done
-  host: '', verdict: null, error: '',
+  host: '', verdict: null, comparison: null, repeating: false, error: '',
   details: false, modal: false, reveal: false,
   openBrowser: false, visible: false, progress: null, // a check with a visible browser window
   update: null, updating: false, // a newer release offered at the top
@@ -94,17 +94,33 @@ function rightHTML() {
   }
   if (state.phase === 'running') {
     const n = state.steps.findIndex(s => s.status === 'run');
-    return `<section class="verdict waiting" aria-live="polite"><strong>${esc(fill(ui.checking, { host: state.host }))}</strong>
+    return `<section class="verdict waiting" aria-live="polite"><strong>${esc(fill(state.repeating ? ui.compare_running : ui.checking, { host: state.host }))}</strong>
       <progress max="${state.steps.length}" value="${n < 0 ? state.steps.length : n + 0.5}"></progress>
       <span>${esc(fill(ui.step_of, { n: n < 0 ? state.steps.length : n + 1, total: state.steps.length }))}${n >= 0 ? `: ${esc(state.steps[n].name.toLowerCase())}` : ''}</span></section>`;
   }
   const local = ['hosts_entry', 'proxy_in_way', 'clock_wrong', 'isp_dns_down'].includes(state.verdict.id);
   const health = local ? `<div class="actions"><button class="btn" data-act="site-health">${esc(ui.site_health)}</button></div>` : '';
   const back = state.sites.phase === 'done' ? `<div class="actions"><button class="btn" data-act="sites-back">${esc(state.S.back)}</button></div>` : '';
-  return verdictCard(state.verdict, `${health}${back}<div class="deeper"><div class="deeper-cap">${esc(ui.deeper)}</div><div class="actions">
+  const repeat = `<div class="actions"><button class="btn" data-act="site-again" title="${esc(ui.compare_tip)}">${esc(ui.compare_action)}</button><span class="muted small">${esc(state.host)}</span></div>`;
+  return verdictCard(state.verdict, `${repeat}${health}${back}<div class="deeper"><div class="deeper-cap">${esc(ui.deeper)}</div><div class="actions">
         <button class="btn sm" data-act="own">${esc(ui.own_open)}</button>
         <button class="btn sm" data-act="in-browser">${esc(ui.in_browser)}</button>
       </div></div>`);
+}
+
+function siteStepsHTML() {
+  const steps = `<ol class="steps">${stepsHTML()}</ol>`;
+  const c = state.comparison;
+  if (!c || state.phase !== 'done') return steps;
+  const L = state.L, ui = state.ui;
+  return `<div class="site-compare">
+    <table aria-label="${esc(L.compare_title)}">
+      <thead><tr><th scope="col">${esc(ui.compare_metric)}</th><th scope="col">${esc(L.compare_before)}</th><th scope="col">${esc(L.compare_after)}</th></tr></thead>
+      <tbody>${c.rows.map(([label, before, after]) => `<tr><th scope="row">${esc(label)}</th><td>${esc(before)}</td><td>${esc(after)}</td></tr>`).join('')}</tbody>
+    </table>
+    <p>${esc(c.note)}</p>
+    <details><summary>${esc(ui.compare_steps)}</summary>${steps}</details>
+  </div>`;
 }
 
 // The verdict with its advice and the AI report buttons; extra goes under them.
@@ -1095,7 +1111,7 @@ function render() {
         <div class="sitesask"><p class="hint">${esc(fill(state.S.hint, { total: state.siteRows.length }))}</p>
           <button type="button" class="btn" data-act="sites-start">${esc(state.S.button)}</button></div>
         ${checksHTML()}${state.error ? `<p class="hint error-text" role="alert">${esc(state.error)}</p>` : ''}`
-    : `<div class="grid"><div><ol class="steps">${stepsHTML()}</ol></div>${rightHTML()}</div>`
+    : `<div class="grid${state.comparison && state.phase === 'done' ? ' compared' : ''}"><div>${siteStepsHTML()}</div>${rightHTML()}</div>`
       + (state.phase === 'done' ? moreBarHTML() : '') + (state.details && state.phase === 'done' ? detailsHTML() : '');
   const restore = keepPlace();
   out.innerHTML = `<div class="content" id="content">${updateHTML()}${live ? liveHTML() : app ? appHTML() : hm ? healthHTML() : site}</div>`
@@ -1225,6 +1241,11 @@ async function startCheck(site, visible, repeat = false) {
   if (!site || state.phase === 'running' || state.sites.phase === 'running' || $('browser-consent')) return;
   const ui = state.ui;
   if (visible && !await confirmAction('browser-consent', ui.browser_consent_title, ui.browser_consent_risk, ui.browser_consent_open)) return;
+  const prior = repeat && state.phase === 'done' ? {
+    host: state.host, verdict: state.verdict, steps: state.steps, hosts: state.hosts, slow: state.slow, own: state.own,
+    compare: state.comparison?.rows, compare_note: state.comparison?.note,
+  } : null;
+  state.repeating = repeat;
   running(site, visible);
   try {
     const view = await (repeat ? RepeatSiteCheck() : visible ? CheckInBrowser(site) : Check(site));
@@ -1233,8 +1254,12 @@ async function startCheck(site, visible, repeat = false) {
       toast(state.ui.browser_missing);
     }
   } catch (err) {
-    Object.assign(state, { phase: 'idle', error: err?.message ?? String(err), steps: state.blank });
+    if (prior) {
+      showView(prior);
+      failed(err);
+    } else Object.assign(state, { phase: 'idle', error: err?.message ?? String(err), steps: state.blank });
   }
+  state.repeating = false;
   state.visible = false;
   render();
 }
@@ -1248,7 +1273,8 @@ function running(site, visible) {
 
 function showView(view) {
   Object.assign(state, { phase: 'done', host: view.host, verdict: view.verdict, steps: view.steps,
-    hosts: view.hosts || [], slow: view.slow || [], own: view.own || null });
+    hosts: view.hosts || [], slow: view.slow || [], own: view.own || null,
+    comparison: view.compare ? { rows: view.compare, note: view.compare_note } : null });
 }
 
 // A record pasted, picked or dropped: read it, then compare it with whynet's check (of its site, first, when needed).
@@ -1332,6 +1358,7 @@ out.addEventListener('click', async e => {
     try { await Update(); } // on success the app restarts into the new version
     catch (err) { const v = state.update.version; Object.assign(state, { update: null, updating: false }); render(); toast(fill(state.ui.update_failed, { error: err?.message ?? err, version: v })); }
   }
+  else if (act === 'site-again') startCheck(state.host, false, true);
   else if (act === 'in-browser') startCheck(input.value.trim() || state.host, true);
   else if (act === 'own') { state.ownModal = { tab: state.browser, status: '', msg: '' }; render(); }
   else if (act === 'own-tab') { state.ownModal.tab = el.dataset.tab; render(); }

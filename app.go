@@ -37,7 +37,8 @@ type App struct {
 	browserDone chan struct{} // closed by FinishBrowser to end a visible browser check
 	pending     *update.Release
 	last        *probe.Result
-	ownRec      *probe.OwnRecord // read from the window, waiting for CompareHAR
+	prevSite    *report.SiteSummary // only for an explicit repeat of the same address
+	ownRec      *probe.OwnRecord    // read from the window, waiting for CompareHAR
 	verdict     rules.Verdict
 
 	liveRules   []rules.Rule
@@ -166,12 +167,14 @@ type VerdictView struct {
 }
 
 type CheckView struct {
-	Host    string      `json:"host"`
-	Verdict VerdictView `json:"verdict"`
-	Steps   []StepView  `json:"steps"`
-	Hosts   []HostView  `json:"hosts"`
-	Slow    []SlowView  `json:"slow"`
-	Own     *OwnView    `json:"own,omitempty"` // the person's own browser record, once compared
+	Compare     [][3]string `json:"compare,omitempty"` // metric, before, after
+	CompareNote string      `json:"compare_note,omitempty"`
+	Host        string      `json:"host"`
+	Verdict     VerdictView `json:"verdict"`
+	Steps       []StepView  `json:"steps"`
+	Hosts       []HostView  `json:"hosts"`
+	Slow        []SlowView  `json:"slow"`
+	Own         *OwnView    `json:"own,omitempty"` // the person's own browser record, once compared
 }
 
 // SlowView is one file that came late or never, for the "Details" table.
@@ -359,13 +362,28 @@ func (a *App) Check(site string) (*CheckView, error) {
 
 // RepeatSiteCheck uses the exact input of the last completed site check.
 func (a *App) RepeatSiteCheck() (*CheckView, error) {
+	return a.repeatSite(func(input string) (*probe.Result, error) {
+		return a.collectSite(input, probe.DefaultEnv(a.markers), 2*time.Minute)
+	})
+}
+
+func (a *App) repeatSite(check func(string) (*probe.Result, error)) (*CheckView, error) {
+	if !a.begin() {
+		return nil, errors.New(a.t.UI["busy"])
+	}
+	defer a.end()
 	a.mu.Lock()
-	last := a.last
+	last, verdict := a.last, a.verdict
 	a.mu.Unlock()
 	if last == nil {
 		return nil, errors.New(a.t.UI["bad_input"])
 	}
-	return a.Check(last.Input)
+	res, err := check(last.Input)
+	if err != nil {
+		return nil, err
+	}
+	prev := report.SummarizeSite(last, verdict)
+	return a.finishSiteWith(res, &prev), nil
 }
 
 // CheckInBrowser runs the check with the browser step in a visible window the person uses
@@ -436,11 +454,23 @@ func (a *App) collectSite(site string, env probe.Env, limit time.Duration) (*pro
 }
 
 func (a *App) finishSite(res *probe.Result) *CheckView {
+	return a.finishSiteWith(res, nil)
+}
+
+func (a *App) finishSiteWith(res *probe.Result, previous *report.SiteSummary) *CheckView {
 	v := rules.Match(a.rules, res.Facts())
+	view := a.view(res, v)
+	if previous != nil {
+		c := report.CompareSite(*previous, report.SummarizeSite(res, v), a.t)
+		view.CompareNote = c.Note
+		for _, row := range c.Rows {
+			view.Compare = append(view.Compare, [3]string{row.Label, row.Before, row.After})
+		}
+	}
 	a.mu.Lock()
-	a.last, a.verdict = res, v
+	a.last, a.verdict, a.prevSite = res, v, previous
 	a.mu.Unlock()
-	return a.view(res, v)
+	return view
 }
 
 // view is a finished check as the window shows it.
@@ -488,7 +518,7 @@ func (a *App) report(kind string, hide bool) (md, name string) {
 	case kind == "live" && a.lastLive != nil:
 		return report.LiveMarkdown(a.lastLive, a.liveVerdict, a.t, hide, a.prevLive), report.LiveFileName(a.lastLive)
 	case kind == "site" && a.last != nil:
-		return report.Markdown(a.last, a.verdict, a.t, hide), report.FileName(a.last)
+		return report.SiteMarkdown(a.last, a.verdict, a.t, hide, a.prevSite), report.FileName(a.last)
 	}
 	return "", ""
 }
