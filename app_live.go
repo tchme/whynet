@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"math"
+	"net/netip"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -107,8 +107,9 @@ type LiveStartView struct {
 // previous stability check is kept to show before / after. With frames, the game's frames are
 // recorded too: Windows asks for admin rights first (UAC), and StartLive returns after the answer.
 func (a *App) StartLive(target string, compare, frames bool) (*LiveStartView, error) {
+	tx := a.texts()
 	if !a.begin() {
-		return nil, errors.New(a.t.UI["busy"])
+		return nil, errors.New(tx.UI["busy"])
 	}
 
 	env := live.DefaultEnv(a.markers)
@@ -122,9 +123,9 @@ func (a *App) StartLive(target string, compare, frames bool) (*LiveStartView, er
 		a.end()
 		switch {
 		case errors.Is(err, probe.ErrBadInput):
-			return nil, errors.New(a.t.UI["bad_input"])
+			return nil, errors.New(tx.UI["bad_input"])
 		case errors.Is(err, probe.ErrIPv6):
-			return nil, errors.New(a.t.Live["placeholder"])
+			return nil, errors.New(tx.Live["placeholder"])
 		}
 		return nil, err
 	}
@@ -157,7 +158,7 @@ func (a *App) StartLive(target string, compare, frames bool) (*LiveStartView, er
 
 	view := &LiveStartView{Frames: s.FramesState()}
 	for _, l := range s.Links() {
-		view.Links = append(view.Links, LiveLinkView{ID: l.ID, Name: report.LinkName(a.t, l), Addr: l.Addr.String()})
+		view.Links = append(view.Links, LiveLinkView{ID: l.ID, Name: report.LinkName(tx, l), Addr: l.Addr.String()})
 	}
 	return view, nil
 }
@@ -207,15 +208,16 @@ func (a *App) MarkLag() {
 }
 
 func (a *App) liveView(res *live.Result, v rules.Verdict, prev *live.Result) *LiveView {
-	d := a.t.LiveDiagnoses[v.ID]
+	tx := a.texts()
+	d := tx.LiveDiagnoses[v.ID]
 	tone := liveTones[v.ID]
 	if tone == "" {
 		tone = "bad"
 	}
 	view := &LiveView{
-		Verdict: VerdictView{ID: v.ID, Title: d.Title, Tone: tone, Confidence: a.t.Confidence[v.Confidence],
+		Verdict: VerdictView{ID: v.ID, Title: d.Title, Tone: tone, Confidence: tx.Confidence[v.Confidence],
 			Explain: locales.Fill(d.Explain, res.Facts), Advice: locales.Fill(d.Advice, res.Facts)},
-		Extras:  report.LiveExtras(a.t, res, v.ID),
+		Extras:  report.LiveExtras(tx, res, v.ID),
 		Seconds: res.Seconds,
 		Chart: ChartView{Start: res.Chart.Start.UnixMilli(), Step: res.Chart.Step, Series: res.Chart.Series, CPU: res.Chart.CPU,
 			FPS: res.Chart.FPS, Stall: res.Chart.Stall},
@@ -223,20 +225,23 @@ func (a *App) liveView(res *live.Result, v rules.Verdict, prev *live.Result) *Li
 		CPU:    res.CPU,
 	}
 	if res.Server != nil && res.Server.Via == "doh" {
-		view.Note = a.t.Live["doh"]
+		view.Note = tx.Live["doh"]
 	}
-	var standIn = res.Links[len(res.Links)-1].StandIn
+	var standIn netip.Addr
+	if n := len(res.Links); n > 0 {
+		standIn = res.Links[n-1].StandIn
+	}
 	for _, l := range res.Links {
-		lv := LiveLinkView{ID: l.ID, Name: report.LinkName(a.t, l.Link), Addr: l.Addr.String(), State: l.State,
+		lv := LiveLinkView{ID: l.ID, Name: report.LinkName(tx, l.Link), Addr: l.Addr.String(), State: l.State,
 			Median: l.Median, P95: l.P95, Worst: l.Worst, LossPct: l.LossPct, Own: l.Own, Events: l.Events}
 		if l.StandIn.IsValid() {
 			lv.StandIn = l.StandIn.String()
 		}
 		view.Links = append(view.Links, lv)
 	}
-	view.TraceTitle = a.t.Live["trace_title_ctl"]
+	view.TraceTitle = tx.Live["trace_title_ctl"]
 	if res.Server != nil {
-		view.TraceTitle = a.t.Live["trace_title"]
+		view.TraceTitle = tx.Live["trace_title"]
 	}
 	for _, h := range res.Trace {
 		network := h.Network
@@ -244,10 +249,10 @@ func (a *App) liveView(res *live.Result, v rules.Verdict, prev *live.Result) *Li
 			network += " (" + h.ASN + ")"
 		}
 		if h.TTL == 1 && network == "" && h.Addr != "*" {
-			network = a.t.Live["home_network"]
+			network = tx.Live["home_network"]
 		}
 		view.Trace = append(view.Trace, HopView{TTL: h.TTL, Addr: h.Addr, Network: network, Lost: h.Lost, Sent: h.Sent,
-			Median: h.Median, Worst: h.Worst, Note: report.HopNote(a.t, h, standIn), Bad: h.LossCounts || h.Jump})
+			Median: h.Median, Worst: h.Worst, Note: report.HopNote(tx, h, standIn), Bad: h.LossCounts || h.Jump})
 	}
 	if res.WiFi != nil {
 		w := *res.WiFi
@@ -256,11 +261,11 @@ func (a *App) liveView(res *live.Result, v rules.Verdict, prev *live.Result) *Li
 	}
 	names := map[string]string{}
 	for _, l := range res.Links {
-		names[l.ID] = report.LinkName(a.t, l.Link)
+		names[l.ID] = report.LinkName(tx, l.Link)
 	}
 	for _, m := range res.Lags {
 		view.Lags = append(view.Lags, LagView{At: m.At.Sub(res.Started).Seconds(), Time: m.At.Format("15:04:05"), Spike: m.Spike,
-			Text: report.LagText(a.t, m, names, true), Back: live.LagBefore.Seconds()})
+			Text: report.LagText(tx, m, names, true), Back: live.LagBefore.Seconds()})
 	}
 	if prev != nil {
 		view.Compare = a.compare(prev, res)
@@ -270,6 +275,7 @@ func (a *App) liveView(res *live.Result, v rules.Verdict, prev *live.Result) *Li
 
 // compare puts the farthest link both checks share side by side: the server, or the internet.
 func (a *App) compare(before, after *live.Result) *CompareView {
+	tx := a.texts()
 	pick := func(r *live.Result) *live.LinkStats {
 		var ctl *live.LinkStats
 		for i := range r.Links {
@@ -287,16 +293,16 @@ func (a *App) compare(before, after *live.Result) *CompareView {
 		return nil
 	}
 	ms := func(v float64) string {
-		return comma(strconv.FormatFloat(math.Round(v*10)/10, 'f', -1, 64)) + " " + a.t.Live["ms"]
+		return tx.Decimal(strconv.FormatFloat(math.Round(v*10)/10, 'f', -1, 64)) + " " + tx.Live["ms"]
 	}
 	row := func(label string, x, y float64, f func(float64) string) CompareRow {
-		return CompareRow{Label: a.t.Live[label], Before: f(x), After: f(y), Better: y < x, Worse: y > x}
+		return CompareRow{Label: tx.Live[label], Before: f(x), After: f(y), Better: y < x, Worse: y > x}
 	}
-	cv := &CompareView{Link: report.LinkName(a.t, n.Link), Rows: []CompareRow{
+	cv := &CompareView{Link: report.LinkName(tx, n.Link), Rows: []CompareRow{
 		row("row_usual", b.Median, n.Median, ms),
 		row("row_worst", b.Worst, n.Worst, ms),
 		row("row_spikes", float64(b.Events), float64(n.Events), func(v float64) string { return strconv.Itoa(int(v)) }),
-		row("row_loss", b.LossPct, n.LossPct, func(v float64) string { return comma(strconv.FormatFloat(v, 'f', 1, 64)) + " %" }),
+		row("row_loss", b.LossPct, n.LossPct, func(v float64) string { return tx.Decimal(strconv.FormatFloat(v, 'f', 1, 64)) + " %" }),
 	}}
 	if before.Frames != nil && after.Frames != nil && before.Frames.EndS == 0 && after.Frames.EndS == 0 { // a cut recording has fewer stalls only because it saw less
 		cv.Rows = append(cv.Rows, row("row_stalls", float64(before.Frames.StallsTotal), float64(after.Frames.StallsTotal),
@@ -341,6 +347,3 @@ func (a *App) waitIdle(check, fix time.Duration) {
 		}
 	}
 }
-
-// comma writes a decimal number the Russian way.
-func comma(s string) string { return strings.Replace(s, ".", ",", 1) }

@@ -67,6 +67,18 @@ type healthState struct {
 	batches []report.HealthBatch
 	after   *health.Result // the re-check after the last batch
 	afterF  []rules.Rule
+	display healthDisplay
+}
+
+// Keep the exact confirmation context. Changing languages must never refresh
+// the approved journal version or drop a warning from the last batch.
+type healthDisplay struct {
+	batch     report.HealthBatch
+	previous  []rules.Rule
+	mode      string
+	actions   []health.Action
+	issues    []health.UndoIssue
+	available bool
 }
 
 func (h *healthState) latest() (*health.Result, []rules.Rule) {
@@ -78,7 +90,7 @@ func (h *healthState) latest() (*health.Result, []rules.Rule) {
 
 func (a *App) healthReport(h *healthState, hide bool) (string, string) {
 	_, issues, _, _ := health.InspectUndo()
-	return report.HealthMarkdown(h.res, h.finds, h.batches, h.after, h.afterF, a.t, hide, issues...), report.HealthFileName(h.res)
+	return report.HealthMarkdown(h.res, h.finds, h.batches, h.after, h.afterF, a.texts(), hide, issues...), report.HealthFileName(h.res)
 }
 
 func (h *healthState) batch(after *health.Result, finds []rules.Rule, outs []health.Outcome, undo, declined bool) (report.HealthBatch, []rules.Rule) {
@@ -97,7 +109,7 @@ func (h *healthState) batch(after *health.Result, finds []rules.Rule, outs []hea
 func (a *App) healthAreas() []StepView {
 	out := make([]StepView, len(health.Areas))
 	for i, id := range health.Areas {
-		out[i] = StepView{ID: id, Name: a.t.Steps[id].Name, Status: "wait"}
+		out[i] = StepView{ID: id, Name: a.texts().Steps[id].Name, Status: "wait"}
 	}
 	return out
 }
@@ -105,7 +117,7 @@ func (a *App) healthAreas() []StepView {
 // CheckHealth checks the PC, sending each area as a "health-step" event as it finishes.
 func (a *App) CheckHealth() (*HealthView, error) {
 	if !a.begin() {
-		return nil, errors.New(a.t.UI["busy"])
+		return nil, errors.New(a.texts().UI["busy"])
 	}
 	defer a.end()
 	res, finds := a.runHealth()
@@ -156,7 +168,7 @@ func (a *App) runHealth() (*health.Result, []rules.Rule) {
 func (a *App) healthStepView(s probe.Step, finds []rules.Rule) StepView {
 	v := a.stepView(s)
 	v.Status = report.AreaStatus(s, finds)
-	v.Note = report.HealthAreaIssue(a.t, s)
+	v.Note = report.HealthAreaIssue(a.texts(), s)
 	return v
 }
 
@@ -183,8 +195,9 @@ func (a *App) UndoHealth() (*HealthView, error) {
 }
 
 func (a *App) runBatch(undo bool) (*HealthView, error) {
+	tx := a.texts()
 	if !a.begin() {
-		return nil, errors.New(a.t.UI["busy"])
+		return nil, errors.New(tx.UI["busy"])
 	}
 	defer a.end()
 	a.mu.Lock()
@@ -192,7 +205,7 @@ func (a *App) runBatch(undo bool) (*HealthView, error) {
 	a.mu.Unlock()
 	if h == nil {
 		if !undo {
-			return nil, errors.New(a.t.UI["busy"])
+			return nil, errors.New(tx.UI["busy"])
 		}
 		h = &healthState{}
 	}
@@ -226,17 +239,24 @@ func (a *App) runBatch(undo bool) (*HealthView, error) {
 
 // healthView shows the current check and any changes from the immediately preceding batch.
 func (a *App) healthView(h *healthState, bt report.HealthBatch, previous []rules.Rule, mode string) *HealthView {
-	H := a.t.Health
+	actions, issues, available, version := health.InspectUndo()
+	h.plan.Journal = version
+	h.display = healthDisplay{bt, previous, mode, actions, append(issues, bt.UndoIssues...), available}
+	return a.renderHealth(h)
+}
+
+func (a *App) renderHealth(h *healthState) *HealthView {
+	tx := a.texts()
+	bt, previous, mode := h.display.batch, h.display.previous, h.display.mode
+	actions, issues, available := h.display.actions, h.display.issues, h.display.available
+	H := tx.Health
 	after := mode != ""
 	cur, finds := h.latest()
 	facts := cur.Facts()
 	v := &HealthView{After: after, Declined: bt.Declined}
-	actions, issues, available, version := health.InspectUndo()
-	h.plan.Journal = version
-	issues = append(issues, bt.UndoIssues...)
 	for _, act := range actions {
-		v.UndoList = append(v.UndoList, HealthOutcomeView{Text: report.HealthAction(a.t, act, facts, false),
-			DoneText: report.HealthAction(a.t, act, facts, true), Admin: act.Admin()})
+		v.UndoList = append(v.UndoList, HealthOutcomeView{Text: report.HealthAction(tx, act, facts, false),
+			DoneText: report.HealthAction(tx, act, facts, true), Admin: act.Admin()})
 	}
 	v.Undo = available
 	incomplete := false
@@ -249,7 +269,7 @@ func (a *App) healthView(h *healthState, bt report.HealthBatch, previous []rules
 		}
 	}
 	view := func(f rules.Rule, facts map[string]string) HealthFindingView {
-		d := a.t.HealthFindings[f.ID]
+		d := tx.HealthFindings[f.ID]
 		fv := HealthFindingView{ID: f.ID, Kind: f.Kind, Title: locales.Fill(d.Title, facts),
 			Text: strings.TrimSpace(locales.Fill(d.Explain, facts) + " " + locales.Fill(d.Advice, facts))}
 		switch {
@@ -345,8 +365,8 @@ func (a *App) healthView(h *healthState, bt report.HealthBatch, previous []rules
 	}
 
 	for _, act := range h.plan.Actions {
-		v.Plan = append(v.Plan, HealthOutcomeView{Text: report.HealthAction(a.t, act, facts, false),
-			DoneText: report.HealthAction(a.t, act, facts, true), Admin: act.Admin()})
+		v.Plan = append(v.Plan, HealthOutcomeView{Text: report.HealthAction(tx, act, facts, false),
+			DoneText: report.HealthAction(tx, act, facts, true), Admin: act.Admin()})
 		v.Admin = v.Admin || act.Admin()
 		v.Fixable = v.Fixable || act.ID != "flush_dns" && act.ID != "flush_arp"
 	}
@@ -365,7 +385,7 @@ func (a *App) healthView(h *healthState, bt report.HealthBatch, previous []rules
 		}
 	}
 	if len(issues) > 0 {
-		v.FixNote += "\n" + strings.Join(report.HealthUndoNotes(a.t, facts, issues), "\n")
+		v.FixNote += "\n" + strings.Join(report.HealthUndoNotes(tx, facts, issues), "\n")
 	}
 	before := bt.BeforeFacts
 	if before == nil {
@@ -380,7 +400,7 @@ func (a *App) healthView(h *healthState, bt report.HealthBatch, previous []rules
 		if e == health.ErrDeclined.Error() || e == health.UndoOverwritten {
 			e = "" // the line under the list says it in words
 		}
-		v.Done = append(v.Done, HealthOutcomeView{Text: report.HealthOutcomeText(a.t, o, before), Status: st, Error: e})
+		v.Done = append(v.Done, HealthOutcomeView{Text: report.HealthOutcomeText(tx, o, before), Status: st, Error: e})
 	}
 	return v
 }

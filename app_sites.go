@@ -40,7 +40,7 @@ var sitesTones = map[string]string{
 // event. StopSites ends it early: the sites finished so far are still judged.
 func (a *App) CheckSites() (*SitesView, error) {
 	if !a.begin() {
-		return nil, errors.New(a.t.UI["busy"])
+		return nil, errors.New(a.texts().UI["busy"])
 	}
 	defer a.end()
 	ctx, cancel := context.WithTimeout(a.ctx, 2*time.Minute)
@@ -84,13 +84,14 @@ func (a *App) siteRows() []SiteRowView {
 
 // siteRow words one site by the ordinary site rules, in the few words of the list.
 func (a *App) siteRow(c probe.SiteCheck) SiteRowView {
+	tx := a.texts()
 	row := SiteRowView{Host: c.Host, Zone: c.Zone}
 	if c.Check == nil {
-		row.Text = a.t.Sites["not_checked"]
+		row.Text = tx.Sites["not_checked"]
 		return row
 	}
 	id := rules.Match(a.rules, c.Check.Facts()).ID
-	row.Text, row.Tone = a.t.SiteRow(id), tones[id]
+	row.Text, row.Tone = tx.SiteRow(id), tones[id]
 	switch {
 	case id == "http_reached":
 		row.Tone = "ok" // "warn" in the site check because the page's content was not looked at; here nothing is
@@ -101,19 +102,22 @@ func (a *App) siteRow(c probe.SiteCheck) SiteRowView {
 }
 
 func (a *App) sitesView(res *probe.SitesResult, v rules.Verdict) *SitesView {
+	tx := a.texts()
 	facts := res.Facts()
-	d := a.t.SitesDiagnoses[v.ID]
+	d := tx.SitesDiagnoses[v.ID]
 	tone := sitesTones[v.ID]
 	if tone == "" {
 		tone = "bad"
 	}
 	view := &SitesView{Verdict: VerdictView{
-		ID: v.ID, Title: d.Title, Tone: tone, Confidence: a.t.Confidence[v.Confidence],
+		ID: v.ID, Title: d.Title, Tone: tone, Confidence: tx.Confidence[v.Confidence],
 		Explain: locales.Fill(d.Explain, facts), Advice: locales.Fill(d.Advice, facts),
 	}}
 	for _, c := range res.Sites {
 		view.Rows = append(view.Rows, a.siteRow(c))
 	}
-	view.Note = a.t.Note(res.Steps[0].Facts, true)
+	if len(res.Steps) > 0 {
+		view.Note = tx.Note(res.Steps[0].Facts, true)
+	}
 	return view
 }

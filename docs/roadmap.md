@@ -12,7 +12,7 @@ Order of work agreed on 2026-12-16. The app stays on Go + Wails: a Rust rewrite 
 | 6 | 1.4.0 — Page diagnostics | implemented locally. Empty HTML observations, startup script priority, bounded retry outcomes and timing bars. |
 | 7 | 1.5.0 — Optional local history | implemented locally. [Stored data and limits](history.md), successful baseline, HTTP timings, favorites and deletion |
 | 8 | 1.6.0 — Optional second network | [Code and offline tests](second-network.md) ready locally. Off until the owner sets up a separate server. |
-| 9 | 1.7.0 — English UI | keep diagnoses and reports in sync |
+| 9 | 1.7.0 — English UI | implemented locally. Switch between Russian and English without repeating a check. CLI uses `-lang en`. |
 | 10 | 2.0.0 — Independent rule updates | signed bundles and rollback, with embedded rules as fallback |
 
 ### Site comparison

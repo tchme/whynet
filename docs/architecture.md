@@ -4,6 +4,9 @@
 whynet/
   main.go                  Wails window options (1080x680, min 560x400, dark at startup)
   app_history.go           history, favorites and comparison with a prior successful load in the window
+  app_language.go          SetLanguage redraws all completed results and reports from their original facts.
+                           The language preference is stored in WebView localStorage. Switching languages
+                           does not rerun probes or re-read the repair journal.
   internal/history/        opt-in local site summaries, capped and locked across windows (see history.md)
   app_second.go            opt-in download of a static snapshot, exact site match and report scope
   internal/second/         snapshot format and bounded HTTPS client (see second-network.md)
@@ -150,7 +153,7 @@ whynet/
                            into the `sites` step), markers.yaml (also the `popular` list), ads.txt.gz (76k ad
                            and tracker domains, StevenBlack/hosts MIT, ads-LICENSE.txt)
   tools/adlist/            rebuilds rules/ads.txt.gz from the upstream list
-  locales/                 every user-facing string: ru.yaml (diagnoses, live_diagnoses, live, app_diagnoses,
+  locales/                 user-facing strings in ru.yaml and en.yaml (diagnoses, live_diagnoses, live, app_diagnoses,
                            app, sites_diagnoses, sites, steps, report, ui, values, notes)
 ```
 

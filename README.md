@@ -14,7 +14,7 @@
 
 </div>
 
-Запусти **whynet.exe** без установки. Интерфейс на русском. При первом запуске включена тёмная тема. Нажми на солнце рядом с номером версии, чтобы перейти на светлую. WhyNet запомнит выбор.
+Запусти **whynet.exe** без установки. По умолчанию интерфейс на русском. Нажми **English**, чтобы переключить окно и отчёты на английский. При первом запуске включена тёмная тема. Нажми на солнце рядом с номером версии, чтобы перейти на светлую. WhyNet запомнит выбор.
 
 Файл не подписан, поэтому Windows может показать предупреждение «Неизвестный издатель». Для обычной проверки права администратора не нужны. Windows попросит их для записи FPS, проверки UDP и некоторых исправлений сети.
 
@@ -120,7 +120,7 @@ go run ./cmd/whynet-cli -sites
 
 ![WhyNet 1.1.0 in dark mode with all four checks and the theme switch next to the version number](docs/screenshot.png)
 
-Run **whynet.exe** on Windows 10 or 11 without installing it. The interface is in Russian. Dark mode is on by default. Click the sun next to the version number to switch to light mode. WhyNet remembers your choice.
+Run **whynet.exe** on Windows 10 or 11 without installing it. The default language is Russian. Select **English** to switch the interface and reports. The choice is saved on this PC. Dark mode is on by default. Click the sun next to the version number to switch to light mode. WhyNet remembers your choice.
 
 The executable is unsigned, so Windows may display an “unknown publisher” warning. Basic checks run without administrator rights. Windows asks for elevation when recording FPS or UDP traffic and for some network repairs.
 
@@ -128,24 +128,24 @@ The executable is unsigned, so Windows may display an “unknown publisher” wa
 
 | Symptom | Choose | What to do |
 |---|---|---|
-| A page or its images won’t load | **Сайт** (Website) | Enter the address and click “Проверить”. |
-| Unclear whether one site, some sites or the whole internet is down | **Сайт** (Website) | Click “Проверить популярные сайты”. |
-| Ping spikes or the game freezes | **Игры** (Games) | Click “Начать замер”, return to the game and press **Ctrl + Alt + L** when it lags. |
-| A Discord call, game or launcher fails | **Программа** (App) | Open the app, select it, click “Начать запись” and reproduce the issue. |
-| Several sites or apps are offline | **Windows** | Click “Проверить Windows”. The check itself changes nothing. |
+| A page or its images won’t load | **Site** | Enter the address and click “Check”. |
+| Unclear whether one site, some sites or the whole internet is down | **Site** | Click “Check popular sites”. |
+| Ping spikes or the game freezes | **Games** | Click “Start recording”, return to the game and press **Ctrl + Alt + L** when it lags. |
+| A Discord call, game or launcher fails | **App** | Open the app, select it, click “Start recording” and reproduce the issue. |
+| Several sites or apps are offline | **Windows** | Click “Check Windows”. The check itself changes nothing. |
 
-WhyNet can identify more than 70 causes of connection problems. Start with the result and advice. Open **“Подробнее”** (Details) for measurements and technical evidence. WhyNet flags incomplete checks and explains what it could not verify.
+WhyNet can identify more than 70 causes of connection problems. Start with the result and advice. Open **“Details”** for measurements and technical evidence. WhyNet flags incomplete checks and explains what it could not verify.
 
 ### Websites and browsers
 
 WhyNet checks local connectivity, DNS, the server connection, TLS and the HTTP response. It can identify proxy issues, incorrect system time, certificate errors, DNS tampering, name-based filtering (DPI), ISP block pages and rate limits. Site checks use HTTPS on port 443.
 
 - **Missing files.** Details shows which files were slow or failed and which stage took time. WhyNet checks up to 20 content servers per page, prioritizing those with problems. The table shows ping, losses over five attempts, speed and request failures. Ads and trackers are marked separately.
-- **What changed after switching networks?** Click “Повторить и сравнить” (Repeat and compare). WhyNet rechecks the same page in the background and shows both results in the window and report. It leaves network settings alone.
+- **What changed after switching networks?** Click “Repeat and compare”. WhyNet rechecks the same page in the background and shows both results in the window and report. It leaves network settings alone.
 - **Worked yesterday?** Enable site history. Compare the current result with the last successful load of the same page and view HTTP timings by domain. Up to 20 favorite domains can be saved even with history off.
-- **One site or everything?** Click “Проверить популярные сайты” (Check popular sites). WhyNet checks 12 well-known Russian and foreign sites, without images or video, and says whether the whole internet is down, some sites or just one. Click a site in the list to check it fully. A single silent site is never called a block.
-- **Sign-in, bot checks or video playback.** Enable “Открыть в отдельном окне” before the test and repeat the action in the browser window.
-- **Only your browser has the problem.** Click “Разобрать мой браузер”. In your browser, open **F12 → Network → All**, reload and copy all requests as HAR. Paste the record or drop a `.har` file into the comparison window. It includes instructions for Chromium and Firefox.
+- **One site or everything?** Click “Check popular sites”. WhyNet checks 12 well-known Russian and foreign sites, without images or video, and says whether the whole internet is down, some sites or just one. Click a site in the list to check it fully. A single silent site is never called a block.
+- **Sign-in, bot checks or video playback.** Enable “Open in a separate window” before the test and repeat the action in the browser window.
+- **Only your browser has the problem.** Click “Check my browser”. In your browser, open **F12 → Network → All**, reload and copy all requests as HAR. Paste the record or drop a `.har` file into the comparison window. It includes instructions for Chromium and Firefox.
 
 Automatic page loading requires Edge, Chrome, Brave or Vivaldi. Other site checks still work without them. You can import HAR records from Opera and Yandex Browser.
 
@@ -153,26 +153,26 @@ Automatic page loading requires Edge, Chrome, Brave or Vivaldi. Other site check
 
 The game server address is optional. Without it, WhyNet checks the router, ISP and internet. If you know the address, enter it before starting.
 
-1. Enable **“Записывать FPS”** to compare frame rate with network latency.
+1. Enable **“Record FPS”** to compare frame rate with network latency.
 2. Start a measurement and play for 2–3 minutes. **Ctrl + Alt + L** marks a hitch even in-game. You can mark it a few seconds late.
-3. Click **“Готово”** (Done). This becomes available after 30 seconds. Recording stops automatically after one hour.
-4. Click **“Пик задержки”** (Peak latency) or hover over the graph to read ping and FPS at the same time. Live FPS is an estimate. The final graph shows the minimum FPS per interval. Gaps can indicate the game was in the background.
+3. Click **“Done”**. This becomes available after 30 seconds. Recording stops automatically after one hour.
+4. Click **“Latency peak”** or hover over the graph to read ping and FPS at the same time. Live FPS is an estimate. The final graph shows the minimum FPS per interval. Gaps can indicate the game was in the background.
 
-If ping spikes while FPS stays steady, check where the delay first appeared. If only FPS drops, check CPU load and frame stalls. **“Подробнее”** includes lane and line views, packet loss, route and Wi-Fi data when available. Results may be inconclusive if a local VPN client answers the pings itself.
+If ping spikes while FPS stays steady, check where the delay first appeared. If only FPS drops, check CPU load and frame stalls. **“Details”** includes lane and line views, packet loss, route and Wi-Fi data when available. Results may be inconclusive if a local VPN client answers the pings itself.
 
-After changing your connection, click **“Проверить ещё раз и сравнить”** to repeat the measurement and compare results, for example on Wi-Fi and Ethernet.
+After changing your connection, click **“Repeat and compare”** to repeat the measurement and compare results, for example on Wi-Fi and Ethernet.
 
 ### Apps and calls
 
 Usually 15–20 seconds of recording is enough. WhyNet shows server addresses and ports, network owners, TCP connection outcomes, ping and signs of name-based filtering. If you use zapret, Details shows its server coverage.
 
-For Discord voice or game traffic, enable **“Проверять звонки и игры (UDP)”** before recording. Start a call or join a game. WhyNet checks for replies and pauses in the stream.
+For Discord voice or game traffic, enable **“Check calls and games (UDP)”** before recording. Start a call or join a game. WhyNet checks for replies and pauses in the stream.
 
 ### Windows repairs
 
 WhyNet checks the adapter, address and route, DNS, proxy, `hosts` file, TCP, IPv6, MTU, clock and software that may affect the connection. Review the proposed changes before confirming. WhyNet checks again after repairs. If you arrived from a website result, you can retry the original address.
 
-**“Вернуть как было”** (Undo) restores settings whose previous values were saved. It cannot reverse cache flushes, DHCP address renewal or clock adjustments.
+**“Undo changes”** restores settings whose previous values were saved. It cannot reverse cache flushes, DHCP address renewal or clock adjustments.
 
 ## Reports and privacy
 
@@ -180,7 +180,7 @@ WhyNet checks the adapter, address and route, DNS, proxy, `hosts` file, TCP, IPv
 
 History is off by default. When enabled it holds up to 100 checks on this PC in `%LOCALAPPDATA%\whynet\sites.json`. The file contains readable domains, timestamps, verdicts, measurements and a path hash for page matching. WhyNet skips URLs with queries, fragments or credentials, visible browser sessions and HAR analysis. Turning recording off keeps old entries. Clearing history keeps favorites.
 
-Click **“Сохранить отчёт для ИИ”**, review the preview and save the Markdown file or copy its text. The report starts with a prompt. You can attach it to a ChatGPT or Claude conversation yourself. WhyNet does not send the report automatically.
+Click **“Save AI report”**, review the preview and save the Markdown file or copy its text. The report starts with a prompt. You can attach it to a ChatGPT or Claude conversation yourself. WhyNet does not send the report automatically.
 
 - The public IP, computer name and username are hidden by default. Website reports also mask URL queries, fragments and credentials. **Domains and paths remain visible.** Check them before sharing. CLI `-json` output is unmasked, including the original URL and redirect targets.
 - HAR records are processed locally. WhyNet reads URLs without queries, request types, status codes, errors and timings. It ignores cookies, headers and response bodies in HAR files. The hidden browser uses a temporary profile with sign-in and sync disabled. WhyNet deletes it after the check.

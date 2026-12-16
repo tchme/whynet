@@ -38,19 +38,20 @@ func (a *App) PasteHAR() (HARInfo, error) {
 
 // ReadHARFile reads a record saved as a file, dropped on the window or picked.
 func (a *App) ReadHARFile(path string) (HARInfo, error) {
+	tx := a.texts()
 	if st, err := os.Stat(path); err == nil && st.Size() > maxHAR {
-		return HARInfo{}, errors.New(a.t.UI["own_big"])
+		return HARInfo{}, errors.New(tx.UI["own_big"])
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return HARInfo{}, errors.New(a.t.UI["own_unreadable"])
+		return HARInfo{}, errors.New(tx.UI["own_unreadable"])
 	}
 	return a.readHAR(b)
 }
 
 // PickHAR asks for a record file.
 func (a *App) PickHAR() (HARInfo, error) {
-	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: a.t.UI["own_pick"],
+	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: a.texts().UI["own_pick"],
 		Filters: []runtime.FileFilter{{DisplayName: "HAR (*.har, *.json, *.txt)", Pattern: "*.har;*.json;*.txt"}}})
 	if err != nil || path == "" {
 		return HARInfo{}, err
@@ -59,22 +60,23 @@ func (a *App) PickHAR() (HARInfo, error) {
 }
 
 func (a *App) readHAR(b []byte) (HARInfo, error) {
+	tx := a.texts()
 	rec, err := probe.ParseHAR(b, a.markers)
 	switch {
 	case errors.Is(err, probe.ErrHARPages):
-		return HARInfo{}, errors.New(a.t.UI["own_pages"])
+		return HARInfo{}, errors.New(tx.UI["own_pages"])
 	case errors.Is(err, probe.ErrOneRequest):
-		return HARInfo{}, errors.New(a.t.UI["own_one"])
+		return HARInfo{}, errors.New(tx.UI["own_one"])
 	case errors.Is(err, probe.ErrFewRequests):
-		return HARInfo{}, errors.New(a.t.UI["own_few"])
+		return HARInfo{}, errors.New(tx.UI["own_few"])
 	case errors.Is(err, probe.ErrEmptyHAR):
-		return HARInfo{}, errors.New(a.t.UI["own_empty"])
+		return HARInfo{}, errors.New(tx.UI["own_empty"])
 	case err != nil:
-		return HARInfo{}, errors.New(a.t.UI["own_not"])
+		return HARInfo{}, errors.New(tx.UI["own_not"])
 	}
 	page, err := probe.HARPage(rec.PageURL)
 	if err != nil {
-		return HARInfo{}, errors.New(a.t.UI["own_unsupported_page"])
+		return HARInfo{}, errors.New(tx.UI["own_unsupported_page"])
 	}
 	rec.PageURL = page
 	a.mu.Lock()
@@ -99,15 +101,16 @@ func hasPage(res *probe.Result, page string) bool {
 }
 
 func (a *App) compareHAR(check func(string) (*probe.Result, error)) (*CheckView, error) {
+	tx := a.texts()
 	if !a.begin() {
-		return nil, errors.New(a.t.UI["busy"])
+		return nil, errors.New(tx.UI["busy"])
 	}
 	defer a.end()
 	a.mu.Lock()
 	rec, last := a.ownRec, a.last
 	a.mu.Unlock()
 	if rec == nil {
-		return nil, errors.New(a.t.UI["own_not"])
+		return nil, errors.New(tx.UI["own_not"])
 	}
 	if !hasPage(last, rec.PageURL) {
 		var err error
@@ -154,6 +157,7 @@ type OwnRow struct {
 const maxOwnRows, maxAdRows = 15, 3
 
 func (a *App) ownView(res *probe.Result) *OwnView {
+	tx := a.texts()
 	var rec *probe.OwnRecord
 	for _, s := range res.Steps {
 		if r, ok := s.Evidence["record"].(*probe.OwnRecord); ok {
@@ -163,7 +167,7 @@ func (a *App) ownView(res *probe.Result) *OwnView {
 	if rec == nil {
 		return nil
 	}
-	ui := a.t.UI
+	ui := tx.UI
 	v := &OwnView{Requests: rec.Requests, ShownMs: rec.ShownMs}
 	ads := 0
 	for _, f := range rec.Files {
@@ -184,14 +188,14 @@ func (a *App) ownView(res *probe.Result) *OwnView {
 		} else if len(v.Rows)-min(ads, maxAdRows) >= maxOwnRows {
 			continue
 		}
-		row := OwnRow{File: f.URL, Kind: a.t.Kinds[f.Kind], Ms: f.Ms, Ad: f.Ad, Site: f.What == "blocked" && !f.Ad}
+		row := OwnRow{File: f.URL, Kind: tx.Kinds[f.Kind], Ms: f.Ms, Ad: f.Ad, Site: f.What == "blocked" && !f.Ad}
 		switch f.What {
 		case "blocked":
 			row.What = ui["own_blocked"]
 		case "none":
 			row.What = ui["own_none"]
 		case "late":
-			row.What = a.t.Phases[f.Phase]
+			row.What = tx.Phases[f.Phase]
 		default:
 			row.What = f.Error
 		}

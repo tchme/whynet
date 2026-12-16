@@ -32,8 +32,9 @@ func (a *App) setupHistory() {
 }
 
 func (a *App) historyView(data history.Data, err error) HistoryView {
+	tx := a.texts()
 	if err != nil {
-		return HistoryView{Error: a.t.UI["history_error"]}
+		return HistoryView{Error: tx.UI["history_error"]}
 	}
 	v := HistoryView{Enabled: data.Enabled, Favorites: data.Favorites}
 	for _, e := range data.Entries {
@@ -42,9 +43,9 @@ func (a *App) historyView(data history.Data, err error) HistoryView {
 		if step, ok := s.Stages["http"]; ok && s.HTTP > 0 {
 			ms = step.Ms
 		}
-		title := a.t.Diagnoses[s.Verdict.ID].Title
+		title := tx.Diagnoses[s.Verdict.ID].Title
 		if title == "" {
-			title = a.t.Diagnoses["unknown"].Title
+			title = tx.Diagnoses["unknown"].Title
 		}
 		v.Visits = append(v.Visits, VisitView{Host: e.Host, At: s.Started.UnixMilli(), Title: title, HTTPms: ms})
 	}
@@ -52,16 +53,17 @@ func (a *App) historyView(data history.Data, err error) HistoryView {
 }
 
 func (a *App) editHistory(change func() (history.Data, error)) (HistoryView, error) {
+	tx := a.texts()
 	if !a.begin() {
-		return HistoryView{}, errors.New(a.t.UI["busy"])
+		return HistoryView{}, errors.New(tx.UI["busy"])
 	}
 	defer a.end()
 	d, err := change()
 	if errors.Is(err, history.ErrFull) {
-		return HistoryView{}, errors.New(a.t.UI["favorite_limit"])
+		return HistoryView{}, errors.New(tx.UI["favorite_limit"])
 	}
 	if err != nil {
-		return HistoryView{}, errors.New(a.t.UI["history_error"])
+		return HistoryView{}, errors.New(tx.UI["history_error"])
 	}
 	return a.historyView(d, nil), nil
 }
@@ -90,24 +92,25 @@ func (a *App) ClearSiteHistory() (HistoryView, error) {
 
 // CompareSuccessful reuses the latest result, with no network calls or extra history entry.
 func (a *App) CompareSuccessful() (*CheckView, error) {
+	tx := a.texts()
 	if !a.begin() {
-		return nil, errors.New(a.t.UI["busy"])
+		return nil, errors.New(tx.UI["busy"])
 	}
 	defer a.end()
 	a.mu.Lock()
 	last, v := a.last, a.verdict
 	a.mu.Unlock()
 	if last == nil {
-		return nil, errors.New(a.t.UI["history_none"])
+		return nil, errors.New(tx.UI["history_none"])
 	}
 	d, err := a.history.Read()
 	if err != nil {
-		return nil, errors.New(a.t.UI["history_error"])
+		return nil, errors.New(tx.UI["history_error"])
 	}
 	prev := d.Success(last)
 	summary := report.SummarizeSite(last, v)
 	if prev == nil || summary.HAR || summary.Visible {
-		return nil, errors.New(a.t.UI["history_none"])
+		return nil, errors.New(tx.UI["history_none"])
 	}
 	prev.Saved = true
 	view := a.view(last, v)
@@ -116,7 +119,7 @@ func (a *App) CompareSuccessful() (*CheckView, error) {
 	a.mu.Lock()
 	a.prevSite = prev
 	if a.remote != nil {
-		view.Remote = report.SecondText(*a.remote, a.t)
+		view.Remote = report.SecondText(*a.remote, tx)
 	}
 	a.mu.Unlock()
 	return view, nil
@@ -127,6 +130,10 @@ func (a *App) recordSite(res *probe.Result, summary report.SiteSummary, view *Ch
 		return
 	}
 	data, err := a.history.Record(res, summary)
+	a.fillHistory(view, res, summary, data, err)
+}
+
+func (a *App) fillHistory(view *CheckView, res *probe.Result, summary report.SiteSummary, data history.Data, err error) {
 	view.History = a.historyView(data, err)
 	view.CanCompareSaved = !summary.HAR && !summary.Visible && data.Success(res) != nil
 	view.NotRecorded = data.Enabled && (summary.HAR || summary.Visible || history.Page(res.Input) == "")

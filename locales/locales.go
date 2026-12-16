@@ -23,6 +23,7 @@ type StepText struct {
 }
 
 type Texts struct {
+	Language  string               `yaml:"-"`
 	Diagnoses map[string]Diagnosis `yaml:"diagnoses"`
 	// The stability check's verdicts and words (window, report), apart from the site check's.
 	LiveDiagnoses map[string]Diagnosis `yaml:"live_diagnoses"`
@@ -64,7 +65,7 @@ func Load(lang string) (*Texts, error) {
 	if err != nil {
 		return nil, err
 	}
-	t := &Texts{}
+	t := &Texts{Language: lang}
 	return t, yaml.Unmarshal(b, t)
 }
 
@@ -123,10 +124,23 @@ func Fill(s string, facts map[string]string) string {
 	return s
 }
 
-// Plural picks the Russian form for n from "one|few|many" ("проблему|проблемы|проблем").
-// shortcut: Russian rules only; a second language needs its own.
+// Decimal localizes a numeric value for prose. Raw evidence always uses a dot.
+func (t *Texts) Decimal(value string) string {
+	if t.Language == "en" {
+		return value
+	}
+	return strings.Replace(value, ".", ",", 1)
+}
+
+// Plural picks English one|other or Russian one|few|many.
 func Plural(n int, forms string) string {
 	f := strings.Split(forms, "|")
+	if len(f) == 2 {
+		if n == 1 {
+			return f[0]
+		}
+		return f[1]
+	}
 	if len(f) != 3 {
 		return forms
 	}

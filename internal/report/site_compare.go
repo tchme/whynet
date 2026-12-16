@@ -113,6 +113,9 @@ func CompareSite(before, after SiteSummary, t *locales.Texts) *SiteComparison {
 	layout := "15:04:05"
 	if before.Started.Format("2006-01-02") != after.Started.Format("2006-01-02") {
 		layout = "02.01.2006 15:04:05"
+		if t.Language == "en" {
+			layout = "2006-01-02 15:04:05"
+		}
 	}
 	row("time", func(s SiteSummary) string { return s.Started.Format(layout) })
 	ms := func(n int64) string {

@@ -18,6 +18,8 @@ import (
 	"whynet/rules"
 )
 
+var language = flag.String("lang", "ru", "language for diagnoses and reports (ru or en)")
+
 func main() {
 	if probe.QUICMain(os.Args[1:]) { // the HTTP/3 child
 		return
@@ -45,6 +47,10 @@ func main() {
 		flag.PrintDefaults()
 	}
 	flag.Parse()
+	if *language != "ru" && *language != "en" {
+		fmt.Fprintln(os.Stderr, "whynet: -lang must be ru or en")
+		os.Exit(2)
+	}
 	durSet := false
 	flag.Visit(func(f *flag.Flag) { durSet = durSet || f.Name == "for" })
 	var err error
@@ -78,7 +84,7 @@ func run(site string, asJSON, save, hide, browser bool) error {
 	if err != nil {
 		return err
 	}
-	t, err := locales.Load("ru")
+	t, err := locales.Load(*language)
 	if err != nil {
 		return err
 	}

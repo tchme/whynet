@@ -7,7 +7,7 @@ import { icon, landscape, logo } from './art';
 import { segments, overviewLink, peakIndex, resourceBars, responseBars } from './series.mjs';
 
 import { Info, Check, RepeatSiteCheck, CheckInBrowser, FinishBrowser, Report, SaveReport, CopyReport, CheckUpdate, Update,
-  SetSiteHistory, SetFavorite, ClearSiteHistory, CompareSuccessful, SecondNetwork,
+  SetSiteHistory, SetFavorite, ClearSiteHistory, CompareSuccessful, SecondNetwork, SetLanguage,
   StartLive, FinishLive, CancelLive, MarkLag, ReadHAR, PasteHAR, ReadHARFile, PickHAR, CompareHAR,
   ListPrograms, RecordApp, FinishApp, CancelApp, FitWindow, CheckHealth, FixHealth, UndoHealth, CheckSites, StopSites } from '../wailsjs/go/main/App';
 import { EventsOn, OnFileDrop, WindowGetSize, WindowSetDarkTheme, WindowSetLightTheme } from '../wailsjs/runtime/runtime';
@@ -58,13 +58,14 @@ const state = {
   sites: freshSites(),
   history: {}, historyOpen: false, historyFilter: '', historyBusy: false, savedAvailable: false, notRecorded: false,
   provider: '', remote: '', remoteError: '', remoteBusy: false,
+  lang: 'ru', translating: false,
 };
 
 // What the AI report buttons ask for: the sites list has its own report, a site's result another.
 const reportKind = () => state.mode === 'site' && state.sites.shown ? 'sites' : state.mode;
 
 function checkBusy() {
-  return state.remoteBusy || state.historyBusy || state.phase === 'running' || state.sites.phase === 'running' || liveBusy() || ['recording', 'checking'].includes(state.app.phase) || healthBusy() || !!state.ownModal;
+  return state.translating || state.remoteBusy || state.historyBusy || state.phase === 'running' || state.sites.phase === 'running' || liveBusy() || ['recording', 'checking'].includes(state.app.phase) || healthBusy() || !!state.ownModal;
 }
 
 function updateHTML() {
@@ -81,7 +82,7 @@ function stepsHTML(steps = state.steps) {
       <span class="ico ${s.status}">${GLYPH[s.status] ?? ''}</span>
       <span>${esc(s.name)}</span>
       <span class="ms">${s.status === 'run' ? '…' : s.status === 'wait' || s.status === 'skip' ? ''
-        : s.id === 'own' ? esc(fill(state.ui.own_requests, { n: state.own?.requests ?? '' })) : `${s.ms} мс`}</span>
+        : s.id === 'own' ? esc(fill(state.ui.own_requests, { n: state.own?.requests ?? '' })) : `${s.ms} ${esc(state.L.ms)}`}</span>
       ${s.note ? `<span class="note">${esc(s.note)}</span>` : ''}
     </li>`).join('');
 }
@@ -170,7 +171,7 @@ function visitList(visits) {
   const ui = state.ui, domains = [...new Set(visits.map(v => v.host))];
   const selected = domains.includes(state.historyFilter) ? state.historyFilter : '';
   const host = selected || domains[0];
-  const when = v => new Date(v.at).toLocaleString('ru-RU', {dateStyle:'short', timeStyle:'medium'});
+  const when = v => new Date(v.at).toLocaleString(state.lang, {dateStyle:'short', timeStyle:'medium'});
   const duration = v => v.http_ms < 0 ? '—' : fill(ui.history_duration, { n: v.http_ms || '<1' });
   const bars = responseBars(visits, host).map(v => {
     const label = esc(when(v) + ' · ' + duration(v));
@@ -240,7 +241,7 @@ function hostsHTML() {
 
 // A server's ping, with the tries that lost a packet.
 const pingCell = h => h.ping_ms
-  ? `${h.ping_ms} мс${h.lost ? ` · <span class="bad">${esc(fill(state.ui.lost, h))}</span>` : ''}` : '—';
+  ? `${h.ping_ms} ${esc(state.L.ms)}${h.lost ? ` · <span class="bad">${esc(fill(state.ui.lost, h))}</span>` : ''}` : '—';
 // A file's address for one cell: no scheme, a long path cut in the middle (the full one on hover).
 const shortFile = f => { f = f.replace(/^https?:\/\//, ''); return f.length > 70 ? `${f.slice(0, 42)}…${f.slice(-25)}` : f; };
 
@@ -387,7 +388,7 @@ const ENOUGH = 180, MIN_SECONDS = 30, LIVE_POINTS = 240; // 3 minutes; 2 minutes
 const CPU_BUSY = 90; // live.CPUBusy
 const STALLS_BAR = 3; // live.stallsBar: this many stalls make a verdict
 const FPS_COLOR = '#3f8f7a', STALL_COLOR = '#ff6b5e', AWAY_COLOR = '#3a4652'; // away: lighter than the lane's #1f2a35 or it vanishes
-const num = v => v < 10 ? v.toLocaleString('ru-RU', { maximumFractionDigits: 1 }) : String(Math.round(v));
+const num = v => v < 10 ? v.toLocaleString(state.lang, { maximumFractionDigits: 1 }) : String(Math.round(v));
 const ms = v => (v == null || v < 0) ? '—' : `${num(v)} ${state.L.ms}`;
 const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const linkName = id => state.live.links.find(l => l.id === id)?.name ?? id;
@@ -711,7 +712,7 @@ function liveDetailsHTML(v) {
         <td class="${h.bad ? 'bad' : ''}">${esc(h.note)}</td></tr>`).join('')}</tbody></table></div>` : '';
   const w = v.wifi?.last;
   const wifi = w ? `<div class="fact-card"><b>${esc(L.wifi_title)}</b><span>${esc(L.wifi_signal)}:</span> ${v.wifi.avg_signal_pct} %${w.rssi_dbm ? ` (${w.rssi_dbm} dBm)` : ''}<br>
-      <span>${esc(L.wifi_band)}:</span> ${esc((w.band || '?').replace('.', ','))} ${esc(L.ghz)}${w.channel ? `, ${esc(L.wifi_channel)} ${w.channel}` : ''}<br>
+      <span>${esc(L.wifi_band)}:</span> ${esc((w.band || '?').replace('.', state.lang === 'ru' ? ',' : '.'))} ${esc(L.ghz)}${w.channel ? `, ${esc(L.wifi_channel)} ${w.channel}` : ''}<br>
       ${w.phy ? `<span>${esc(L.wifi_phy)}:</span> ${esc(w.phy)}<br>` : ''}${w.rx_mbps ? `<span>${esc(L.wifi_rate)}:</span> ${w.rx_mbps} ${esc(L.mbps)}<br>` : ''}
       <span>${esc(L.wifi_ssid_hidden)}</span></div>` : '';
   const lags = v.lags?.length ? `<div class="fact-card"><b>${esc(L.lags_title)}</b>${v.lags.map(m => `<span>${esc(m.time)}:</span> ${esc(m.text)}`).join('<br>')}</div>` : '';
@@ -721,7 +722,7 @@ function liveDetailsHTML(v) {
       <span>${esc(L.frames_worst_label)}:</span> ${ms(f.worst_ms)}<br>
       <span>${esc(L.card_stalls)}:</span> ${esc(fill(L.card_stalls_val, { n: f.stalls_total, cpu: f.stalls_cpu }))}${f.pauses?.length ? `<br>
       <span>${esc(L.card_pauses)}:</span> ${f.pauses.length}` : ''}</div>` : '';
-  const cpu = v.cpu ? `<div class="fact-card"><b>${esc(L.link_cpu)}</b>${esc(fill(L.cpu_line, { avg: v.cpu.avg_pct, max: v.cpu.max_pct, busy: v.cpu.busy_pct.toLocaleString('ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) }))}</div>` : '';
+  const cpu = v.cpu ? `<div class="fact-card"><b>${esc(L.link_cpu)}</b>${esc(fill(L.cpu_line, { avg: v.cpu.avg_pct, max: v.cpu.max_pct, busy: v.cpu.busy_pct.toLocaleString(state.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) }))}</div>` : '';
   return `<div class="details">
     <div class="charthead"><div class="details-title">${esc(L.chart_title)}</div>
       <div class="seg small" role="tablist"><button type="button" data-act="view-lanes" aria-selected="${view === 'lanes'}">${esc(L.view_lanes)}</button>
@@ -753,7 +754,7 @@ function chartHover(e) {
   if (!n) return;
   const i = Math.max(0, Math.min(n - 1, Math.round((e.clientX - rect.left) / rect.width * (n - 1))));
   showSample(i);
-  const time = new Date(v.chart.start + i * v.chart.step * 1000).toLocaleTimeString('ru-RU');
+  const time = new Date(v.chart.start + i * v.chart.step * 1000).toLocaleTimeString(state.lang);
   const blame = ids.find(id => v.chart.series[id].state[i] === 1);
   const at = i * v.chart.step, lag = (v.lags || []).find(m => at >= m.at - m.back && at <= m.at + 1);
   tip.innerHTML = `<div class="tt">${esc(time)}</div>` + v.links.map(l => {
@@ -1116,6 +1117,13 @@ function applyTheme(light) {
 
 function setupWindow() {
   const { ui, L, A, H } = state;
+  document.documentElement.lang = state.lang;
+  const language = $('language');
+  language.hidden = false;
+  language.textContent = ui.language;
+  language.title = ui.language_hint;
+  language.lang = state.lang === 'ru' ? 'en' : 'ru';
+  language.onclick = () => changeLanguage(language.lang);
   $('settings').textContent = ui.settings;
   $('settings').onclick = () => {
     if (state.mode === 'site') { state.phase = 'idle'; state.sites.shown = false; }
@@ -1208,7 +1216,9 @@ function render() {
     + (state.modal ? modalHTML() : '') + (state.ownModal ? ownModalHTML() : '');
   restore();
   const busy = state.updating || checkBusy();
-  if (state.remoteBusy) for (const button of out.querySelectorAll('button')) button.disabled = true;
+  if (state.remoteBusy || state.translating) for (const button of out.querySelectorAll('button')) button.disabled = true;
+  $('language').disabled = busy || !!state.modal;
+  $('settings').disabled = busy;
   checkBtn.disabled = busy;
   input.setAttribute('aria-label', live ? state.L.placeholder : app ? state.A.placeholder : state.ui.site_title);
   input.disabled = (live || app) && busy;
@@ -1551,11 +1561,42 @@ document.addEventListener('paste', e => {
 // A .har file dropped on the window while the record dialog is open.
 OnFileDrop((x, y, paths) => { if (state.ownModal && paths?.length) readOwn(() => ReadHARFile(paths[0])); }, false);
 
-Info().then(info => {
-  Object.assign(state, { ui: info.ui, history: info.history || {}, L: info.live || {}, A: info.app || {}, H: info.health || {}, S: info.sites || {}, siteRows: info.site_rows || [], version: info.version, blank: info.steps, steps: info.steps,
+function applyInfo(info, lang) {
+  Object.assign(state, { lang, ui: info.ui, history: info.history || {}, L: info.live || {}, A: info.app || {}, H: info.health || {}, S: info.sites || {}, siteRows: info.site_rows || [], version: info.version, blank: info.steps, steps: info.steps,
     appBlank: info.app_steps || [], healthAreas: info.health_areas || [], browser: info.browser || 'chromium' });
   setupWindow();
+}
+
+async function changeLanguage(lang) {
+  if (checkBusy() || state.updating || state.modal) return;
+  state.translating = true;
+  render();
+  try {
+    const result = await SetLanguage(lang);
+    applyInfo(result.info, lang);
+    if (state.phase === 'done' && result.site) showView(result.site);
+    if (state.sites.view && result.sites) state.sites.view = result.sites;
+    if (state.live.view && result.live) Object.assign(state.live, {view: result.live, links: result.live.links});
+    if (state.app.view && result.program) state.app.view = result.program;
+    if (state.health.view && result.health) state.health.view = result.health;
+    try { localStorage.setItem('language', lang); } catch { /* session only */ }
+  } catch (err) { failed(err); }
+  finally {
+    state.translating = false;
+    render();
+    $('language').focus({preventScroll:true});
+  }
+}
+
+async function init() {
+  let english = false;
+  try { english = localStorage.getItem('language') === 'en'; } catch { /* Russian by default */ }
+  if (english) {
+    try { applyInfo((await SetLanguage('en')).info, 'en'); }
+    catch { applyInfo(await Info(), 'ru'); }
+  } else applyInfo(await Info(), 'ru');
   render();
   input.focus({ preventScroll: true });
   CheckUpdate().then(rel => { if (rel) { state.update = rel; render(); } }).catch(() => {});
-});
+}
+init();

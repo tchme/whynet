@@ -62,14 +62,14 @@ func LiveExtras(t *locales.Texts, res *live.Result, verdict string) []string {
 	var out []string
 	L := t.Live
 	if res.WiFi != nil && res.Facts["live.router"] == "unstable" {
-		out = append(out, locales.Fill(L["wifi_line"], map[string]string{"signal": strconv.Itoa(res.WiFi.AvgSignal), "band": strings.ReplaceAll(cmp.Or(res.WiFi.Last.Band, "?"), ".", ",")}))
+		out = append(out, locales.Fill(L["wifi_line"], map[string]string{"signal": strconv.Itoa(res.WiFi.AvgSignal), "band": t.Decimal(cmp.Or(res.WiFi.Last.Band, "?"))}))
 	}
 	if s := res.Facts["live.router_periodic_s"]; s != "" && res.Facts["live.router_kind"] == "wifi" {
 		out = append(out, locales.Fill(L["periodic"], map[string]string{"s": s}))
 	}
 	if res.CPU != nil && res.CPU.Max >= live.CPUBusy {
 		out = append(out, locales.Fill(L["cpu_line"], map[string]string{"avg": strconv.Itoa(res.CPU.Avg), "max": strconv.Itoa(res.CPU.Max),
-			"busy": strings.Replace(fmtPct1(res.CPU.BusyPct), ".", ",", 1)}))
+			"busy": t.Decimal(fmtPct1(res.CPU.BusyPct))}))
 	}
 	if f := res.Frames; f != nil {
 		vars := FramesVars(f)
@@ -102,7 +102,7 @@ func LiveExtras(t *locales.Texts, res *live.Result, verdict string) []string {
 // the window's one-liner; names maps link ids to their names. No conclusion is drawn from a mark.
 func LagText(t *locales.Texts, m live.LagMark, names map[string]string, short bool) string {
 	vars := map[string]string{"time": m.At.Format("15:04:05"), "link": names[m.Link], "worst": live.FmtMs(m.WorstMs),
-		"ago": strings.Replace(strconv.FormatFloat(m.AgoS, 'f', -1, 64), ".", ",", 1)}
+		"ago": t.Decimal(strconv.FormatFloat(m.AgoS, 'f', -1, 64))}
 	key := map[bool]string{true: "lag_network", false: "lag_calm"}[m.Spike]
 	cpuKey := "lag_cpu"
 	if short {
@@ -113,7 +113,7 @@ func LagText(t *locales.Texts, m live.LagMark, names map[string]string, short bo
 	if m.Stall {
 		stallKey := map[bool]string{true: "lag_short_stall", false: "lag_stall"}[short]
 		s += locales.Fill(t.Live[stallKey], map[string]string{"ms": strconv.Itoa(int(m.StallMs)),
-			"ago": strings.Replace(strconv.FormatFloat(max(m.StallAgoS, 0), 'f', -1, 64), ".", ",", 1)})
+			"ago": t.Decimal(strconv.FormatFloat(max(m.StallAgoS, 0), 'f', -1, 64))})
 	}
 	if m.CPU >= 0 {
 		s += locales.Fill(t.Live[cpuKey], map[string]string{"cpu": strconv.Itoa(m.CPU)})
@@ -168,7 +168,7 @@ func LiveMarkdown(res *live.Result, v rules.Verdict, t *locales.Texts, hide bool
 		w("- %s: %s\n", L["target"], L["target_none"])
 	}
 	w("- %s: %s\n", r["time"], res.Started.Format("2006-01-02 15:04:05 -07:00"))
-	w("- %s: %d мин %02d с\n", L["duration"], res.Seconds/60, res.Seconds%60)
+	w("- %s: %d %s %02d %s\n", L["duration"], res.Seconds/60, L["min_unit"], res.Seconds%60, t.UI["sec"])
 	w("- %s: **%s** (%s). %s\n", r["verdict"], d.Title, t.Confidence[v.Confidence], locales.Fill(d.Explain, res.Facts))
 	for _, x := range LiveExtras(t, res, v.ID) {
 		w("  %s\n", x)

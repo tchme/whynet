@@ -19,6 +19,7 @@ go vet ./...
 node --test frontend/src/series.test.mjs     # graph selection and missing samples
 npm --prefix frontend run build              # production frontend
 go run ./cmd/whynet-cli youtube.com          # progress + verdict
+go run ./cmd/whynet-cli -lang en example.org # English output for any mode, including saved reports
 go run ./cmd/whynet-cli -json youtube.com    # raw facts and evidence, with no report masking
 go run ./cmd/whynet-cli -save youtube.com    # also writes the AI report .md here
 go run ./cmd/whynet-cli -save -no-hide ...   # report without masking
@@ -54,9 +55,9 @@ Ad list: `go run ./tools/adlist` downloads the current StevenBlack/hosts list an
 
 ## Conventions
 
-- Code comments, commit messages and docs in English; UI strings in `locales/ru.yaml` only, never inline.
+- Write code comments, commit messages and docs in English. Keep user-facing text in `locales/ru.yaml` and `locales/en.yaml`. Russian remains the default. Keep the keys, placeholders, matching conditions, note order and Markdown table widths aligned. `TestEnglishParity` checks both dictionaries.
 - Probes return facts; decisions go into `rules/diagnoses.yaml`.
-- Every new diagnosis gets a rule, a text in `locales/ru.yaml` (`TestRulesAndTextsAgree` enforces both), a row in [diagnoses.md](diagnoses.md), a table case in `rules/rules_test.go` and, where possible, a lab case in `rules/lab_test.go` that produces the facts from a real local server.
+- Every new diagnosis gets a rule and texts in both languages (`TestRulesAndTextsAgree` and `TestEnglishParity`), a row in [diagnoses.md](diagnoses.md), a table case in `rules/rules_test.go` and, where possible, a lab case in `rules/lab_test.go` that produces the facts from a real local server.
 - A new fact key goes into the facts table in [architecture.md](architecture.md).
 - Work on a branch; `main` gets merged work. Push and releases only when the author asks.
 

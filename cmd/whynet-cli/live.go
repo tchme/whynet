@@ -26,7 +26,7 @@ func runLive(server string, dur time.Duration, frames, asJSON, save, hide bool) 
 	if err != nil {
 		return err
 	}
-	t, err := locales.Load("ru")
+	t, err := locales.Load(*language)
 	if err != nil {
 		return err
 	}

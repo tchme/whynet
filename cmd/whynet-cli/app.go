@@ -29,7 +29,7 @@ func runApp(target string, dur time.Duration, withUDP, asJSON, save, hide bool) 
 	if err != nil {
 		return err
 	}
-	t, err := locales.Load("ru")
+	t, err := locales.Load(*language)
 	if err != nil {
 		return err
 	}

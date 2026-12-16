@@ -16,28 +16,29 @@ func (a *App) SecondNetwork(host, provider string) (string, error) {
 }
 
 func (a *App) checkSecond(host, provider string, lookup func(context.Context, string) (second.Observation, error)) (string, error) {
+	tx := a.texts()
 	if !a.begin() {
-		return "", errors.New(a.t.UI["busy"])
+		return "", errors.New(tx.UI["busy"])
 	}
 	defer a.end()
 	a.mu.Lock()
 	last := a.last
 	a.mu.Unlock()
-	unavailable := errors.New(a.t.UI["second_unavailable"])
+	unavailable := errors.New(tx.UI["second_unavailable"])
 	if last == nil || last.Host != host || !domain.Site(host) || provider == "" || a.statusFeed.Provider() != provider {
 		return "", unavailable
 	}
 	row, err := lookup(a.ctx, host)
 	switch {
 	case errors.Is(err, second.ErrMissing):
-		return "", errors.New(a.t.UI["second_missing"])
+		return "", errors.New(tx.UI["second_missing"])
 	case errors.Is(err, second.ErrStale):
-		return "", errors.New(a.t.UI["second_stale"])
+		return "", errors.New(tx.UI["second_stale"])
 	case err != nil || row.Host != host || a.closing():
 		return "", unavailable
 	}
 	a.mu.Lock()
 	a.remote = &row
 	a.mu.Unlock()
-	return report.SecondText(row, a.t), nil
+	return report.SecondText(row, tx), nil
 }

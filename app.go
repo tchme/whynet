@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -27,10 +28,11 @@ import (
 
 // App is what the window calls. One check runs at a time and each mode keeps its result.
 type App struct {
-	ctx     context.Context
-	rules   []rules.Rule
-	markers probe.Markers
-	t       *locales.Texts
+	ctx      context.Context
+	rules    []rules.Rule
+	markers  probe.Markers
+	t        *locales.Texts // immutable Russian default
+	selected atomic.Pointer[locales.Texts]
 
 	stop context.CancelFunc // cancels ctx: the window is closing (or an update was installed)
 
@@ -120,8 +122,9 @@ func (a *App) CheckUpdate() *update.Release {
 // Update installs the release CheckUpdate found and restarts into it. When that fails, it opens
 // the release page for a manual download and returns the error; the old exe keeps working.
 func (a *App) Update() error {
+	tx := a.texts()
 	if !a.begin() {
-		return errors.New(a.t.UI["busy"])
+		return errors.New(tx.UI["busy"])
 	}
 	defer a.end()
 	a.mu.Lock()
@@ -140,11 +143,11 @@ func (a *App) Update() error {
 	if err != nil {
 		switch {
 		case errors.Is(err, update.ErrBusy):
-			return errors.New(a.t.UI["update_already_running"])
+			return errors.New(tx.UI["update_already_running"])
 		case errors.Is(err, update.ErrCurrent):
-			return errors.New(a.t.UI["update_already_installed"])
+			return errors.New(tx.UI["update_already_installed"])
 		case errors.Is(err, update.ErrDigest):
-			err = errors.New(a.t.UI["update_missing_digest"])
+			err = errors.New(tx.UI["update_missing_digest"])
 		}
 		if rel.Page != "" && !a.closing() { // the window is closing: no browser pops up behind it
 			runtime.BrowserOpenURL(a.ctx, rel.Page)
@@ -220,6 +223,7 @@ type HostView struct {
 
 // hostViews joins the content check and the browser's view of the same servers.
 func (a *App) hostViews(res *probe.Result) []HostView {
+	tx := a.texts()
 	var checks []*probe.HostCheck
 	var browser []*probe.BrowserHost
 	for _, s := range res.Steps {
@@ -239,15 +243,15 @@ func (a *App) hostViews(res *probe.Result) []HostView {
 	words := func(kinds []string) string {
 		out := make([]string, len(kinds))
 		for i, k := range kinds {
-			out[i] = a.t.Kinds[k]
+			out[i] = tx.Kinds[k]
 		}
 		return strings.Join(out, ", ")
 	}
 	for _, c := range checks {
 		v := HostView{Host: c.Host, Kinds: words(c.Kinds), PingMs: c.PingMs, Lost: c.Lost, Tries: c.Tries, KBps: c.KBps,
-			Result: a.t.Results[c.Result], Tone: hostTone(c.Result)}
+			Result: tx.Results[c.Result], Tone: hostTone(c.Result)}
 		if c.BrowserOK {
-			v.Result, v.Tone = a.t.Results[c.Result]+" · "+a.t.UI["browser_ok"], "warn"
+			v.Result, v.Tone = tx.Results[c.Result]+" · "+tx.UI["browser_ok"], "warn"
 		}
 		if b := byHost[c.Host]; b != nil {
 			v.Requests, v.Failed = b.Requests, b.Failed
@@ -269,9 +273,9 @@ func (a *App) hostViews(res *probe.Result) []HostView {
 		v := HostView{Host: b.Host, Kinds: words(kinds), Requests: b.Requests, Failed: b.Failed, KBps: b.KBps}
 		switch {
 		case b.Host == res.Host:
-			v.Result, v.PingMs = a.t.UI["site_itself"], sitePing(res)
+			v.Result, v.PingMs = tx.UI["site_itself"], sitePing(res)
 		case len(checks) >= probe.MaxHosts:
-			v.Result = locales.Fill(a.t.UI["over_limit"], map[string]string{"n": strconv.Itoa(probe.MaxHosts)})
+			v.Result = locales.Fill(tx.UI["over_limit"], map[string]string{"n": strconv.Itoa(probe.MaxHosts)})
 		}
 		out = append(out, v)
 	}
@@ -293,6 +297,7 @@ func sitePing(res *probe.Result) int64 {
 
 // slowViews lists the files that came late or never, with their server's ping.
 func (a *App) slowViews(res *probe.Result) []SlowView {
+	tx := a.texts()
 	var files []*probe.SlowFile
 	checks := map[string]*probe.HostCheck{}
 	for _, s := range res.Steps {
@@ -307,7 +312,7 @@ func (a *App) slowViews(res *probe.Result) []SlowView {
 	}
 	var out []SlowView
 	for _, f := range files {
-		v := SlowView{File: f.URL, Kind: a.t.Kinds[f.Kind], StartMs: f.StartMs, Ms: f.Ms, Unfinished: f.Unfinished, Where: a.t.Phases[f.Phase]}
+		v := SlowView{File: f.URL, Kind: tx.Kinds[f.Kind], StartMs: f.StartMs, Ms: f.Ms, Unfinished: f.Unfinished, Where: tx.Phases[f.Phase]}
 		if f.Error != "" && f.Phase != "none" {
 			v.Where = f.Error
 		}
@@ -360,16 +365,21 @@ var tones = map[string]string{
 
 // Info is what the window shows before the first check.
 func (a *App) Info() InfoView {
+	return a.info(a.historyView(a.history.Read()))
+}
+
+func (a *App) info(h HistoryView) InfoView {
+	tx := a.texts()
 	steps := make([]StepView, len(probe.StepIDs))
 	for i, id := range probe.StepIDs {
-		steps[i] = StepView{ID: id, Name: a.t.Steps[id].Name, Status: "wait"}
+		steps[i] = StepView{ID: id, Name: tx.Steps[id].Name, Status: "wait"}
 	}
 	appSteps := make([]StepView, len(probe.AppStepIDs))
 	for i, id := range probe.AppStepIDs {
-		appSteps[i] = StepView{ID: id, Name: a.t.Steps[id].Name, Status: "wait"}
+		appSteps[i] = StepView{ID: id, Name: tx.Steps[id].Name, Status: "wait"}
 	}
-	return InfoView{History: a.historyView(a.history.Read()), Steps: steps, AppSteps: appSteps, UI: a.t.UI, Live: a.t.Live, App: a.t.App, Version: report.Version, Browser: probe.DefaultBrowserFamily(),
-		Health: a.t.Health, HealthAreas: a.healthAreas(), Sites: a.t.Sites, SiteRows: a.siteRows()}
+	return InfoView{History: h, Steps: steps, AppSteps: appSteps, UI: tx.UI, Live: tx.Live, App: tx.App, Version: report.Version, Browser: probe.DefaultBrowserFamily(),
+		Health: tx.Health, HealthAreas: a.healthAreas(), Sites: tx.Sites, SiteRows: a.siteRows()}
 }
 
 // Check runs one check, sending each finished step as a "step" event.
@@ -385,15 +395,16 @@ func (a *App) RepeatSiteCheck() (*CheckView, error) {
 }
 
 func (a *App) repeatSite(check func(string) (*probe.Result, error)) (*CheckView, error) {
+	tx := a.texts()
 	if !a.begin() {
-		return nil, errors.New(a.t.UI["busy"])
+		return nil, errors.New(tx.UI["busy"])
 	}
 	defer a.end()
 	a.mu.Lock()
 	last, verdict := a.last, a.verdict
 	a.mu.Unlock()
 	if last == nil {
-		return nil, errors.New(a.t.UI["bad_input"])
+		return nil, errors.New(tx.UI["bad_input"])
 	}
 	res, err := check(last.Input)
 	if err != nil {
@@ -408,7 +419,7 @@ func (a *App) repeatSite(check func(string) (*probe.Result, error)) (*CheckView,
 // events; it ends with FinishBrowser or when the person closes it.
 func (a *App) CheckInBrowser(site string) (*CheckView, error) {
 	if !a.begin() {
-		return nil, errors.New(a.t.UI["busy"])
+		return nil, errors.New(a.texts().UI["busy"])
 	}
 	done := make(chan struct{})
 	a.mu.Lock()
@@ -446,7 +457,7 @@ func (a *App) FinishBrowser() {
 
 func (a *App) check(site string, env probe.Env, limit time.Duration) (*CheckView, error) {
 	if !a.begin() {
-		return nil, errors.New(a.t.UI["busy"])
+		return nil, errors.New(a.texts().UI["busy"])
 	}
 	defer a.end()
 	res, err := a.collectSite(site, env, limit)
@@ -457,16 +468,17 @@ func (a *App) check(site string, env probe.Env, limit time.Duration) (*CheckView
 }
 
 func (a *App) collectSite(site string, env probe.Env, limit time.Duration) (*probe.Result, error) {
+	tx := a.texts()
 	ctx, cancel := context.WithTimeout(a.ctx, limit)
 	defer cancel()
 	res, err := probe.Run(ctx, env, site, func(s probe.Step) {
 		runtime.EventsEmit(a.ctx, "step", a.stepView(s))
 	})
 	if errors.Is(err, probe.ErrSitePort) {
-		return nil, errors.New(a.t.UI["site_port"])
+		return nil, errors.New(tx.UI["site_port"])
 	}
 	if errors.Is(err, probe.ErrBadInput) {
-		return nil, errors.New(a.t.UI["bad_input"])
+		return nil, errors.New(tx.UI["bad_input"])
 	}
 	return res, err
 }
@@ -492,7 +504,7 @@ func (a *App) addComparison(view *CheckView, summary report.SiteSummary, previou
 	if previous == nil {
 		return
 	}
-	c := report.CompareSite(*previous, summary, a.t)
+	c := report.CompareSite(*previous, summary, a.texts())
 	view.CompareNote = c.Note
 	for _, row := range c.Rows {
 		view.Compare = append(view.Compare, [3]string{row.Label, row.Before, row.After})
@@ -501,14 +513,15 @@ func (a *App) addComparison(view *CheckView, summary report.SiteSummary, previou
 
 // view is a finished check as the window shows it.
 func (a *App) view(res *probe.Result, v rules.Verdict) *CheckView {
+	tx := a.texts()
 	facts := res.Facts()
-	d := a.t.Diagnoses[v.ID]
+	d := tx.Diagnoses[v.ID]
 	tone := tones[v.ID]
 	if tone == "" {
 		tone = "bad"
 	}
 	view := &CheckView{Host: res.Host, PublicName: domain.Site(res.Host), Verdict: VerdictView{
-		ID: v.ID, Title: d.Title, Tone: tone, Confidence: a.t.Confidence[v.Confidence],
+		ID: v.ID, Title: d.Title, Tone: tone, Confidence: tx.Confidence[v.Confidence],
 		Explain: locales.Fill(d.Explain, facts), Advice: locales.Fill(d.Advice, facts),
 	}}
 	for _, s := range res.Steps {
@@ -524,11 +537,12 @@ func (a *App) view(res *probe.Result, v rules.Verdict) *CheckView {
 }
 
 func (a *App) stepView(s probe.Step) StepView {
-	v := StepView{ID: s.ID, Name: a.t.Steps[s.ID].Name, Status: s.Status, Ms: s.Ms}
+	tx := a.texts()
+	v := StepView{ID: s.ID, Name: tx.Steps[s.ID].Name, Status: s.Status, Ms: s.Ms}
 	for _, k := range slices.Sorted(maps.Keys(s.Facts)) {
 		v.Facts = append(v.Facts, [2]string{k, s.Facts[k]})
 	}
-	v.Note = a.t.Note(s.Facts, s.Status == "fail" || s.Status == "warn" || s.Status == "error")
+	v.Note = tx.Note(s.Facts, s.Status == "fail" || s.Status == "warn" || s.Status == "error")
 	return v
 }
 
@@ -536,18 +550,19 @@ func (a *App) stepView(s probe.Step) StepView {
 func (a *App) report(kind string, hide bool) (md, name string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	tx := a.texts()
 	switch {
 	case kind == "health" && a.health != nil && a.health.res != nil:
 		h := a.health
 		return a.healthReport(h, hide)
 	case kind == "sites" && a.lastSites != nil:
-		return report.SitesMarkdown(a.lastSites, a.sitesVerdict, a.sitesVerdicts, a.t, hide), report.SitesFileName(a.lastSites)
+		return report.SitesMarkdown(a.lastSites, a.sitesVerdict, a.sitesVerdicts, tx, hide), report.SitesFileName(a.lastSites)
 	case kind == "app" && a.lastApp != nil:
-		return report.AppMarkdown(a.lastApp, a.appVerdict, a.t, hide), report.AppFileName(a.lastApp)
+		return report.AppMarkdown(a.lastApp, a.appVerdict, tx, hide), report.AppFileName(a.lastApp)
 	case kind == "live" && a.lastLive != nil:
-		return report.LiveMarkdown(a.lastLive, a.liveVerdict, a.t, hide, a.prevLive), report.LiveFileName(a.lastLive)
+		return report.LiveMarkdown(a.lastLive, a.liveVerdict, tx, hide, a.prevLive), report.LiveFileName(a.lastLive)
 	case kind == "site" && a.last != nil:
-		return report.SiteMarkdown(a.last, a.verdict, a.t, hide, a.prevSite, a.remote), report.FileName(a.last)
+		return report.SiteMarkdown(a.last, a.verdict, tx, hide, a.prevSite, a.remote), report.FileName(a.last)
 	}
 	return "", ""
 }
@@ -556,19 +571,20 @@ func (a *App) report(kind string, hide bool) (md, name string) {
 func (a *App) Report(kind string, hide bool) (string, error) {
 	md, _ := a.report(kind, hide)
 	if md == "" {
-		return "", errors.New(a.t.UI["no_report"])
+		return "", errors.New(a.texts().UI["no_report"])
 	}
 	return md, nil
 }
 
 // SaveReport asks where to save the AI report and writes it. "" means the person cancelled.
 func (a *App) SaveReport(kind string, hide bool) (string, error) {
+	tx := a.texts()
 	md, name := a.report(kind, hide)
 	if md == "" {
-		return "", errors.New(a.t.UI["no_report"])
+		return "", errors.New(tx.UI["no_report"])
 	}
 	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-		Title:           a.t.UI["save_title"],
+		Title:           tx.UI["save_title"],
 		DefaultFilename: name,
 		Filters:         []runtime.FileFilter{{DisplayName: "Markdown (*.md)", Pattern: "*.md"}},
 	})

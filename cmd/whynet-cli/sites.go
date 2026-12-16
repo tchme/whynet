@@ -26,7 +26,7 @@ func runSites(asJSON, save, hide bool) error {
 	if err != nil {
 		return err
 	}
-	t, err := locales.Load("ru")
+	t, err := locales.Load(*language)
 	if err != nil {
 		return err
 	}

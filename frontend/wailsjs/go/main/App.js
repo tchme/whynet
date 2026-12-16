@@ -118,6 +118,10 @@ export function SetFavorite(arg1, arg2) {
   return window['go']['main']['App']['SetFavorite'](arg1, arg2);
 }
 
+export function SetLanguage(arg1) {
+  return window['go']['main']['App']['SetLanguage'](arg1);
+}
+
 export function SetSiteHistory(arg1) {
   return window['go']['main']['App']['SetSiteHistory'](arg1);
 }

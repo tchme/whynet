@@ -77,8 +77,9 @@ func (a *App) ListPrograms() ([]probe.Program, error) {
 // FinishApp (or 2 minutes), sending "app-tick" once a second, then checks its servers, sending each
 // step as "app-step". CancelApp ends it without a check: the result is then nil.
 func (a *App) RecordApp(exe string, udp bool) (*AppView, error) {
+	tx := a.texts()
 	if !a.begin() {
-		return nil, errors.New(a.t.UI["busy"])
+		return nil, errors.New(tx.UI["busy"])
 	}
 	done := make(chan struct{})
 	ctx, cancel := context.WithCancel(a.ctx)
@@ -115,10 +116,10 @@ func (a *App) RecordApp(exe string, udp bool) (*AppView, error) {
 	})
 	udpRes = stopUDP()
 	if errors.Is(err, probe.ErrTCPTable) {
-		return nil, errors.New(a.t.App["tcp_unavailable"])
+		return nil, errors.New(tx.App["tcp_unavailable"])
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%s", locales.Fill(a.t.App["not_running"], map[string]string{"name": exe}))
+		return nil, fmt.Errorf("%s", locales.Fill(tx.App["not_running"], map[string]string{"name": exe}))
 	}
 	a.mu.Lock()
 	canceled := a.appCanceled
@@ -172,17 +173,18 @@ func (a *App) appTick(servers []probe.AppServer, since time.Duration) AppTick {
 }
 
 func (a *App) appView(res *probe.AppResult, v rules.Verdict) *AppView {
+	tx := a.texts()
 	facts := res.Facts()
-	d := a.t.AppDiagnoses[v.ID]
+	d := tx.AppDiagnoses[v.ID]
 	tone := appTones[v.ID]
 	if tone == "" {
 		tone = "bad"
 	}
 	view := &AppView{Program: res.Host, Verdict: VerdictView{
-		ID: v.ID, Title: d.Title, Tone: tone, Confidence: a.t.Confidence[v.Confidence],
+		ID: v.ID, Title: d.Title, Tone: tone, Confidence: tx.Confidence[v.Confidence],
 		Explain: locales.Fill(d.Explain, facts), Advice: locales.Fill(d.Advice, facts),
 	}}
-	view.Summary = locales.Fill(a.t.App["summary"], map[string]string{"seconds": strconv.Itoa(int(res.Seconds + 0.5)),
+	view.Summary = locales.Fill(tx.App["summary"], map[string]string{"seconds": strconv.Itoa(int(res.Seconds + 0.5)),
 		"conns": facts["app.conns"], "servers": facts["app.servers"], "checked": facts["app.checked"]})
 	for _, s := range res.Steps {
 		view.Steps = append(view.Steps, a.stepView(s))
@@ -190,7 +192,7 @@ func (a *App) appView(res *probe.AppResult, v rules.Verdict) *AppView {
 	for _, s := range res.Servers {
 		sv := a.serverView(s)
 		if sv.Zapret != "" && facts["local.dpi_tool"] == "none" {
-			sv.Zapret = a.t.App["zapret_off"] // installed, not running: its lists change nothing now
+			sv.Zapret = tx.App["zapret_off"] // installed, not running: its lists change nothing now
 		}
 		view.Zapret = view.Zapret || sv.Zapret != ""
 		view.Servers = append(view.Servers, sv)
@@ -213,17 +215,18 @@ func (a *App) appView(res *probe.AppResult, v rules.Verdict) *AppView {
 		for _, s := range res.UDP.Servers {
 			pk += s.Sent + s.Recv
 		}
-		view.Summary += " " + locales.Fill(a.t.App["udp_summary"], map[string]string{"packets": strconv.Itoa(pk), "servers": strconv.Itoa(len(res.UDP.Servers))})
+		view.Summary += " " + locales.Fill(tx.App["udp_summary"], map[string]string{"packets": strconv.Itoa(pk), "servers": strconv.Itoa(len(res.UDP.Servers))})
 	}
 	if st := res.UDP.State; st == "declined" || st == "failed" {
-		view.UDPNote = a.t.App["udp_note_"+st]
+		view.UDPNote = tx.App["udp_note_"+st]
 	}
 	return view
 }
 
 // udpView words one UDP server: packets each way, freezes; the ping once it was checked.
 func (a *App) udpView(s *probe.UDPServer) AppServerView {
-	w, n := a.t.App, func(i int) string { return strconv.Itoa(i) }
+	tx := a.texts()
+	w, n := tx.App, func(i int) string { return strconv.Itoa(i) }
 	v := AppServerView{Proto: "UDP", Label: s.Label(), Addr: fmt.Sprintf("%s:%d", s.IP, s.Port), Owner: s.Owner, SeenTone: "ok",
 		Seen: locales.Fill(w["udp_seen"], map[string]string{"sent": n(s.Sent), "recv": n(s.Recv)})}
 	switch {
@@ -247,9 +250,9 @@ func (a *App) udpView(s *probe.UDPServer) AppServerView {
 	case s.Lost == s.Tries:
 		v.Ping = w["udp_ping_silent"]
 	default:
-		v.Ping = fmt.Sprintf("%d %s", s.PingMs, a.t.Report["ms"])
+		v.Ping = fmt.Sprintf("%d %s", s.PingMs, tx.Report["ms"])
 		if s.Lost > 0 {
-			v.Ping += " · " + locales.Fill(a.t.Report["lost"], map[string]string{"lost": n(s.Lost), "tries": n(s.Tries)})
+			v.Ping += " · " + locales.Fill(tx.Report["lost"], map[string]string{"lost": n(s.Lost), "tries": n(s.Tries)})
 		}
 	}
 	return v
@@ -257,7 +260,8 @@ func (a *App) udpView(s *probe.UDPServer) AppServerView {
 
 // serverView words one server for the window: what the program saw and, once checked, what whynet found.
 func (a *App) serverView(s *probe.AppServer) AppServerView {
-	w := a.t.App
+	tx := a.texts()
+	w := tx.App
 	n := func(i int) string { return strconv.Itoa(i) }
 	v := AppServerView{Proto: "TCP", Label: s.Label(), Addr: fmt.Sprintf("%s:%d", s.IP, s.Port), Ad: s.Ad, Conns: s.Conns,
 		Owner: s.Owner, SeenTone: "ok", Seen: w["seen_ok"]}
@@ -298,12 +302,12 @@ func (a *App) serverView(s *probe.AppServer) AppServerView {
 	case s.Tries == 0:
 		v.Ping = "—"
 	case s.PingMs == 0:
-		v.Ping = "<1 " + a.t.Report["ms"]
+		v.Ping = "<1 " + tx.Report["ms"]
 	default:
-		v.Ping = fmt.Sprintf("%d %s", s.PingMs, a.t.Report["ms"])
+		v.Ping = fmt.Sprintf("%d %s", s.PingMs, tx.Report["ms"])
 	}
 	if s.Lost > 0 {
-		v.Ping += " · " + locales.Fill(a.t.Report["lost"], map[string]string{"lost": n(s.Lost), "tries": n(s.Tries)})
+		v.Ping += " · " + locales.Fill(tx.Report["lost"], map[string]string{"lost": n(s.Lost), "tries": n(s.Tries)})
 	}
 	if s.DPIName != "" || s.DPIIP != "" {
 		yes := func(x string) bool { return x == "true" }
