@@ -3,9 +3,9 @@
 ## Identical Git revisions produced different Windows binaries
 
 - **Symptom:** a local `wails build -platform windows/amd64 -trimpath` and a build from a clean Git export had different SHA-256 digests with the same tool versions and flags.
-- **Cause:** the working copy mixed LF and CRLF endings. Go build IDs depend on source bytes and the executable embeds YAML verbatim. Copying just the matching Go and YAML bytes to the export reproduced the working copy's digest.
-- **Fix:** `.gitattributes` selects LF for Go sources and the YAML in `rules/` and `locales/`. Existing checkouts can retain older endings until refreshed. Use a fresh checkout for release builds.
-- **Verified:** after normalization the working copy and a fresh export with an offline frontend install produced byte-identical Windows amd64 binaries using Go 1.27.5, Wails 2.17.1 and `-trimpath`. The six generated bindings also matched after normalizing line endings.
+- **Cause:** the working copy mixed LF and CRLF endings. Go build IDs depend on source bytes and the executable embeds YAML verbatim. Matching the Go and YAML bytes reproduced the working copy's digest. Forcing LF throughout a second export also changed the bundled HTML and Windows manifest. Matching just these two files reproduced that digest.
+- **Fix:** `.gitattributes` selects LF for Go sources, YAML in `rules/` and `locales/`, `frontend/index.html` and `build/windows/wails.exe.manifest`. Existing checkouts can retain older endings until refreshed. Use a fresh checkout for release builds.
+- **Verified:** after normalization the working copy and fresh exports with Windows and LF defaults produced byte-identical Windows amd64 binaries using Go 1.27.5, Wails 2.17.1 and `-trimpath`. The six generated bindings also matched after normalizing line endings.
 
 ## A missed script stall and a warning about the working hosts fix (1.2.0)
 

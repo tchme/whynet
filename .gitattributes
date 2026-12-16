@@ -3,6 +3,8 @@
 *.go text eol=lf
 /rules/*.yaml text eol=lf
 /locales/*.yaml text eol=lf
+/frontend/index.html text eol=lf
+/build/windows/wails.exe.manifest text eol=lf
 *.png binary
 *.gz binary
 *.ico binary
