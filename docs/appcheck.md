@@ -1,5 +1,7 @@
 # App check (design)
 
+For the current desktop delay measurements and their limits, see [Stage 3](#stage-3-app-delays-220).
+
 Status: approved 2026-11-16; stage 1 built the same day (`internal/probe/app*.go`, `app_program.go`, the window's "Программа" mode as in `docs/mockups/app.html`, `whynet-cli -app`). Verified live on the author's PC: the picker, names from certificates through the fake-ip router (Discord `discord.gg`, `discord.media`; Spotify), Telegram named by its network only, `app_ok` for four working programs, `app_unreachable` for a test program dialling a silent address. Not seen live yet: a real blocked program (the author's network routes the blocked ones through the router VPN), the DNS cache as a name source (refused without admin on the author's Windows 11 26H2). Seen live (the running exe's window was then driven on the author's PC through UI Automation, 2026-11-16: picker, recording, check, verdict, Details, the report preview; it showed whynet itself in the list and "в списках" for a zapret that was installed but stopped, both fixed). Stage 1 (TCP, no admin rights) is designed here; stage 2 (UDP, admin rights) shares the program picker with the stability check's stage 2 ([stability.md](stability.md)) and is not designed here.
 
 ## Intent
@@ -89,7 +91,7 @@ Facts `app.*` from the steps above go through a separate rules file (`rules/app.
 | `app_unreachable` | a server doesn't answer on its port at all | blocked by address or down |
 | `app_router_path` | everything goes through the fake-ip router and breaks there | the router's VPN path; add the names to its list |
 | `app_lossy` | servers answer but lose packets | unstable path; the stability check |
-| `app_ok` | all servers answer, nothing stuck or cut | the network to its servers is fine; if it lags in the game, that is UDP: the stability check |
+| `app_ok` | no clear failure on checked TCP paths | delivery and rendering time remain unknown |
 | `unknown` | none of the above | save the AI report |
 
 ### 6. Report and window
@@ -108,6 +110,27 @@ The author's calls: admin rights through an on-demand helper, UDP inside the "П
 - **Check.** Names from the DNS cache or PTR (certificates need TCP), owners by AS, 5 ICMP pings each (`live.Ping` through `Env.Echo`); many game and voice servers ignore ICMP (Discord's Cloudflare voice address does): shown as "не отвечает на пинг", never blamed.
 - **Verdicts** (after the TCP ones, `rules/app.yaml`): `app_udp_no_reply` (the busiest UDP server never answered), `app_udp_freezes` (a steady stream froze 2+ times), `app_udp_stopped`, `app_udp_ok`, and `app_no_traffic_any` when neither TCP nor UDP went out.
 - **Live (2026-11-17, the author's PC):** Discord in a voice channel: 104.29.136.195:19300 (Cloudflare), ~300 packets/s in, steady, no freezes, `app_udp_ok`; the helper path (UAC, 127.0.0.1, exit on close) and the window verified. **Simulated blocks (same day):** a Windows Firewall outbound block on Discord.exe changed nothing: firewall rules are checked when a flow starts, and rejoining the channel reused the voice socket. A /32 route of the voice server to a dead LAN gateway loses only our packets; the server kept sending, so whynet saw both ways until the person rejoined the channel, then the server fell back to about a packet a second: `app_udp_freezes` (5 freezes up to 1 s). A block that drops the server's packets too (a real DPI) should give `app_udp_no_reply`/`app_udp_stopped`; that needs a router-side or packet-level block to reproduce. **Not seen live:** a server that never answers, the declined path in the window (the CLI path printed nothing to test), a game with an anti-cheat.
+
+## Stage 3: App delays (2.2.0)
+
+Select the running app and start recording. Reproduce the delay and use **Ctrl+Alt+L** or the **Сейчас тормозит** button. Leave a second for a following sample, finish and open Details. The console accepts the same shortcut during `whynet-cli -app -for 30s steam`. A storefront page check observes a separate browser session and cannot measure the desktop library.
+
+### What the recorder sees
+
+- **Ownership.** The Steam, Epic Games, Battle.net, EA and Ubisoft launchers may give a known helper the visible window. Follow the helper chain to the matching parent. Preserve the title for the picker only. A windowed game stays separate. Discord editions group by executable. A separately named executable or helper PID remains selectable in the console.
+- **Marks.** Use a recording-relative clock after any UDP prompt. Register the app shortcut until recording ends and retain polling for games that suppress registered hotkeys. Coalesce taps less than half a second apart. Match up to 120 marks to the previous 10 seconds and the next second within the recording. Keep connection waits past 3 seconds, early TCP drops, steady UDP gaps and newly observed WebHelper errors separate. Exclude known ads and the later active checks. A wait that ended successfully remains visible near a mark without counting as a failed connection.
+- **Local measurements.** A separate worker samples about once per second. It compares process and thread CPU times using ID and creation time, with 100% representing one logical processor. A process and the busiest thread in a sample receive separate recording-local numbers. [Process I/O](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getprocessiocounters) includes pipes and network traffic. Physical disk rates from Windows performance counters cover the whole PC. Unknown fields use a dash in the window. Limit sampling to 32 simultaneous processes, 1,024 threads and 128 process lifetimes. If the worker misses its 750 ms finish budget, keep the last completed snapshot and mark it partial.
+- **Response.** One visible, non-minimized window receives `WM_NULL` with a 350 ms limit. Only consecutive missed replies on the same window count as a repeated timeout. Permission failures and missing windows are unknown. Chromium can acknowledge a message while its renderer is waiting. The measurement cannot determine when pixels appeared.
+- **Add-ons.** Match a short list of loaded module names, including RTSS, Discord, Steam and NVIDIA overlays and ReShade. A local `version.dll` needs matching Millennium product metadata. Discard paths and unrecognized names. A loaded module alone gives no verdict. There is no removal or injection.
+- **Content.** Tag known content domains on observed connections for the supported profiles. Check troubled servers before content servers, respect the 20-server budget and put ads last. No extra hosts are contacted. A server name can be inferred from a certificate and does not identify a particular file.
+
+### Steam evidence and privacy
+
+Open the selected local Steam installation as an `os.Root`. Record starting offsets for `logs/webhelper_js.txt` and `logs/cef_log.txt`. Inspect only appended lines during recording. Count JS network and details-cache errors separately from CEF handshake errors. Limit each read to 64 KiB, discard uncertain ranges after rotation or truncation and flag missing coverage. The clock describes observation of new lines. A log flush can lag the event.
+
+At the end, sample JPEG signatures for icons and library backgrounds in up to eight numeric folders under `appcache/librarycache`. Support flat and hash-directory layouts. Count how many modification times predate the recording. Never follow a path supplied by a log entry. The sample may represent other games and cannot confirm the selected image or decoding time. No game IDs, image bytes, window titles, module paths or raw log lines enter the activity result, including CLI JSON.
+
+Network findings and interrupted TCP checks take priority over a slow window or a nearby Steam error. Marks alone keep the cause unresolved. See [the rule order](diagnoses.md#app-check-verdicts) and [the Steam picker regression](bugs-diagnostics.md#steam-and-its-library-window-appeared-as-separate-programs).
 
 ## Constraints
 

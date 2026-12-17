@@ -6,9 +6,40 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"testing"
 	"time"
 )
+
+func TestLauncherWindowInHelper(t *testing.T) {
+	for _, pair := range [][2]string{
+		{"steam.exe", "SteamWebHelper.exe"}, {"EpicGamesLauncher.exe", "EpicWebHelper.exe"},
+		{"Battle.net.exe", "Battle.net Helper.exe"}, {"EADesktop.exe", "EACefSubProcess.exe"},
+	} {
+		root, helper := pair[0], pair[1]
+		procs := []proc{
+			{PID: 1, Exe: root}, {PID: 2, PPID: 1, Exe: helper, Window: true, Title: "Library"},
+			{PID: 3, PPID: 2, Exe: helper}, {PID: 4, PPID: 1, Exe: "Game.exe", Window: true},
+			{PID: 5, PPID: 4, Exe: "GameService.exe"},
+		}
+		got := programs(procs, map[uint32]int{1: 1, 3: 7, 5: 1}, nil)
+		if len(got) != 2 || got[0].Exe != root || !got[0].Window || got[0].Title != "Library" ||
+			got[0].Conns != 8 || !slices.Equal(got[0].PIDs, []uint32{1, 2, 3}) ||
+			got[1].Exe != "Game.exe" || got[1].Conns != 1 {
+			t.Errorf("%s picker: %+v", root, got)
+		}
+		if p := findProgram(procs, root, nil); p == nil || len(p.PIDs) != 3 {
+			t.Errorf("recording %s: %+v", root, p)
+		}
+		if p := findProgram(procs, "2", nil); p == nil || p.Exe != helper || !slices.Equal(p.PIDs, []uint32{2}) {
+			t.Errorf("explicit helper PID: %+v", p)
+		}
+		procs[1].PPID = 99
+		if p := findProgram(procs, root, nil); p == nil || len(p.PIDs) != 1 {
+			t.Errorf("unrelated helper attached to %s: %+v", root, p)
+		}
+	}
+}
 
 func TestPrograms(t *testing.T) {
 	procs := []proc{
@@ -30,7 +61,7 @@ func TestPrograms(t *testing.T) {
 	for _, p := range got {
 		names = append(names, p.Name)
 	}
-	want := []string{"Discord", "steam", "Telegram", "cs2", "opera"}
+	want := []string{"Discord", "Steam", "Telegram", "cs2", "opera"}
 	if len(names) != len(want) {
 		t.Fatalf("programs %v, want %v", names, want)
 	}
@@ -164,6 +195,9 @@ func TestRecorder(t *testing.T) {
 		t.Fatalf("%d servers, want 3: %+v", len(got), got)
 	}
 	cf, stuck, fake := got[0], got[1], got[2]
+	if !slices.Equal(cf.CutAtS, []float64{0.3}) || !slices.Equal(stuck.Waits, []AppInterval{{3, 5}}) {
+		t.Errorf("incident timing: cuts %v waits %v", cf.CutAtS, stuck.Waits)
+	}
 	if cf.IP != "162.159.135.232" || cf.Conns != 3 || cf.Cut != 1 || cf.Open != 2 || cf.Stuck != 0 {
 		t.Errorf("cloudflare %+v: want 3 conns, 1 cut, 2 open", cf)
 	}

@@ -22,7 +22,7 @@ import (
 
 // Version is a variable so a test build can claim to be older and a CI build can carry its commit
 // (1.2.0-4ace281): -ldflags "-X whynet/internal/report.Version=0.1.0".
-var Version = "2.1.0"
+var Version = "2.2.0"
 
 func ruleLabel(t *locales.Texts, revision uint32) string {
 	if revision == 0 {
@@ -443,6 +443,8 @@ func ImageDNS(t *locales.Texts, s probe.Step) *ImageDNSTable {
 // the connection worked. The window, console and report use the same text.
 func StepInfo(t *locales.Texts, s probe.Step) string {
 	switch {
+	case s.ID == "activity" && s.Facts["app.marks"] != "":
+		return locales.Fill(t.App["mark_count"], map[string]string{"n": s.Facts["app.marks"]})
 	case s.ID == "browser" && s.Facts["br.status"] == "ok":
 		return t.Note(s.Facts, s.Status == "warn" || s.Status == "fail" || s.Status == "error")
 	case s.ID == "tls" && s.Status == "ok" && s.Facts["tls.status"] == "ok" && s.Facts["tls.alt"] == "ok":
@@ -455,7 +457,7 @@ func StepInfo(t *locales.Texts, s probe.Step) string {
 
 // StepTime omits skipped steps and imported records, as the window does.
 func StepTime(t *locales.Texts, s probe.Step) string {
-	if s.Status == "skip" || s.ID == "own" {
+	if s.Status == "skip" || s.ID == "own" || s.ID == "record" || s.ID == "activity" {
 		return ""
 	}
 	return fmt.Sprintf(" (%d %s)", s.Ms, t.Report["ms"])

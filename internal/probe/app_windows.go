@@ -128,6 +128,10 @@ func procPath(pid uint32) string {
 		return ""
 	}
 	defer windows.CloseHandle(h)
+	return processPath(h)
+}
+
+func processPath(h windows.Handle) string {
 	buf := make([]uint16, windows.MAX_LONG_PATH)
 	n := uint32(len(buf))
 	if windows.QueryFullProcessImageName(h, 0, &buf[0], &n) != nil {
@@ -186,7 +190,7 @@ func programPIDs(exe string, browsers []string) map[uint32]bool {
 	}
 	p := findProgram(procs, exe, browsers)
 	if p == nil {
-		return nil
+		return map[uint32]bool{} // exited: drop stale owners, but keep watching for a restart
 	}
 	pids := map[uint32]bool{}
 	for _, id := range p.PIDs {
@@ -222,11 +226,12 @@ var ErrTCPTable = errors.New("could not read TCP connections")
 // RecordApp follows the program's TCP connections until done closes or ctx ends, reading the
 // table every 250 ms; progress (may be nil) gets the servers so far about once a second. udp (may
 // be nil) is told the program's processes as they change; its datagrams come from package etw.
-func RecordApp(ctx context.Context, exe string, browsers []string, udp *UDPRecorder, done <-chan struct{}, progress func([]AppServer)) ([]*AppServer, time.Duration, error) {
-	start := time.Now()
+func RecordApp(ctx context.Context, exe string, browsers []string, udp *UDPRecorder, marks *AppMarks, done <-chan struct{}, progress func([]AppServer)) (AppRecording, error) {
+	start := marks.start
 	pids := programPIDs(exe, browsers)
-	if pids == nil {
-		return nil, 0, errors.New("the program is not running: " + exe)
+	if len(pids) == 0 {
+		marks.finish()
+		return AppRecording{}, errors.New("the program is not running: " + exe)
 	}
 	if udp != nil {
 		udp.mu.Lock()
@@ -234,12 +239,24 @@ func RecordApp(ctx context.Context, exe string, browsers []string, udp *UDPRecor
 		udp.mu.Unlock()
 	}
 	r := newRecorder()
+	r.start = start
+	worker := startActivity(start, exe, pids)
 	sampled := false
-	finish := func() ([]*AppServer, time.Duration, error) {
-		if !sampled {
-			return nil, 0, ErrTCPTable
+	finish := func() (AppRecording, error) {
+		end := time.Now()
+		bookmarks := marks.finish()
+		if udp != nil {
+			// ETW batches packets. Keep the last owners for any final pre-stop events.
+			udp.mu.Lock()
+			udp.end = end
+			udp.mu.Unlock()
 		}
-		return r.result(time.Now()), time.Since(start), nil
+		activity := worker.finish(end)
+		activity.Marks = bookmarks
+		if !sampled {
+			return AppRecording{}, ErrTCPTable
+		}
+		return AppRecording{Started: start, Duration: end.Sub(start), Servers: r.result(end), Activity: activity}, nil
 	}
 	tick := time.NewTicker(appPoll)
 	defer tick.Stop()
@@ -249,6 +266,7 @@ func RecordApp(ctx context.Context, exe string, browsers []string, udp *UDPRecor
 		if now.Sub(lastProcs) >= appProcsEvery {
 			if p := programPIDs(exe, browsers); p != nil {
 				pids = p
+				worker.update(p)
 				if udp != nil {
 					udp.SetPIDs(p)
 				}

@@ -1,7 +1,9 @@
 package live
 
 import (
+	"runtime"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -9,6 +11,9 @@ import (
 var (
 	user32               = windows.NewLazySystemDLL("user32.dll")
 	procGetAsyncKeyState = user32.NewProc("GetAsyncKeyState")
+	registerHotkey       = user32.NewProc("RegisterHotKey")
+	unregisterHotkey     = user32.NewProc("UnregisterHotKey")
+	peekMessage          = user32.NewProc("PeekMessageW")
 )
 
 const (
@@ -17,10 +22,7 @@ const (
 	hotkeyPoll = 30 * time.Millisecond
 )
 
-// Hotkey watches Ctrl+Alt+L system-wide by reading the keyboard state every 30 ms. RegisterHotKey is
-// not used: a game that reads raw input with RIDEV_NOHOTKEYS switches registered hotkeys off while
-// it has the focus (Frostpunk, 2026-11-17: the keys reached the game, never whynet). Polling only
-// reads the key state and swallows nothing, so the game sees the keys too.
+// Hotkey watches Ctrl+Alt+L during a single recording.
 type Hotkey struct {
 	stop, done chan struct{}
 }
@@ -28,9 +30,32 @@ type Hotkey struct {
 // ListenHotkey calls onPress on every press of Ctrl+Alt+L until Close. Polling cannot be
 // refused, unlike a registered hotkey another program holds.
 func ListenHotkey(onPress func()) *Hotkey {
+	return listenHotkey(onPress, false)
+}
+
+// ListenAppHotkey also catches taps shorter than the poll interval. Keep the
+// game mode polling-only: games using RIDEV_NOHOTKEYS can suppress WM_HOTKEY.
+func ListenAppHotkey(onPress func()) *Hotkey {
+	return listenHotkey(onPress, true)
+}
+
+func listenHotkey(onPress func(), register bool) *Hotkey {
 	h := &Hotkey{stop: make(chan struct{}), done: make(chan struct{})}
+	ready := make(chan struct{})
 	go func() {
 		defer close(h.done)
+		registered := false
+		if register {
+			// A thread-owned hotkey must be read and released on the same thread.
+			runtime.LockOSThread()
+			defer runtime.UnlockOSThread()
+			const mod = 0x4000 | 0x0002 | 0x0001 // MOD_NOREPEAT, CONTROL, ALT
+			if ok, _, _ := registerHotkey.Call(0, 1, mod, 'L'); ok != 0 {
+				registered = true
+				defer unregisterHotkey.Call(0, 1)
+			}
+		}
+		close(ready)
 		t := time.NewTicker(hotkeyPoll)
 		defer t.Stop()
 		was := false
@@ -41,7 +66,8 @@ func ListenHotkey(onPress func()) *Hotkey {
 			case <-t.C:
 			}
 			down := keyDown(vkControl) && keyDown(vkMenu) && keyDown('L')
-			if down && !was { // once per press, however long it is held
+			tap := registered && hotkeyMessage()
+			if tap || down && !was { // the app recorder coalesces overlapping notifications
 				func() {
 					defer func() { recover() }()
 					onPress()
@@ -50,7 +76,21 @@ func ListenHotkey(onPress func()) *Hotkey {
 			was = down
 		}
 	}()
+	<-ready
 	return h
+}
+
+func hotkeyMessage() bool {
+	const wmHotkey = 0x0312
+	var msg struct {
+		window              uintptr
+		message             uint32
+		wparam, lparam      uintptr
+		time, x, y, private uint32
+	}
+	// HWND(-1) restricts the read to thread messages. PM_REMOVE consumes the event.
+	ok, _, _ := peekMessage.Call(uintptr(unsafe.Pointer(&msg)), ^uintptr(0), wmHotkey, wmHotkey, 1)
+	return ok != 0 && msg.message == wmHotkey && msg.wparam == 1
 }
 
 func keyDown(vk uintptr) bool {

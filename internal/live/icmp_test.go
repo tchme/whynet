@@ -26,6 +26,10 @@ func TestSystemEchoLoopback(t *testing.T) {
 func TestHotkeyRegisters(t *testing.T) {
 	ListenHotkey(func() {}).Close()
 	ListenHotkey(func() {}).Close() // freed: it can be watched again at once
+	app := ListenAppHotkey(func() {})
+	ListenAppHotkey(func() {}).Close() // shortcut already taken, polling still works
+	app.Close()
+	ListenAppHotkey(func() {}).Close()
 	var none *Hotkey
 	none.Close()
 }

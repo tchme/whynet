@@ -84,7 +84,14 @@ func runApp(target string, dur time.Duration, withUDP, asJSON, save, hide bool) 
 		fmt.Println(locales.Fill(t.App["progress"], map[string]string{"time": fmt.Sprintf("%d:%02d", secs/60, secs%60),
 			"servers": strconv.Itoa(len(s)), "conns": strconv.Itoa(conns), "cut": strconv.Itoa(cut), "stuck": strconv.Itoa(stuck)}))
 	}
-	servers, recorded, err := probe.RecordApp(ctx, prog.Exe, markers.Browsers, udpRec, nil, progress)
+	marks := probe.NewAppMarks()
+	hot := live.ListenAppHotkey(func() {
+		if n := marks.Mark(); n > 0 && !asJSON {
+			fmt.Println(locales.Fill(t.App["mark_count"], map[string]string{"n": strconv.Itoa(n)}))
+		}
+	})
+	recording, err := probe.RecordApp(ctx, prog.Exe, markers.Browsers, udpRec, marks, nil, progress)
+	hot.Close()
 	udp = stopUDP()
 	if err == probe.ErrTCPTable {
 		return fmt.Errorf("%s", t.App["tcp_unavailable"])
@@ -102,10 +109,10 @@ func runApp(target string, dur time.Duration, withUDP, asJSON, save, hide bool) 
 	defer cancelCheck()
 	onStep := func(s probe.Step) {
 		if !asJSON {
-			fmt.Printf("%s %s (%d %s)\n", t.Status[s.Status], t.Steps[s.ID].Name, s.Ms, t.Report["ms"])
+			fmt.Printf("%s %s%s\n", t.Status[s.Status], t.Steps[s.ID].Name, report.StepTime(t, s))
 		}
 	}
-	res := probe.CheckApp(checkCtx, env, prog.Exe, servers, udp, recorded, probe.DNSCacheNames(), onStep)
+	res := recording.Check(checkCtx, env, prog.Exe, udp, probe.DNSCacheNames(), onStep)
 	v := rules.Match(rs, res.Facts())
 
 	if asJSON {
@@ -118,6 +125,28 @@ func runApp(target string, dur time.Duration, withUDP, asJSON, save, hide bool) 
 		d := t.AppDiagnoses[v.ID]
 		facts := res.Facts()
 		fmt.Printf("\n%s (%s)\n%s\n→ %s\n", d.Title, t.Confidence[v.Confidence], locales.Fill(d.Explain, facts), locales.Fill(d.Advice, facts))
+		if v := report.AppActivity(t, res); v != nil {
+			fmt.Println("\n" + t.App["activity_title"])
+			if v.Modules != "" {
+				fmt.Println(v.Modules)
+			}
+			for _, line := range v.Details {
+				fmt.Println(line)
+			}
+			if len(v.Marks) > 0 {
+				fmt.Println(t.App["delay_range"])
+			}
+			for _, mark := range v.Marks {
+				fmt.Println(mark.Time, mark.Events, mark.Load)
+			}
+			if len(v.Processes) > 0 {
+				fmt.Println(t.App["process_note"])
+				fmt.Println(t.App["process_cols"])
+			}
+			for _, p := range v.Processes {
+				fmt.Printf("| %s | %s | %s | %s | %s |\n", p.Name, p.CPU, p.Thread, p.Read, p.Write)
+			}
+		}
 	}
 	if save {
 		return saveReport(report.AppFileName(res), report.AppMarkdown(res, v, t, hide))

@@ -40,9 +40,9 @@ whynet/
   app_health.go            the Windows network health check for the window: CheckHealth (emits "health-step" per area
                            with its status from the findings so far), FixHealth / UndoHealth (emit "health-fix" per action,
                            then check again); HealthView: findings marked fixed/left after a batch, the next plan
-  app_program.go           the app check for the window: ListPrograms, RecordApp (emits "app-tick" once a second,
-                           then "app-step" per check step; ends with FinishApp or after 2 min), CancelApp;
-                           AppView / AppServerView for the window
+  app_program.go           ListPrograms, RecordApp (app-ready after UAC, app-tick each second, app-checking then app-step),
+                           MarkAppDelay (app-mark count from button or Ctrl+Alt+L), FinishApp, CancelApp,
+                           AppView with report.AppObservations and AppServerView
   app_sites.go             the popular sites check for the window (a button on the idle screen of "Сайт"): CheckSites
                            (emits "site-row" per finished site, 2 min limit), StopSites (keeps what was finished);
                            SitesView / SiteRowView; a row's words come from the ordinary site verdict (locales
@@ -121,13 +121,17 @@ whynet/
                            Env.NoContent, no browser; 6 sites at a time; a site the context stopped is left unfinished
     dpi.go                 bundle folder from a path, zapret hostlist matching (plain = with subdomains, ^ = exact)
     dpi_windows.go         DPI-bypass tools: processes (+exe, command line), services, WinDivert driver; no admin needed
-    app.go                 the app check (design: appcheck.md): processes grouped into programs (helpers without a
-                           window under their windowed ancestor; a named exe found on its own), the recorder over
+    app.go                 the app check (design: appcheck.md): known launcher helpers grouped by parent chain,
+                           other windowless helpers under a windowed ancestor, a named exe found on its own. The recorder over
                            reads of the TCP table (stuck connects; a reset told from a close by the closing states),
                            server names (DNS cache, the certificate shown without SNI, PTR) and owners
-    app_check.go           CheckApp: steps local, record, names, check; each server on its own port (5 connects,
+    app_check.go           AppRecording.Check: steps local, record, names, check, udp, activity. Each server on its own port (5 connects,
                            the name against example.org when it speaks TLS, zapret names/ipset/Game Filter ports),
-                           troubled first, ads never blamed, 20 at most; `app.*` facts
+                           troubled first, then known content servers, ads last and never blamed, 20 at most
+    app_activity.go        marks, content profiles and interval matching. app_counters.go computes process and thread
+                           deltas. app_activity_windows.go samples in a separate worker with a bounded finish.
+    app_disk_windows.go    physical read/write throughput across the PC, separate from process I/O
+    app_steam.go           baseline offsets for WebHelper logs and bounded, read-only cache header sampling
     app_udp.go             the app check's UDP: UDPRecorder (datagrams by server, freezes, no reply, stopped), the
                            udp step (names, owners, ICMP ping through Env.Echo), `app.udp*` facts
     app_windows.go         GetExtendedTcpTable (owner PID, IPv4+IPv6), the process snapshot and window titles,
@@ -196,8 +200,8 @@ stability: target -> live.Start(ctx, Env, target, onUpdate) -> Session (ticks, t
       -> rules.Match(catalog.Live, Result.Facts) -> Verdict (live_* texts)
       -> report.LiveMarkdown(Result, Verdict, texts, hide, previous) -> .md file
 
-app check: exe -> probe.RecordApp(ctx, exe, done, progress) -> []AppServer (what the program went through)
-      -> probe.CheckApp(ctx, Env, exe, servers, recorded, DNSCacheNames(), onStep) -> AppResult{Result, Servers}
+app check: exe -> probe.RecordApp(ctx, exe, browsers, udp, marks, done, progress) -> AppRecording
+      -> recording.Check(ctx, Env, exe, udp, DNSCacheNames(), onStep) -> AppResult{Result, Servers, UDP, Activity}
       -> rules.Match(catalog.App, AppResult.Facts()) -> Verdict (app_* texts)
       -> report.AppMarkdown(AppResult, Verdict, texts, hide) -> .md file
 
@@ -316,11 +320,16 @@ Stability check facts (`internal/live/analyze.go`; ids: router, beyond, ctl_ru, 
 | `live.route_jump_hop` | TTL where the delay goes up and stays |
 | `live.seconds`, `live.too_short` | length; true under 30 s |
 
-App check facts (`internal/probe/app_check.go`; steps record, names, check):
+App check facts (`internal/probe/app_check.go`, steps record, names, check, udp and activity)
 
 | Fact | Values |
 |---|---|
 | `app.servers`, `app.conns` | servers (address and port) and connections recorded |
+| `app.profile` | steam, discord, epic, battle, ea or ubisoft when recognized |
+| `app.samples`, `app.marks`, `app.marked` | local sample and bookmark counts, true if the user marked any delay |
+| `app.window_checks`, `app.window_timeouts`, `app.window_slow` | completed window checks, 350 ms timeouts and repeated timeouts on one window within the relevant interval |
+| `app.web_error_near_mark` | a newly observed network or TLS error in a Steam WebHelper log near a mark |
+| `app.content`, `app.content_checked` | recognized non-ad TCP content servers and how many received a completed check |
 | `app.stuck`, `app.cut` | servers with connects that waited over 3 s / were reset within 2 s of opening (no closing state) |
 | `app.fakeip` | all, some, none: servers behind a fake-ip router |
 | `app.named`, `app.dns_cache` | servers with a name; on/off: the Windows DNS cache opened |

@@ -10,7 +10,8 @@ import { Info, Check, RepeatSiteCheck, CheckInBrowser, FinishBrowser, Report, Sa
   SetSiteHistory, SetFavorite, ClearSiteHistory, CompareSuccessful, SecondNetwork, SetLanguage,
   RuleStatus, CheckRuleUpdates, InstallRules, RollbackRules,
   StartLive, FinishLive, CancelLive, MarkLag, ReadHAR, PasteHAR, ReadHARFile, PickHAR, CompareHAR,
-  ListPrograms, RecordApp, FinishApp, CancelApp, FitWindow, CheckHealth, FixHealth, UndoHealth, CheckSites, StopSites } from '../wailsjs/go/main/App';
+  ListPrograms, RecordApp, MarkAppDelay, FinishApp, CancelApp, FitWindow, CheckHealth, FixHealth, UndoHealth, CheckSites, StopSites } from '../wailsjs/go/main/App';
+import { appActivityHTML, profileHint } from './appActivity.mjs';
 import { EventsOn, OnFileDrop, WindowGetSize, WindowSetDarkTheme, WindowSetLightTheme } from '../wailsjs/runtime/runtime';
 
 const GLYPH = { ok: '✓', fail: '✗', error: '✗', warn: '!', skip: '—', wait: '', run: '' };
@@ -82,7 +83,7 @@ function stepsHTML(steps = state.steps) {
   return steps.map(s => `<li class="${s.status}">
       <span class="ico ${s.status}">${GLYPH[s.status] ?? ''}</span>
       <span>${esc(s.name)}</span>
-      <span class="ms">${s.status === 'run' ? '…' : s.status === 'wait' || s.status === 'skip' ? ''
+      <span class="ms">${s.status === 'run' ? '…' : s.status === 'wait' || s.status === 'skip' || ['record', 'activity'].includes(s.id) ? ''
         : s.id === 'own' ? esc(fill(state.ui.own_requests, { n: state.own?.requests ?? '' })) : `${s.ms} ${esc(state.L.ms)}`}</span>
       ${s.note ? `<span class="note">${esc(s.note)}</span>` : ''}
     </li>`).join('');
@@ -900,7 +901,8 @@ function appPickerHTML() {
       <span class="pname"><b>${esc(p.name)}</b><small>${esc(p.title && p.title !== p.name ? p.title : p.exe)}</small></span>
       <span class="pconns">${p.conns ? esc(fill(A.conns, { n: p.conns })) : esc(A.no_conns)}</span></button>`;
   const progs = ap.list.filter(p => !p.browser && match(p)), browsers = ap.list.filter(p => p.browser && match(p));
-  return `<p class="hint">${esc(A.idle)}</p>${ap.error ? `<p class="hint error-text" role="alert">${esc(ap.error)}</p>` : ''}
+  const hint = profileHint(A, (progs.find(p => p.exe === ap.selected) || (q && progs.length === 1 && progs[0]))?.profile);
+  return `<p class="hint">${esc(hint || A.idle)}</p>${ap.error ? `<p class="hint error-text" role="alert">${esc(ap.error)}</p>` : ''}
     <div class="plist" role="listbox">${progs.map(row).join('')}
       ${browsers.length ? `<div class="pgrp">${esc(A.browsers)}</div>${browsers.map(row).join('')}` : ''}</div>
     ${progs.length || browsers.length ? '' : `<p class="hint">${esc(A.none_found)}</p>`}
@@ -914,14 +916,18 @@ function appRecHTML() {
     <div class="rec"><span class="dotrec"></span><span class="t" id="app-time">${clock(ap.tick?.seconds ?? 0)}</span>
       <span class="muted">${esc(fill(A.rec_title, { name: ap.name }))}</span>
       <span class="actions push"><button class="btn link" data-act="app-cancel">${esc(A.cancel)}</button>
-        <button class="btn primary" data-act="app-done">${esc(A.done)}</button></span></div>
+        <button class="btn primary" data-act="app-done" id="app-finish"${ap.ready ? '' : ' disabled'}>${esc(A.done)}</button></span></div>
     <p class="muted">${esc(fill(A.rec_hint, { name: ap.name }))}</p>
+    <div class="app-mark">
+      <button class="btn" data-act="app-mark" id="app-mark" aria-keyshortcuts="Control+Alt+L"${ap.ready ? '' : ' disabled'}>${esc(A.mark)} <kbd>Ctrl+Alt+L</kbd></button>
+      <span role="status" id="app-marks">${esc(ap.marks ? fill(A.mark_count, { n: ap.marks }) : A.mark_help)}</span>
+    </div>
     <div id="app-rec">${appRecBodyHTML()}</div></section>`;
 }
 
 function appRecBodyHTML() {
   const A = state.A, t = state.app.tick;
-  if (!t) return `<p class="muted">${esc(state.app.udp ? A.udp_wait_uac : A.rec_wait)}</p>`;
+  if (!t) return `<p class="muted">${esc(state.app.udp && !state.app.ready ? A.udp_wait_uac : A.rec_wait)}</p>`;
   if (!t.servers?.length) return `<p class="muted">${esc(A.rec_wait)}</p>`;
   const udp = t.udp ? ` · ${esc(fill(A.udp_count, { sent: t.udp_sent, recv: t.udp_recv }))}` : '';
   return `<div class="muted">${esc(fill(A.count, { servers: t.servers.length, conns: t.conns, cut: t.cut, stuck: t.stuck }))}${udp}</div>
@@ -934,7 +940,7 @@ const protoTag = s => `<span class="proto${s.proto === 'UDP' ? ' u' : ''}">${esc
 
 function appDoneHTML() {
   const v = state.app.view;
-  const note = v.udp_note ? `<p class="hint small">${esc(v.udp_note)}</p>` : '';
+  const note = [v.activity?.modules, v.udp_note].filter(Boolean).map(line => `<p class="app-note">${esc(line)}</p>`).join('');
   return `<div class="grid"><div><ol class="steps">${stepsHTML(v.steps)}</ol></div>${verdictCard(v.verdict, note)}</div>`
     + moreBarHTML(fill(state.A.details_hint, { name: v.program })) + (state.details ? appDetailsHTML(v) : '');
 }
@@ -942,11 +948,12 @@ function appDoneHTML() {
 function appDetailsHTML(v) {
   const A = state.A;
   const rows = (v.servers || []).map(s => `<tr>
-      <td class="host"><span class="dot ${esc(s.tone || 'none')}"></span>${protoTag(s)}${esc(s.label)}${s.ad ? ` <span class="tag">${esc(A.ad)}</span>` : ''}<small>${esc(s.name_from)}</small></td>
+      <td class="host"><span class="dot ${esc(s.tone || 'none')}"></span>${protoTag(s)}${esc(s.label)}${s.ad || s.content ? ` <span class="tag">${esc(s.ad ? A.ad : A.content)}</span>` : ''}<small>${esc(s.name_from)}</small></td>
       <td class="host">${esc(s.addr)}</td><td>${esc(s.owner || '—')}</td>
       <td class="${toneClass(s.seen_tone)}">${esc(s.seen)}</td><td class="${toneClass(s.tone)}">${esc(s.check)}</td>
       <td class="num">${esc(s.ping || '—')}</td>${v.zapret ? `<td>${esc(s.zapret || '—')}</td>` : ''}</tr>`).join('');
   return `<div class="details"><div class="own-sum">${esc(v.summary)}</div>
+    ${appActivityHTML(A, v.activity, esc)}
     <div class="details-title">${esc(A.servers_title)}</div>
     <div class="table-wrap"><table class="hosts"><thead><tr><th>${esc(A.col_server)}</th><th>${esc(A.col_addr)}</th><th>${esc(A.col_owner)}</th>
       <th>${esc(A.col_seen)}</th><th>${esc(A.col_check)}</th><th class="num">${esc(A.col_ping)}</th>${v.zapret ? `<th>${esc(A.col_zapret)}</th>` : ''}</tr></thead>
@@ -973,7 +980,7 @@ async function startApp() {
   if (!p && q) p = ap.list.find(x => !x.browser && (x.name.toLowerCase().includes(q) || x.exe.toLowerCase().includes(q)));
   if (!p) { toast(A.pick_first); return; }
   if (p.browser) { toast(fill(A.browser, { name: p.name })); return; }
-  Object.assign(ap, { phase: 'recording', selected: p.exe, name: p.name, tick: null, view: null, error: '', steps: [] });
+  Object.assign(ap, { phase: 'recording', selected: p.exe, name: p.name, ready: false, marks: 0, tick: null, view: null, error: '', steps: [] });
   input.value = p.name;
   state.details = false;
   render();
@@ -988,6 +995,21 @@ async function startApp() {
   render();
 }
 
+EventsOn('app-ready', () => {
+  const ap = state.app;
+  if (ap.phase !== 'recording') return;
+  ap.ready = true;
+  for (const id of ['app-mark', 'app-finish']) if ($(id)) $(id).disabled = false;
+  if ($('app-rec')) $('app-rec').innerHTML = appRecBodyHTML();
+});
+
+EventsOn('app-mark', n => {
+  const ap = state.app;
+  if (ap.phase !== 'recording') return;
+  ap.marks = Math.max(ap.marks, n);
+  if ($('app-marks')) $('app-marks').textContent = fill(state.A.mark_count, { n: ap.marks });
+});
+
 // The recording screen is patched in place: a full render every second would pull the buttons from under the cursor.
 EventsOn('app-tick', t => {
   const ap = state.app;
@@ -998,10 +1020,17 @@ EventsOn('app-tick', t => {
   if (body) { body.innerHTML = appRecBodyHTML(); fitWindow(); }
 });
 
-// The check's steps after the recording; the first one ends the recording screen.
+// The first local check can take several seconds after the recording has ended.
+function showAppCheck() {
+  const ap = state.app;
+  if (ap.phase !== 'recording') return;
+  Object.assign(ap, { phase: 'checking', ready: false, steps: state.appBlank.map((x, i) => ({ ...x, status: i === 0 ? 'run' : 'wait' })) });
+  render();
+}
+EventsOn('app-checking', showAppCheck);
 EventsOn('app-step', s => {
   const ap = state.app;
-  if (ap.phase === 'recording') Object.assign(ap, { phase: 'checking', steps: state.appBlank.map((x, i) => ({ ...x, status: i === 0 ? 'run' : 'wait' })) });
+  if (ap.phase === 'recording') showAppCheck();
   if (ap.phase !== 'checking') return;
   const i = ap.steps.findIndex(x => x.id === s.id);
   if (i < 0) return;
@@ -1558,7 +1587,8 @@ out.addEventListener('click', async e => {
     if (p?.browser) toast(fill(state.A.browser, { name: p.name }));
     else if (p) { state.app.selected = p.exe; render(); }
   }
-  else if (act === 'app-done') { el.disabled = true; FinishApp(); }
+  else if (act === 'app-mark') MarkAppDelay();
+  else if (act === 'app-done') { el.disabled = true; $('app-mark').disabled = true; FinishApp(); }
   else if (act === 'health-fix') runHealthBatch(false);
   else if (act === 'health-undo') runHealthBatch(true);
   else if (act === 'site-health') { setMode('health'); state.health.fromSite = true; startHealth(); }

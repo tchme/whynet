@@ -36,16 +36,17 @@ type UDPServer struct {
 	SentBytes int64  `json:"sent_bytes"`
 	RecvBytes int64  `json:"recv_bytes"`
 	// FirstS, LastS: seconds from the start of the recording.
-	FirstS     float64   `json:"first_s"`
-	LastS      float64   `json:"last_s"`
-	IntervalMs float64   `json:"interval_ms,omitempty"` // the usual pause between incoming packets (average)
-	ActivePct  float64   `json:"active_pct"`            // share of its seconds with an incoming packet
-	Steady     bool      `json:"steady"`                // incoming packets nearly every second: a game or a call
-	Gaps       int       `json:"gaps"`                  // freezes: the server went quiet while the program kept sending
-	WorstGapMs float64   `json:"worst_gap_ms,omitempty"`
-	GapAtS     []float64 `json:"gap_at_s,omitempty"` // when each freeze started, seconds from the start (up to maxGapTimes)
-	NoReply    bool      `json:"no_reply,omitempty"` // the program sent, the server never answered
-	Stopped    bool      `json:"stopped,omitempty"`  // it answered, then went quiet for good while the program kept sending (udpStoppedMin+)
+	FirstS       float64       `json:"first_s"`
+	LastS        float64       `json:"last_s"`
+	IntervalMs   float64       `json:"interval_ms,omitempty"` // the usual pause between incoming packets (average)
+	ActivePct    float64       `json:"active_pct"`            // share of its seconds with an incoming packet
+	Steady       bool          `json:"steady"`                // incoming packets nearly every second: a game or a call
+	Gaps         int           `json:"gaps"`                  // freezes: the server went quiet while the program kept sending
+	WorstGapMs   float64       `json:"worst_gap_ms,omitempty"`
+	GapAtS       []float64     `json:"gap_at_s,omitempty"` // when each freeze started, seconds from the start (up to maxGapTimes)
+	gapIntervals []AppInterval // retain the end for mark correlation, not part of the existing UDP report
+	NoReply      bool          `json:"no_reply,omitempty"` // the program sent, the server never answered
+	Stopped      bool          `json:"stopped,omitempty"`  // it answered, then went quiet for good while the program kept sending (udpStoppedMin+)
 
 	// Filled after the recording.
 	Name     string `json:"name,omitempty"`
@@ -87,6 +88,7 @@ type udpFlow struct {
 type UDPRecorder struct {
 	mu      sync.Mutex
 	start   time.Time
+	end     time.Time
 	pids    map[uint32]bool
 	flows   map[netip.AddrPort]*udpFlow
 	order   []netip.AddrPort
@@ -112,7 +114,7 @@ func (r *UDPRecorder) Add(at time.Time, pid uint32, remote netip.AddrPort, size 
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !r.pids[pid] || at.Before(r.start) {
+	if !r.pids[pid] || at.Before(r.start) || !r.end.IsZero() && at.After(r.end) {
 		return
 	}
 	f := r.flows[remote]
@@ -198,6 +200,9 @@ func (f *udpFlow) summary() *UDPServer {
 		s.WorstGapMs = max(s.WorstGapMs, round1(ms))
 		if len(s.GapAtS) < maxGapTimes {
 			s.GapAtS = append(s.GapAtS, sec(a))
+		}
+		if len(s.gapIntervals) < maxAppEvents {
+			s.gapIntervals = append(s.gapIntervals, AppInterval{FromS: sec(a), ToS: sec(b)})
 		}
 	}
 	for i := 1; i < len(f.recv); i++ {

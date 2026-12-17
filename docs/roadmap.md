@@ -15,6 +15,7 @@ Order of work agreed on 2026-12-16. The app stays on Go + Wails: a Rust rewrite 
 | 9 | 1.7.0 — English UI | Included in 2.0.0. Switch between Russian and English without repeating a check. CLI uses `-lang en`. |
 | 10 | 2.0.0 — Independent rule updates | [Signed bundles and rollback](rule-updates.md) with embedded fallback. The public 2.0.0 build uses embedded rules and has no configured publisher. |
 | 11 | 2.1.0 — Image loading and DNS comparison | Automatic browser checks measure first content and image arrivals. For an eligible slow or failed image, compare system DNS with three services over HTTPS. [Detection and test cases](diagnoses.md). |
+| 12 | 2.2.0 — Delays inside desktop apps | [App check](appcheck.md#stage-3-app-delays-220) groups launcher helpers, compares marks with network and local measurements, recognizes loaded add-ons and checks Steam cache and WebHelper evidence. |
 
 Stages 1.3.0 through 1.7.0 were development milestones. Version 2.0.0 is the first public release after 1.2.2.
 

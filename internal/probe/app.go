@@ -19,11 +19,12 @@ const (
 	cutWithin  = 2 * time.Second // established and gone this soon, without a closing handshake: reset
 )
 
-// Program is one running program as the picker shows it: every process of one exe.
+// Program is one running program as the picker shows it, including its helpers.
 type Program struct {
 	Exe     string   `json:"exe"`             // file name, e.g. Discord.exe
 	Name    string   `json:"name"`            // the exe without ".exe"
 	Title   string   `json:"title,omitempty"` // a window title: the picker only, never reported (it can be personal)
+	Profile string   `json:"profile,omitempty"`
 	Window  bool     `json:"window"`
 	Browser bool     `json:"browser"` // a browser: the site check is the right tool
 	Conns   int      `json:"conns"`   // TCP connections to the internet right now
@@ -109,7 +110,7 @@ func findProgram(procs []proc, target string, browsers []string) *Program {
 			continue
 		}
 		if g == nil {
-			g = &Program{Exe: p.Exe, Name: strings.TrimSuffix(strings.TrimSuffix(p.Exe, ".exe"), ".EXE"),
+			g = &Program{Exe: p.Exe, Name: appName(p.Exe), Profile: appProfile(p.Exe),
 				Browser: slices.Contains(browsers, strings.ToLower(p.Exe))}
 		}
 		if strings.EqualFold(p.Exe, g.Exe) {
@@ -129,9 +130,45 @@ func exeOf(procs []proc, pid uint32) string {
 	return ""
 }
 
-// groupPrograms groups processes by program. A helper without a window whose ancestor is a
-// windowed program (Steam's steamwebhelper) belongs to that program; a game started by a launcher
-// has its own window and stays its own program.
+func appName(exe string) string {
+	if strings.EqualFold(exe, "steam.exe") {
+		return "Steam"
+	}
+	return strings.TrimSuffix(strings.TrimSuffix(exe, ".exe"), ".EXE")
+}
+
+// A launcher may give its main window to a helper. Only follow a chain of known helpers
+// back to their actual parent. A game or an orphan with the same name is a separate program.
+var launcherParent = map[string]string{
+	"steamwebhelper.exe":    "steam.exe",
+	"epicwebhelper.exe":     "epicgameslauncher.exe",
+	"battle.net helper.exe": "battle.net.exe",
+	"eacefsubprocess.exe":   "eadesktop.exe",
+	"upcwebcore.exe":        "upc.exe",
+}
+
+func launcherOwner(p *proc, byPID map[uint32]*proc) string {
+	key := strings.ToLower(p.Exe)
+	root := launcherParent[key]
+	if root == "" {
+		return ""
+	}
+	for depth := 0; depth < 16; depth++ {
+		p = byPID[p.PPID]
+		if p == nil || p.System {
+			break
+		}
+		if strings.EqualFold(p.Exe, root) {
+			return root
+		}
+		if !strings.EqualFold(p.Exe, key) {
+			break
+		}
+	}
+	return ""
+}
+
+// Other windowless helpers belong to the closest windowed program.
 func groupPrograms(procs []proc, conns map[uint32]int, browsers []string) []Program {
 	byPID := map[uint32]*proc{}
 	windowed := map[string]bool{}
@@ -147,7 +184,10 @@ func groupPrograms(procs []proc, conns map[uint32]int, browsers []string) []Prog
 			return ""
 		}
 		key := strings.ToLower(p.Exe)
-		if windowed[key] {
+		if root := launcherOwner(p, byPID); root != "" {
+			return root
+		}
+		if windowed[key] || appProfile(key) != "" {
 			return key
 		}
 		// shortcut: PIDs are reused, so a dead parent's PID may now be another process; rare, and
@@ -156,6 +196,9 @@ func groupPrograms(procs []proc, conns map[uint32]int, browsers []string) []Prog
 		for q := byPID[p.PPID]; q != nil && !seen[q.PID]; q = byPID[q.PPID] {
 			seen[q.PID] = true
 			if k := strings.ToLower(q.Exe); windowed[k] && !q.System {
+				if root := launcherOwner(q, byPID); root != "" {
+					return root
+				}
 				return k
 			}
 		}
@@ -170,14 +213,14 @@ func groupPrograms(procs []proc, conns map[uint32]int, browsers []string) []Prog
 		}
 		g := list[key]
 		if g == nil {
-			g = &Program{Browser: slices.Contains(browsers, key)}
+			g = &Program{Browser: slices.Contains(browsers, key), Profile: appProfile(key)}
 			list[key] = g
 		}
 		if strings.EqualFold(p.Exe, key) {
-			g.Exe, g.Name = p.Exe, strings.TrimSuffix(strings.TrimSuffix(p.Exe, ".exe"), ".EXE")
-			if p.Window && g.Title == "" {
-				g.Title, g.Window = p.Title, true
-			}
+			g.Exe, g.Name = p.Exe, appName(p.Exe)
+		}
+		if p.Window && (g.Title == "" || strings.EqualFold(p.Exe, key)) {
+			g.Title, g.Window = p.Title, true
 		}
 		g.PIDs = append(g.PIDs, p.PID)
 		g.Conns += conns[p.PID]
@@ -200,6 +243,10 @@ type AppServer struct {
 	Stuck  int    `json:"stuck"`             // connects that waited for an answer over stuckAfter
 	Cut    int    `json:"cut"`               // established, then gone within cutWithin without a closing handshake
 	Open   int    `json:"open"`              // established and fine (still open, or closed by a handshake, or long-lived)
+	// Recording-relative seconds, never the later active probes' times.
+	Waits   []AppInterval `json:"waits,omitempty"` // 3 s threshold through success or disappearance
+	CutAtS  []float64     `json:"cut_at_s,omitempty"`
+	Content bool          `json:"content,omitempty"` // name matches this program's content hosts
 	// LongestS: the longest connection, in seconds.
 	LongestS float64 `json:"longest_s"`
 
@@ -261,6 +308,7 @@ type conn struct {
 
 // recorder follows a program's connections across reads of the TCP table.
 type recorder struct {
+	start   time.Time
 	conns   map[[2]netip.AddrPort]*conn
 	servers map[netip.AddrPort]*AppServer
 	order   []netip.AddrPort
@@ -272,6 +320,9 @@ func newRecorder() *recorder {
 
 // add takes one read of the whole table; pids are the program's processes now.
 func (r *recorder) add(now time.Time, rows []tcpRow, pids map[uint32]bool) {
+	if r.start.IsZero() {
+		r.start = now
+	}
 	present := map[[2]netip.AddrPort]int{} // every row by its two ends, any owner: TIME_WAIT rows have PID 0
 	for _, row := range rows {
 		present[[2]netip.AddrPort{row.Local, row.Remote}] = row.State
@@ -326,6 +377,13 @@ func (r *recorder) finish(c *conn, gone time.Time) {
 	if life := gone.Sub(c.first).Seconds(); life > s.LongestS {
 		s.LongestS = life
 	}
+	waitEnd := c.estab
+	if waitEnd.IsZero() {
+		waitEnd = gone
+	}
+	if waitEnd.Sub(c.first) >= stuckAfter && len(s.Waits) < maxAppEvents {
+		s.Waits = append(s.Waits, AppInterval{FromS: sec(c.first.Add(stuckAfter).Sub(r.start)), ToS: sec(waitEnd.Sub(r.start))})
+	}
 	switch {
 	case c.estab.IsZero():
 		if gone.Sub(c.first) >= stuckAfter {
@@ -333,6 +391,9 @@ func (r *recorder) finish(c *conn, gone time.Time) {
 		}
 	case !c.closed && gone.Sub(c.estab) < cutWithin:
 		s.Cut++
+		if len(s.CutAtS) < maxAppEvents {
+			s.CutAtS = append(s.CutAtS, sec(gone.Sub(r.start)))
+		}
 	default:
 		s.Open++
 	}

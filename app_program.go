@@ -11,6 +11,7 @@ import (
 
 	"whynet/internal/live"
 	"whynet/internal/probe"
+	"whynet/internal/report"
 	"whynet/locales"
 	"whynet/rules"
 )
@@ -28,6 +29,7 @@ type AppServerView struct {
 	Addr     string `json:"addr"`      // address:port
 	Owner    string `json:"owner"`
 	Ad       bool   `json:"ad"`
+	Content  bool   `json:"content"`
 	Conns    int    `json:"conns"`
 	Seen     string `json:"seen"` // what the program went through
 	SeenTone string `json:"seen_tone"`
@@ -51,13 +53,14 @@ type AppTick struct {
 
 // AppView is a finished app check as the window shows it.
 type AppView struct {
-	Program string          `json:"program"`
-	Summary string          `json:"summary"`
-	Verdict VerdictView     `json:"verdict"`
-	Steps   []StepView      `json:"steps"`
-	Servers []AppServerView `json:"servers"`
-	Zapret  bool            `json:"zapret"`             // a zapret column is worth showing
-	UDPNote string          `json:"udp_note,omitempty"` // why UDP was not recorded when it was asked for
+	Program  string                  `json:"program"`
+	Summary  string                  `json:"summary"`
+	Verdict  VerdictView             `json:"verdict"`
+	Steps    []StepView              `json:"steps"`
+	Servers  []AppServerView         `json:"servers"`
+	Zapret   bool                    `json:"zapret"`             // a zapret column is worth showing
+	UDPNote  string                  `json:"udp_note,omitempty"` // why UDP was not recorded when it was asked for
+	Activity *report.AppObservations `json:"activity,omitempty"`
 }
 
 // appTones colour the app verdicts; anything not listed is "bad".
@@ -66,6 +69,7 @@ var appTones = map[string]string{
 	"app_game_filter_none": "warn", "app_dpi_conflict": "warn", "app_dpi_not_listed": "warn", "app_dpi_fails": "warn", "unknown": "warn",
 	"app_no_traffic_any": "warn", "app_udp_freezes": "warn", "app_udp_ok": "ok",
 	"app_incomplete": "warn", "app_udp_partial": "warn",
+	"app_window_slow": "warn", "app_steam_web": "warn", "app_delay_unclear": "warn",
 }
 
 // ListPrograms is the picker's list: programs with a window or with connections right now.
@@ -100,10 +104,20 @@ func (a *App) RecordApp(exe string, udp bool) (*AppView, error) {
 	if udp {
 		udpRec, stopUDP = probe.StartUDP() // waits for the UAC answer
 	}
+	if ctx.Err() != nil {
+		stopUDP()
+		return nil, nil
+	}
 	start := time.Now()
 	recCtx, stopRec := context.WithTimeout(ctx, appMaxRecord)
 	defer stopRec()
-	servers, recorded, err := probe.RecordApp(recCtx, exe, a.markers.Browsers, udpRec, done, func(s []probe.AppServer) {
+	marks := probe.NewAppMarks()
+	a.mu.Lock()
+	a.appMarks = marks
+	a.mu.Unlock()
+	hot := live.ListenAppHotkey(a.MarkAppDelay)
+	runtime.EventsEmit(a.ctx, "app-ready")
+	recording, err := probe.RecordApp(recCtx, exe, a.markers.Browsers, udpRec, marks, done, func(s []probe.AppServer) {
 		t := a.appTick(s, time.Since(start))
 		if udpRec != nil {
 			t.UDP = true
@@ -114,6 +128,10 @@ func (a *App) RecordApp(exe string, udp bool) (*AppView, error) {
 		}
 		runtime.EventsEmit(a.ctx, "app-tick", t)
 	})
+	hot.Close()
+	a.mu.Lock()
+	a.appMarks = nil
+	a.mu.Unlock()
 	udpRes = stopUDP()
 	if errors.Is(err, probe.ErrTCPTable) {
 		return nil, errors.New(tx.App["tcp_unavailable"])
@@ -128,18 +146,37 @@ func (a *App) RecordApp(exe string, udp bool) (*AppView, error) {
 		return nil, nil
 	}
 
-	checkCtx, cancelCheck := context.WithTimeout(a.ctx, 2*time.Minute)
+	// Local checks can take seconds. Stop showing recording controls immediately.
+	runtime.EventsEmit(a.ctx, "app-checking")
+	checkCtx, cancelCheck := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancelCheck()
 	env := probe.DefaultEnv(a.markers)
 	env.Echo = live.Ping
-	res := probe.CheckApp(checkCtx, env, exe, servers, udpRes, recorded, probe.DNSCacheNames(), func(s probe.Step) {
+	res := recording.Check(checkCtx, env, exe, udpRes, probe.DNSCacheNames(), func(s probe.Step) {
 		runtime.EventsEmit(a.ctx, "app-step", a.stepView(s))
 	})
+	if ctx.Err() != nil {
+		return nil, nil
+	}
 	v := rules.Match(a.diagnoses.App, res.Facts())
 	a.mu.Lock()
 	a.lastApp, a.appVerdict = res, v
 	a.mu.Unlock()
 	return a.appView(res, v), nil
+}
+
+// MarkAppDelay is shared by the button and Ctrl+Alt+L. A closed recording
+// never accepts a bookmark while its servers are being checked.
+func (a *App) MarkAppDelay() {
+	a.mu.Lock()
+	m := a.appMarks
+	active := a.appDone != nil && !a.appCanceled
+	a.mu.Unlock()
+	if active && m != nil {
+		if count := m.Mark(); count != 0 {
+			runtime.EventsEmit(a.ctx, "app-mark", count)
+		}
+	}
 }
 
 // FinishApp ends the recording: whynet checks what it saw so far.
@@ -184,6 +221,7 @@ func (a *App) appView(res *probe.AppResult, v rules.Verdict) *AppView {
 		ID: v.ID, Title: d.Title, Tone: tone, Confidence: tx.Confidence[v.Confidence],
 		Explain: locales.Fill(d.Explain, facts), Advice: locales.Fill(d.Advice, facts),
 	}}
+	view.Activity = report.AppActivity(tx, res)
 	view.Summary = locales.Fill(tx.App["summary"], map[string]string{"seconds": strconv.Itoa(int(res.Seconds + 0.5)),
 		"conns": facts["app.conns"], "servers": facts["app.servers"], "checked": facts["app.checked"]})
 	for _, s := range res.Steps {
@@ -263,7 +301,7 @@ func (a *App) serverView(s *probe.AppServer) AppServerView {
 	tx := a.texts()
 	w := tx.App
 	n := func(i int) string { return strconv.Itoa(i) }
-	v := AppServerView{Proto: "TCP", Label: s.Label(), Addr: fmt.Sprintf("%s:%d", s.IP, s.Port), Ad: s.Ad, Conns: s.Conns,
+	v := AppServerView{Proto: "TCP", Label: s.Label(), Addr: fmt.Sprintf("%s:%d", s.IP, s.Port), Ad: s.Ad, Content: s.Content, Conns: s.Conns,
 		Owner: s.Owner, SeenTone: "ok", Seen: w["seen_ok"]}
 	if s.Name == "" && s.Result == "" {
 		v.Label = v.Addr

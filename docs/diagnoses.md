@@ -98,8 +98,6 @@ Rules in `rules/app.yaml` (first match wins), texts under `app_diagnoses` in `lo
 
 | id | Meaning (plain) | Detected by | Tested |
 |---|---|---|---|
-| `app_no_traffic_any` | Neither TCP nor UDP went out while recording (UDP recorded) | `app.servers=0`, `app.udp=recorded`, `app.udp_servers=0` | table |
-| `app_no_traffic` | The program opened no TCP connection while recording (offline, waiting, or UDP only); UDP not recorded | `app.servers=0`, `app.udp!=recorded` | table, lab |
 | `app_dpi_conflict` | Two bypass tools fight | `local.dpi_tool=several`, `app.blocked` | table |
 | `app_game_filter_none` | zapret's Game Filter on with IPSet Filter `none`: its game rules reach no address | zapret, Game Filter all/tcp, IPSet Filter none, a blocked server on a Game Filter port | table |
 | `app_dpi_not_listed` | zapret runs, a blocked server is in neither of its lists | zapret, `app.dpi_unlisted`, `app.blocked` | table |
@@ -114,9 +112,14 @@ Rules in `rules/app.yaml` (first match wins), texts under `app_diagnoses` in `lo
 | `app_udp_freezes` | A steady UDP stream froze 2+ times while the program kept sending: lag | `app.udp_freezes` | table; synthetic stream; live, simulated (2026-11-17): Discord voice with the voice server's address routed to a dead gateway on the author's PC (outbound lost, the person rejoined the channel): the server fell back to about one packet a second, 5 freezes up to 1001 ms |
 | `app_udp_stopped` | A UDP server answered, then went quiet for good | `app.udp=recorded`, `app.udp_stopped!=0` | table; synthetic stream |
 | `app_incomplete` | Some TCP checks did not finish | `app.incomplete=true` | lab with cancellation |
+| `app_window_slow` | The same visible window repeatedly missed a response deadline. Cause unresolved. | `app.window_slow=true`, limited to marked intervals when marks exist | table, `TestAppCountersAndWindow`, `TestAppActivityLab` |
+| `app_steam_web` | Steam logged a network or TLS error near a delay. The request is unknown. | `app.profile=steam` and `app.web_error_near_mark=true` | table, `TestSteamNewLinesOnly`, `TestAppActivityLab` |
+| `app_no_traffic_any` | Neither TCP nor UDP went out while recording (UDP recorded) | `app.servers=0`, `app.udp=recorded`, `app.udp_servers=0` | table |
+| `app_no_traffic` | The program opened no TCP connection while recording (offline, waiting, or UDP only). UDP unavailable. | `app.servers=0`, `app.udp!=recorded` | table, lab |
+| `app_delay_unclear` | User marked a delay. No stronger finding explains it. | `app.marked=true` | table, `TestAppActivityLab`, live Steam with control marks |
 | `app_udp_ok` | The busiest UDP stream was steady in both directions | `app.udp_confirmed=true` | lab with at least five packets each way and no gaps |
 | `app_udp_partial` | Insufficient evidence of steady UDP traffic | UDP servers recorded, no confirmed main stream or stronger finding | lab with a single outgoing packet |
-| `app_ok` | Every server answers | servers checked, nothing above | table, lab; live: Discord (through the router), Telegram, Spotify, Yandex Messenger on the author's PC (2026-11-16) |
+| `app_ok` | No clear failure on checked TCP paths. Delivery and rendering remain unknown. | servers checked, nothing above | table, lab, live Discord, Steam and Telegram |
 | `unknown` | Nothing matched | always last | table |
 
 `all_ok` matters as much as the failures: it sends the person to the browser (cache, extensions, its own proxy or DNS-over-HTTPS setting).

@@ -61,6 +61,7 @@ type App struct {
 	appDone     chan struct{}      // closed by FinishApp to end a recording
 	appCancel   context.CancelFunc // CancelApp: end the recording without a check
 	appCanceled bool
+	appMarks    *probe.AppMarks // only while recording, after the UAC prompt
 	lastApp     *probe.AppResult
 	appVerdict  rules.Verdict
 

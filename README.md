@@ -62,6 +62,10 @@ WhyNet проверяет выход в интернет, поиск адрес�
 
 Обычно достаточно 15–20 секунд записи. WhyNet показывает адреса и порты серверов, владельцев сетей, ответы на TCP-подключения, пинг и признаки блокировки по имени. Если используется zapret, в подробностях можно проверить, какие серверы он охватывает.
 
+Если в библиотеке Steam запаздывают иконки или фоны, выбери **Steam** в разделе **«Программа»**, начни запись и прокрути библиотеку. Открой игру с пустой иконкой и нажми **Ctrl+Alt+L**, пока картинки нет. Можно также нажать **«Сейчас тормозит»** в WhyNet. Через несколько секунд нажми **«Готово»** и открой **«Подробнее»**.
+
+Для каждой отметки WhyNet сопоставляет отклик окна, нагрузку и сетевые события за 10 секунд до нажатия и секунду после. В Steam он также проверяет небольшую выборку файлов кэша и новые ошибки WebHelper. Выборка может относиться к другим играм. В отчёт входят названия распознанных дополнений, без заголовков окон, строк журналов и путей к картинкам. WhyNet ничего не отключает.
+
 Для голоса в Discord и игрового трафика включи **«Проверять звонки и игры (UDP)»** до начала записи. Повтори звонок или зайди в игру. WhyNet проверит, приходят ли ответы и есть ли паузы в потоке.
 
 ### Исправления Windows
@@ -172,6 +176,10 @@ After changing your connection, click **“Repeat and compare”** to repeat the
 ### Apps and calls
 
 Usually 15–20 seconds of recording is enough. WhyNet shows server addresses and ports, network owners, TCP connection outcomes, ping and signs of name-based filtering. If you use zapret, Details shows its server coverage.
+
+If Steam library icons or backgrounds appear late, select **Steam** under **App**, start recording and scroll the library. Open a game with a missing icon and press **Ctrl+Alt+L** while you wait. You can also click **Slow right now** in WhyNet. Wait a few seconds, select **Done** and open **Details**.
+
+Each mark compares window response, workload and network events over the preceding 10 seconds and the next second. For Steam, WhyNet also samples image cache headers and counts new WebHelper errors. The sample may cover other games. Reports include recognized add-on names and exclude window titles, log lines and image paths. WhyNet leaves all add-ons running.
 
 For Discord voice or game traffic, enable **“Check calls and games (UDP)”** before recording. Start a call or join a game. WhyNet checks for replies and pauses in the stream.
 

@@ -1,5 +1,19 @@
 # Diagnostics after 1.1
 
+## Steam and its library window appeared as separate programs
+
+- **Symptom** The picker listed `steam.exe` and `steamwebhelper.exe` separately. Selecting Steam missed connections from the library. A working storefront in a separate browser said nothing about delayed artwork in the client.
+- **Cause** The old grouping rule assumed the launcher owned the visible window. Here Steam had no window and WebHelper owned both the visible library and the process tree that fetched content.
+- **Fix** Group a known launcher helper through its actual parent chain even when it owns the window. Use the same grouping for the picker and recording, retain explicit helper selection and keep separately windowed games independent.
+- **Verification** `TestLauncherWindowInHelper` reproduced one connection instead of eight before the fix. On the local Steam client, the new picker showed a single Steam row with eight connections. A 57-second recording kept all eight and the activity table included the WebHelper processes.
+
+## Very short app delay marks were missed
+
+- **Symptom** The app recording button worked. Two quick Ctrl+Alt+L taps delivered through desktop controls did not change the final mark count.
+- **Cause** A complete short press could fall between 30 ms keyboard polls. Registration alone also has a known limitation in games with raw input.
+- **Fix** Register the shortcut on a dedicated thread for app recordings, keep polling as a fallback and coalesce the two notifications. Release registration on stop. Leave the game stability listener unchanged.
+- **Verification** `TestAppMarksStopAndDebounce` and `TestHotkeyRegisters`. Two taps from Steam and one from WhyNet appeared once each at 12.4, 28.1 and 40.7 seconds in Details and the report preview. These were control marks, with the window responding and a thread sometimes above 90%. The verdict left the cause open.
+
 ## A quiet page could still be waiting for images
 
 - **Symptom** One Steam run showed 215 requests and zero failures, yet only 46 of 76 image requests had completed successfully when observation stopped.

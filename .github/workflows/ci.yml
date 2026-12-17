@@ -23,7 +23,7 @@ jobs:
         with:
           node-version: 22
       - run: npm --prefix frontend ci
-      - run: node --test frontend/src/series.test.mjs
+      - run: node --test frontend/src/series.test.mjs frontend/src/appActivity.test.mjs
       - run: go vet ./...
       - run: go test -race ./...
       # The Wails CLI must match the library, so its version comes from go.mod.

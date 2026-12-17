@@ -198,6 +198,7 @@ export namespace main {
 	    addr: string;
 	    owner: string;
 	    ad: boolean;
+	    content: boolean;
 	    conns: number;
 	    seen: string;
 	    seen_tone: string;
@@ -218,6 +219,7 @@ export namespace main {
 	        this.addr = source["addr"];
 	        this.owner = source["owner"];
 	        this.ad = source["ad"];
+	        this.content = source["content"];
 	        this.conns = source["conns"];
 	        this.seen = source["seen"];
 	        this.seen_tone = source["seen_tone"];
@@ -283,6 +285,7 @@ export namespace main {
 	    servers: AppServerView[];
 	    zapret: boolean;
 	    udp_note?: string;
+	    activity?: report.AppObservations;
 	
 	    static createFrom(source: any = {}) {
 	        return new AppView(source);
@@ -297,6 +300,7 @@ export namespace main {
 	        this.servers = this.convertValues(source["servers"], AppServerView);
 	        this.zapret = source["zapret"];
 	        this.udp_note = source["udp_note"];
+	        this.activity = this.convertValues(source["activity"], report.AppObservations);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1113,6 +1117,7 @@ export namespace probe {
 	    exe: string;
 	    name: string;
 	    title?: string;
+	    profile?: string;
 	    window: boolean;
 	    browser: boolean;
 	    conns: number;
@@ -1126,10 +1131,88 @@ export namespace probe {
 	        this.exe = source["exe"];
 	        this.name = source["name"];
 	        this.title = source["title"];
+	        this.profile = source["profile"];
 	        this.window = source["window"];
 	        this.browser = source["browser"];
 	        this.conns = source["conns"];
 	    }
+	}
+
+}
+
+export namespace report {
+	
+	export class AppDelay {
+	    time: string;
+	    events: string;
+	    load: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AppDelay(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.time = source["time"];
+	        this.events = source["events"];
+	        this.load = source["load"];
+	    }
+	}
+	export class ProcessRow {
+	    name: string;
+	    cpu: string;
+	    thread: string;
+	    read: string;
+	    write: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProcessRow(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.cpu = source["cpu"];
+	        this.thread = source["thread"];
+	        this.read = source["read"];
+	        this.write = source["write"];
+	    }
+	}
+	export class AppObservations {
+	    modules: string;
+	    details: string[];
+	    marks: AppDelay[];
+	    processes: ProcessRow[];
+	
+	    static createFrom(source: any = {}) {
+	        return new AppObservations(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.modules = source["modules"];
+	        this.details = source["details"];
+	        this.marks = this.convertValues(source["marks"], AppDelay);
+	        this.processes = this.convertValues(source["processes"], ProcessRow);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }

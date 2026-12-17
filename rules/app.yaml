@@ -3,14 +3,6 @@
 # "Blocked" covers whynet's own findings (cut by name, cut with any name, closed) and the
 # program's own trouble on a server whose name can't be tested.
 
-- id: app_no_traffic_any
-  confidence: likely
-  when: {app.servers: "0", app.udp: recorded, app.udp_servers: "0"}
-
-- id: app_no_traffic
-  confidence: likely
-  when: {app.servers: "0", app.udp: "!recorded"}
-
 # A DPI-bypass tool on this PC rewrites the program's packets too: it comes before the ISP.
 - id: app_dpi_conflict
   confidence: likely
@@ -70,11 +62,34 @@
 
 - id: app_udp_stopped
   confidence: likely
-  when: {app.udp: recorded, app.udp_stopped: "!0"}
+  when: {app.udp: recorded, app.udp_servers: "!0", app.udp_stopped: "!0"}
 
 - id: app_incomplete
   confidence: likely
   when: {app.incomplete: true}
+
+# Keep confirmed network findings first. A control-message timeout only
+# establishes a slow window. It cannot identify a plugin or prove the cause.
+- id: app_window_slow
+  confidence: likely
+  when: {app.window_slow: true}
+
+- id: app_steam_web
+  confidence: likely
+  when: {app.profile: steam, app.web_error_near_mark: true}
+
+- id: app_no_traffic_any
+  confidence: likely
+  when: {app.servers: "0", app.udp: recorded, app.udp_servers: "0"}
+
+- id: app_no_traffic
+  confidence: likely
+  when: {app.servers: "0", app.udp: "!recorded"}
+
+# A bookmark is the user's observation. Never infer a local or network cause from it.
+- id: app_delay_unclear
+  confidence: likely
+  when: {app.marked: true}
 
 - id: app_udp_ok
   confidence: high

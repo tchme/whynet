@@ -374,6 +374,17 @@ kbd { font: 500 12px var(--mono); background: var(--panel); border: 1px solid va
 .apprec { padding: 16px 20px 20px; display: grid; gap: 12px; }
 .apprec .rec .push { margin-left: auto; }
 .apprec p.muted { margin: 0; }
+.app-mark { display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; color: var(--muted); font-size: 13px; }
+.app-mark kbd { margin-left: 6px; }
+.app-note { color: var(--muted); font-size: 13px; }
+.app-delays, .app-observations { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 13.5px; }
+.app-delays { max-height: 260px; overflow-y: auto; }
+.app-delays li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; padding: 10px 12px; border-left: 3px solid var(--lag); background: var(--panel); border-radius: 6px; }
+.app-delays time { color: var(--lag); font: 500 13px/1.6 var(--mono); }
+.app-delays small { display: block; color: var(--muted); margin-top: 4px; font-size: 12.5px; }
+.app-observations li { padding-left: 12px; border-left: 2px solid var(--line); }
+.app-processes { max-height: 250px; overflow-y: auto; }
+.app-processes th { position: sticky; top: 0; background: var(--bg); }
 .hosts td small { display: block; color: var(--muted); font: 11.5px var(--font); }
 .hosts .warnc { color: var(--warn); }
 

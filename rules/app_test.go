@@ -30,6 +30,14 @@ func TestAppMatch(t *testing.T) {
 		want  string
 	}{
 		{base, "app_ok"},
+		{with("app.marked", "true"), "app_delay_unclear"},
+		{with("app.window_slow", "true"), "app_window_slow"},
+		{with("app.window_slow", "true", "app.servers", "0", "app.checked", "0"), "app_window_slow"},
+		{with("app.profile", "steam", "app.web_error_near_mark", "true"), "app_steam_web"},
+		{with("app.profile", "discord", "app.web_error_near_mark", "true"), "app_ok"},
+		{with("app.window_slow", "true", "app.incomplete", "true"), "app_incomplete"},
+		{with("app.window_slow", "true", "app.udp_freezes", "true"), "app_udp_freezes"},
+		{with("app.window_slow", "true", "app.marked", "true", "app.lossy", "true"), "app_lossy"},
 		{with("app.servers", "0", "app.checked", "0"), "app_no_traffic"},
 		{with(append(blocked, "app.sni", "true")...), "app_blocked_name"},
 		{with(append(blocked, "app.maybe", "true")...), "app_blocked_maybe"},

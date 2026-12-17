@@ -17,7 +17,7 @@ WebView2 ships with Windows 11. For local race tests, add the `bin` folder of an
 go test ./...                                # unit tests and the failure lab
 go test -race ./...                          # CI race check (requires a C compiler)
 go vet ./...
-node --test frontend/src/series.test.mjs     # graph selection, missing samples and timing bars
+node --test frontend/src/series.test.mjs frontend/src/appActivity.test.mjs  # charts and app activity
 npm --prefix frontend run build              # production frontend
 go run ./cmd/whynet-cli youtube.com          # progress + verdict
 go run ./cmd/whynet-cli -lang en example.org # English output for any mode, including saved reports

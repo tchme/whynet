@@ -82,6 +82,10 @@ export function ListPrograms() {
   return window['go']['main']['App']['ListPrograms']();
 }
 
+export function MarkAppDelay() {
+  return window['go']['main']['App']['MarkAppDelay']();
+}
+
 export function MarkLag() {
   return window['go']['main']['App']['MarkLag']();
 }

@@ -14,23 +14,31 @@ const maxAppServers = 20 // checked; the rest are listed
 
 // AppResult is one finished app check: the recording, then whynet's own look at each server.
 type AppResult struct {
-	Result               // the steps and their facts; Host is the program's name
-	Exe     string       `json:"exe"`
-	Seconds float64      `json:"seconds"` // how long it was recorded
-	Servers []*AppServer `json:"servers"` // in check order: troubled first, ads last
-	UDP     UDPRecording `json:"udp"`
+	Result                // the steps and their facts; Host is the program's name
+	Exe      string       `json:"exe"`
+	Seconds  float64      `json:"seconds"` // how long it was recorded
+	Servers  []*AppServer `json:"servers"` // in check order: troubled first, ads last
+	UDP      UDPRecording `json:"udp"`
+	Activity *AppActivity `json:"activity,omitempty"`
 }
 
 // AppStepIDs is the order of the app check's steps.
-var AppStepIDs = []string{"local", "record", "names", "check", "udp"}
+var AppStepIDs = []string{"local", "record", "names", "check", "udp", "activity"}
 
 // CheckApp names and checks the servers a recording of exe found. cache is the Windows DNS
 // cache (DNSCacheNames; empty when Windows refuses it). udp is the UDP side (State "off" when
 // it was not recorded).
 func CheckApp(ctx context.Context, env Env, exe string, servers []*AppServer, udp UDPRecording, recorded time.Duration, cache map[string]string, onStep func(Step)) *AppResult {
-	name := strings.TrimSuffix(strings.TrimSuffix(exe, ".exe"), ".EXE")
+	return (AppRecording{Started: time.Now().Add(-recorded), Duration: recorded, Servers: servers}).Check(ctx, env, exe, udp, cache, onStep)
+}
+
+// Check evaluates a recording without extending the marked intervals into active checks.
+func (rec AppRecording) Check(ctx context.Context, env Env, exe string, udp UDPRecording, cache map[string]string, onStep func(Step)) *AppResult {
+	servers := rec.Servers
+	profile := appProfile(exe)
+	name := appName(exe)
 	p := &prober{ctx: ctx, env: env, onStep: onStep, // no host: the local step checks no site
-		res: &Result{Input: exe, Host: name, Started: time.Now().Add(-recorded), Mask: map[string]string{}}}
+		res: &Result{Input: exe, Host: name, Started: rec.Started, Mask: map[string]string{}}}
 	p.step("local", p.local)
 	p.step("record", func(s *Step) { recordFacts(s, servers) })
 	p.step("names", func(s *Step) {
@@ -42,6 +50,7 @@ func CheckApp(ctx context.Context, env Env, exe string, servers []*AppServer, ud
 			if name := cache[srv.IP]; name != "" {
 				srv.Name, srv.NameFrom = name, "cache"
 			}
+			srv.Content = contentHost(profile, srv.Name)
 		}
 		orderServers(servers, p.env.Markers)
 		p.nameServers(servers[:min(len(servers), maxAppServers)], cache)
@@ -49,6 +58,7 @@ func CheckApp(ctx context.Context, env Env, exe string, servers []*AppServer, ud
 		for _, srv := range servers {
 			if srv.Name != "" {
 				named++
+				srv.Content = contentHost(profile, srv.Name)
 			}
 		}
 		s.Facts["app.named"] = strconv.Itoa(named)
@@ -56,7 +66,8 @@ func CheckApp(ctx context.Context, env Env, exe string, servers []*AppServer, ud
 	})
 	p.step("check", func(s *Step) { p.checkApp(s, servers) })
 	p.step("udp", func(s *Step) { p.checkUDP(s, udp, cache) })
-	return &AppResult{Result: *p.res, Exe: exe, Seconds: recorded.Seconds(), Servers: servers, UDP: udp}
+	p.step("activity", func(s *Step) { activityFacts(s, rec.Activity, servers, udp) })
+	return &AppResult{Result: *p.res, Exe: exe, Seconds: rec.Duration.Seconds(), Servers: servers, UDP: udp, Activity: rec.Activity}
 }
 
 // recordFacts sums up what the program itself went through.
@@ -103,6 +114,9 @@ func orderServers(servers []*AppServer, markers Markers) {
 		}
 		if a.Troubled() != b.Troubled() {
 			return a.Troubled()
+		}
+		if a.Content != b.Content {
+			return a.Content
 		}
 		return a.Conns > b.Conns
 	})

@@ -85,6 +85,7 @@ func AppMarkdown(res *probe.AppResult, v rules.Verdict, t *locales.Texts, hide b
 	w("- %s: **%s** (%s). %s\n", r["verdict"], d.Title, t.Confidence[v.Confidence], locales.Fill(d.Explain, facts))
 	w("- %s: %s\n", t.UI["rules_name"], ruleLabel(t, v.Revision))
 	w("- %s: %s\n", r["advice"], locales.Fill(d.Advice, facts))
+	writeActivity(w, t, res)
 	writeEnv(w, t, res.Steps, facts, hide)
 	writeSteps(w, t, res.Steps)
 
@@ -97,6 +98,8 @@ func AppMarkdown(res *probe.AppResult, v rules.Verdict, t *locales.Texts, hide b
 			}
 			if s.Ad {
 				name += " (" + a["ad"] + ")"
+			} else if s.Content {
+				name += " (" + a["content"] + ")"
 			}
 			addr := fmt.Sprintf("%s:%d", s.IP, s.Port)
 			if s.FakeIP {

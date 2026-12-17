@@ -44,6 +44,8 @@ export function InstallRules(arg1:number):Promise<main.RuleView>;
 
 export function ListPrograms():Promise<Array<probe.Program>>;
 
+export function MarkAppDelay():Promise<void>;
+
 export function MarkLag():Promise<void>;
 
 export function PasteHAR():Promise<main.HARInfo>;

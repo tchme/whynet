@@ -42,7 +42,9 @@ func TestLanguageKeepsResultsAndHistory(t *testing.T) {
 	}
 	a.lastLive = &live.Result{Links: []live.LinkStats{{Link: live.Link{ID: live.Router}}}, Facts: map[string]string{"live.seconds": "120"}, Seconds: 120}
 	a.liveVerdict = rules.Verdict{ID: "live_stable", Confidence: "high"}
-	a.lastApp = &probe.AppResult{Result: probe.Result{Host: "fixture.exe"}}
+	a.lastApp = &probe.AppResult{Result: probe.Result{Host: "fixture.exe"}, Activity: &probe.AppActivity{
+		Modules: []string{"Millennium"}, Marks: []probe.AppMark{{AtS: 12.4, CPU: 132, Thread: 91, ThreadNumber: 2, Samples: 1, WindowChecks: 1}},
+	}}
 	a.appVerdict = rules.Verdict{ID: "app_no_traffic", Confidence: "likely"}
 	a.lastSites = &probe.SitesResult{Sites: []probe.SiteCheck{{Host: last.Host, Zone: "world"}}, Result: probe.Result{Steps: []probe.Step{{ID: "local"}}}}
 	a.sitesVerdict = rules.Verdict{ID: "sites_ok", Confidence: "high"}
@@ -58,6 +60,9 @@ func TestLanguageKeepsResultsAndHistory(t *testing.T) {
 	}
 	if en.Live.Verdict.Title != "The network is steady" || en.Program.Verdict.Title != "No internet connections over TCP" || en.Sites.Verdict.Title != "Popular sites responded" || en.Health.Head != en.Info.Health["undo_unconfirmed"] || a.health.plan.Journal != "unchanged" {
 		t.Fatal("translated results changed")
+	}
+	if v := en.Program.Activity; v == nil || len(v.Marks) != 1 || v.Marks[0].Time != "00:12.4" || !strings.Contains(v.Marks[0].Load, "#2") || !strings.Contains(v.Modules, "Millennium") {
+		t.Fatal("translation lost app measurements")
 	}
 	for _, mode := range []string{"site", "sites", "app", "live", "health"} {
 		md, err := a.Report(mode, true)
@@ -79,6 +84,9 @@ func TestLanguageKeepsResultsAndHistory(t *testing.T) {
 	}
 	if after, err := os.ReadFile(a.history.Path); err != nil || string(after) != string(data) {
 		t.Fatal("language change wrote history", err)
+	}
+	if v := back.Program.Activity; v == nil || len(v.Marks) != 1 || v.Marks[0].Time != "00:12,4" || !strings.Contains(v.Marks[0].Load, "поток") {
+		t.Fatal("returning to Russian lost app measurements")
 	}
 	a.lastLive = &live.Result{}
 	a.lastSites = &probe.SitesResult{}
