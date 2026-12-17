@@ -1384,6 +1384,9 @@ ui:
   image_dns_success: Успешно
   image_dns_time: Время
   image_dns_no_ip: Нет адреса
+  image_dns_timeout: Тайм-аут DNS
+  image_dns_error: Сбой DNS
+  image_dns_skipped: Пропущено
   content_hint: Загружаются ли картинки и видео. При сбое загрузки картинки сравним DNS
   adapter: Подключение
   adapter_hint: Сетевой адаптер, сигнал Wi-Fi и адрес компьютера

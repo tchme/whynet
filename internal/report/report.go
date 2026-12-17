@@ -410,7 +410,29 @@ func ImageDNS(t *locales.Texts, s probe.Step) *ImageDNSTable {
 				duration = "<1 " + t.Report["ms"]
 			}
 		} else if !slices.ContainsFunc(row.Rounds, func(rd probe.ImageDNSRound) bool { return len(rd.Tries) > 0 }) {
-			score = r["image_dns_no_ip"]
+			// A DNS timeout says nothing about whether the image exists.
+			// Once any download ran, retain the actual score instead.
+			var timeouts, failures, skipped int
+			for _, rd := range row.Rounds {
+				switch rd.DNS {
+				case "timeout":
+					timeouts++
+				case "error":
+					failures++
+				case "non_public":
+					skipped++
+				}
+			}
+			switch {
+			case timeouts > 0 && timeouts == len(row.Rounds):
+				score = r["image_dns_timeout"]
+			case timeouts+failures > 0:
+				score = r["image_dns_error"]
+			case skipped > 0:
+				score = r["image_dns_skipped"]
+			default:
+				score = r["image_dns_no_ip"]
+			}
 		}
 		table.Rows = append(table.Rows, [3]string{name, score, duration})
 	}

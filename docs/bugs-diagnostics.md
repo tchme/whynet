@@ -14,6 +14,13 @@
 - **Fix** Keep system resolution as the baseline. Query each named alternative at its own certificate-verified DoH endpoint. Keep a failure phase for each image attempt and explain when the same two addresses consistently give opposite results.
 - **Verification** `TestImageDoH`, `TestImageResolverSelection`, `TestImageFailureStages` and `TestImageDNSFacts`. In a live Steam check the system path succeeded twice in four attempts, Google and Cloudflare four times each, and Quad9 three times. The intermittent address later succeeded, so these results do not establish a permanent provider ranking.
 
+## A DNS timeout looked like an empty DNS answer
+
+- **Symptom** The comparison showed “No address” for a resolver that failed to answer both HTTPS requests.
+- **Cause** Rows without an image attempt shared one label regardless of the recorded DNS outcomes.
+- **Fix** Distinguish timeouts, lookup errors, skipped addresses and empty answers. Keep the score when an image attempt actually ran.
+- **Verification** `TestImageDNSUnavailable` and `TestImageDNSConsole` cover the failed resolver, empty answers and mixed rounds. In the live case the same service answered over UDP while its HTTPS endpoint timed out.
+
 ## A working store and a failing image host had different DNS outcomes
 
 - **Symptom** Steam opened while 30 requests to the image host timed out. The generic content verdict gave no way to tell whether a different server address helped.

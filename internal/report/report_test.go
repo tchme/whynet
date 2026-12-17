@@ -54,6 +54,35 @@ func TestImageTimingComparison(t *testing.T) {
 	}
 }
 
+func TestImageDNSUnavailable(t *testing.T) {
+	round := func(code string) probe.ImageDNSRound { return probe.ImageDNSRound{DNS: code} }
+	for _, lang := range []string{"ru", "en"} {
+		tx, err := locales.Load(lang)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			rounds []probe.ImageDNSRound
+			label  string
+		}{
+			{[]probe.ImageDNSRound{round("timeout"), round("timeout")}, "image_dns_timeout"},
+			{[]probe.ImageDNSRound{round("timeout"), round("error")}, "image_dns_error"},
+			{[]probe.ImageDNSRound{round("non_public"), round("non_public")}, "image_dns_skipped"},
+			{[]probe.ImageDNSRound{round("empty"), round("nxdomain")}, "image_dns_no_ip"},
+			{[]probe.ImageDNSRound{round("timeout"), {DNS: "ok", Tries: []probe.ImageTry{{Result: "timeout"}}}}, ""},
+		} {
+			table := ImageDNS(tx, probe.Step{Evidence: map[string]any{"image_dns": []probe.ImageDNSRow{{Rounds: tc.rounds, Total: 2}}}})
+			want := "0/2"
+			if tc.label != "" {
+				want = tx.UI[tc.label]
+			}
+			if want == "" || table.Rows[0][1] != want || table.Rows[0][2] != "—" {
+				t.Errorf("%s %s: got %v, want %q", lang, tc.label, table.Rows, want)
+			}
+		}
+	}
+}
+
 func TestBrowserImageNotes(t *testing.T) {
 	browser := probe.Step{ID: "browser", Status: "warn", Facts: map[string]string{
 		"br.status": "ok", "br.painted": "true", "br.paint_s": "1.1",

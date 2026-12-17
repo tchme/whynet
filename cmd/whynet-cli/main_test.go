@@ -42,10 +42,12 @@ func TestImageDNSConsole(t *testing.T) {
 	var b strings.Builder
 	writeSiteStep(&b, tx, probe.Step{ID: "res", Status: "warn", Facts: map[string]string{"res.image_host": "img.example.com"},
 		Evidence: map[string]any{"image_dns": []probe.ImageDNSRow{
-			{Success: 2, Total: 2, MedianMs: 93}, {Name: "Quad9", Server: "9.9.9.9", Total: 2, Rounds: []probe.ImageDNSRound{{DNS: "timeout"}}},
+			{Success: 2, Total: 2, MedianMs: 93},
+			{Name: "Quad9", Server: "9.9.9.9", Total: 2, Rounds: []probe.ImageDNSRound{{DNS: "nxdomain"}, {DNS: "empty"}}},
+			{Name: "Cloudflare", Server: "1.1.1.1", Total: 2, Rounds: []probe.ImageDNSRound{{DNS: "timeout"}, {DNS: "timeout"}}},
 		}}})
-	for _, want := range []string{"img.example.com", "Quad9 (9.9.9.9)", "2/2", "93 мс", tx.UI["image_dns_no_ip"], tx.UI["image_dns_neutral"]} {
-		if !strings.Contains(b.String(), want) {
+	for _, want := range []string{"img.example.com", "Quad9 (9.9.9.9)", "2/2", "93 мс", tx.UI["image_dns_no_ip"], tx.UI["image_dns_timeout"], tx.UI["image_dns_neutral"]} {
+		if want == "" || !strings.Contains(b.String(), want) {
 			t.Errorf("missing %q in %s", want, b.String())
 		}
 	}
