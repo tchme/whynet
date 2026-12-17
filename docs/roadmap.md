@@ -14,12 +14,13 @@ Order of work agreed on 2026-12-16. The app stays on Go + Wails: a Rust rewrite 
 | 8 | 1.6.0 — Optional second network | Included in 2.0.0. [Code and offline tests](second-network.md). Off until the owner sets up a separate server. |
 | 9 | 1.7.0 — English UI | Included in 2.0.0. Switch between Russian and English without repeating a check. CLI uses `-lang en`. |
 | 10 | 2.0.0 — Independent rule updates | [Signed bundles and rollback](rule-updates.md) with embedded fallback. The public 2.0.0 build uses embedded rules and has no configured publisher. |
+| 11 | 2.1.0 — Image loading and DNS comparison | Automatic browser checks measure first content and image arrivals. For an eligible slow or failed image, compare system DNS with three services over HTTPS. [Detection and test cases](diagnoses.md). |
 
 Stages 1.3.0 through 1.7.0 were development milestones. Version 2.0.0 is the first public release after 1.2.2.
 
 ### Site comparison
 
-After a site check, choose **Повторить и сравнить**. The app checks the previous input again in a fresh hidden browser. It never changes network settings, imports cookies or replays a HAR. The comparison shows the previous and current verdicts, the start times, DNS/TCP/TLS step durations, HTTP status, page load event, failed and total requests, and confirmed stalls. A dash means no measurement. A missing load event means the check ended before the event. A difference in timings alone does not establish a cause.
+After a site check, choose **Повторить и сравнить**. The app checks the previous input again in a fresh hidden browser. It never changes network settings, imports cookies or replays a HAR. The comparison shows the previous and current verdicts, the start times, DNS/TCP/TLS step durations, HTTP status, first content, page load event, image counts and completion time, failed and total requests, and confirmed stalls. Incomplete image loads are marked as such. A dash means no measurement. A missing load event means the check ended before the event. A difference in timings alone does not establish a cause.
 
 The same table appears in the Markdown report. Only a fixed set of measurements and the previous verdict go into the `previous` JSON field. A third run compares with the second one. A new check or HAR analysis starts a fresh result. A failed attempt to start a repeat preserves the previous result.
 

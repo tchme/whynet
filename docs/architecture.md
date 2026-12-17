@@ -258,9 +258,13 @@ health: health.Run(ctx, markers, onStep) -> Result{Steps per area}
 | `local.country` | where the internet sees this computer by default (Cloudflare trace via 1.1.1.1) |
 | `http.seen_country` / `http.seen_colo` / `http.via_vpn` | Cloudflare-fronted sites only: where the site itself sees the person (its `/cdn-cgi/trace`) / the Cloudflare node / true when that differs from `local.country`, i.e. the way to this site goes through a VPN or proxy. Shown as an info note under a healthy step too |
 | `br.status` | ok, nav_failed, error, unavailable (no Edge, Chrome, Brave or Vivaldi; the evidence says so), off (disabled, or the page itself failed) |
-| `br.requests` / `br.failed` | requests the page made / that failed (cancelled ones and `ERR_ABORTED` excluded) |
+| `br.requests` / `br.failed` | Observed requests / network failures. Cancelled requests count towards the total only. |
 | `br.problem`, `br.failed_hosts`, `br.worst` | true / up to 3 servers / reset, timeout, dns, refused, eof, cert, tls, quic, other. Ads don't count; nor does a server whose only failures are silent requests while others succeeded |
-| `br.dom_s` / `br.loaded` / `br.slow_load` | seconds until the page showed ("20+" if never) / false when it never showed / true over 8 s |
+| `br.dom_s` / `br.loaded` / `br.slow_load` | Seconds to DOMContentLoaded ("20+" if unobserved) / false when unobserved / true over 8 s. |
+| `br.painted`, `br.paint_s` | First contentful paint observed in the automatic browser / seconds from navigation. |
+| `br.images`, `br.images_total`, `br.images_ok` | Eligible image requests observed / number requested / number received. Excludes ads, browser services and cancellations. |
+| `br.image_time`, `br.last_image_s` | Last successful image arrival observed / seconds from the first request. A partial set of arrivals does not count as a complete load in comparisons. |
+| `br.images_waiting`, `br.images_pending`, `br.images_pending_hosts` | Image requests still open at the end of observation / count / host list. Requests already classified as timeouts are excluded. |
 | `br.blank` | true only when the hidden browser observed an HTML body with no rendered text, common media, controls or document background image at the end of the run. A missing observation never sets it. CSS-only artwork and delayed scripts can still change the page. |
 | `br.antibot` | true: the automated browser got the site's block page (anti-bot check, "turn off VPN") |
 | `br.blocked_page` / `br.page_title` | true: the plain window got such a page / its title |
@@ -271,7 +275,8 @@ health: health.Run(ctx, markers, onStep) -> Result{Steps per area}
 | `res.browser_dead` | true: every server the browser failed on is a name neither DNS knows (`gone`): dead links in the page |
 | `res.problem`, `res.worst`, `res.failed_hosts` | true / dns, ip, sni, tls, cert, http, stall (worst first) / up to 3 |
 | `res.stall`, `res.stall_hosts` | true / servers that froze before 64 KB (the "16 KB" pattern) |
-| `res.image_host`, `res.image_system` | Host of the failed image and successful attempts / all attempts with system DNS. One failed lookup counts as one failed attempt. |
+| `res.image_host`, `res.image_system` | Host of the slow or failed image and successful attempts / all attempts with system DNS. One failed lookup counts as one failed attempt. |
+| `res.image_ok_ip`, `res.image_failed_ip` | Two public addresses returned by system DNS. The first delivered the image prefix in both rounds and the second failed on the network in both. |
 | `res.image_fail_both` | Both rounds had a missing DNS answer or network failures on at least half the sampled addresses. HTTP rejections, certificate errors and invalid content do not qualify. |
 | `res.image_alt_clean`, `res.image_alt`, `res.image_alt_score` | A resolver returned disjoint address sets from the system across both rounds and delivered an image prefix on every attempt. Record its name with IP and its score. Lowest median successful download time breaks ties, excluding DNS. |
 | `res.startup_script` | true if an unfinished script matched a non-async script in the HTML. This is a candidate for a startup dependency, not proof of execution order. |
