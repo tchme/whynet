@@ -144,6 +144,16 @@ func writeSiteStep(w io.Writer, t *locales.Texts, s probe.Step) {
 	if info := report.StepInfo(t, s); info != "" {
 		fmt.Fprintf(w, "  %s\n", info)
 	}
+	if d := report.ImageDNS(t, s); d != nil {
+		fmt.Fprintf(w, "  %s\n  %s\n", d.Title, d.Hint)
+		fmt.Fprintf(w, "  %-22s  %12s  %s\n", d.Headers[0], d.Headers[1], d.Headers[2])
+		for _, row := range d.Rows {
+			fmt.Fprintf(w, "  %-22s  %12s  %s\n", row[0], row[1], row[2])
+		}
+		if d.Note != "" {
+			fmt.Fprintf(w, "  %s\n", d.Note)
+		}
+	}
 }
 
 func saveReport(name, text string) error {

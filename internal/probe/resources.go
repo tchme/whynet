@@ -245,6 +245,14 @@ func (p *prober) content(s *Step) {
 	}
 
 	var wg sync.WaitGroup
+	// Run alongside the usual server checks. No extra work on healthy pages.
+	var images []ImageDNSRow
+	if p.image != nil && p.env.LookupDNS != nil {
+		wg.Go(func() {
+			defer func() { _ = recover() }()
+			images = p.compareImageDNS()
+		})
+	}
 	sem := make(chan struct{}, parallel)
 	for _, h := range hosts {
 		wg.Add(1)
@@ -261,6 +269,10 @@ func (p *prober) content(s *Step) {
 		}()
 	}
 	wg.Wait()
+	if len(images) != 0 {
+		s.Evidence["image_sample"] = p.image.URL // already stripped of credentials, query and fragment
+		imageDNSFacts(s, p.image.Host, images)
+	}
 
 	if retry != nil && retry.Host == p.host && !p.env.Markers.IsAd(retry.Host) {
 		if retry.startup {

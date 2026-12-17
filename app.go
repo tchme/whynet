@@ -148,12 +148,14 @@ func (a *App) Update() error {
 }
 
 type StepView struct {
-	ID     string      `json:"id"`
-	Name   string      `json:"name"`
-	Status string      `json:"status"`
-	Ms     int64       `json:"ms"`
-	Note   string      `json:"note,omitempty"`
-	Facts  [][2]string `json:"facts"`
+	ImageDNS     [][3]string `json:"image_dns,omitempty"` // resolver, successful attempts, median
+	ImageDNSNote string      `json:"image_dns_note,omitempty"`
+	ID           string      `json:"id"`
+	Name         string      `json:"name"`
+	Status       string      `json:"status"`
+	Ms           int64       `json:"ms"`
+	Note         string      `json:"note,omitempty"`
+	Facts        [][2]string `json:"facts"`
 }
 
 type VerdictView struct {
@@ -345,7 +347,8 @@ var tones = map[string]string{
 	"site_blocks_you": "warn", "hosts_entry": "warn", "no_such_site": "warn", "isp_dns_down": "warn", "clock_wrong": "warn",
 	"proxy_in_way": "warn", "https_intercepted": "warn", "proxy_path_broken": "warn", "sni_blocked_router": "warn", "tcp_cut_h3_ok": "warn", "unknown": "warn",
 	"content_stall": "warn", "content_blocked": "warn", "content_slow": "warn", "content_flaky": "warn", "page_slow": "warn",
-	"page_script": "warn", "page_blank": "warn",
+	"content_image_dns": "warn",
+	"page_script":       "warn", "page_blank": "warn",
 	"content_late_loss": "warn", "content_late_server": "warn", "content_late": "warn", "content_lossy": "warn",
 	"own_blocked": "warn", "own_blocked_ads": "warn", "own_failed": "warn", "own_late": "warn", "own_clean": "warn",
 	"dpi_conflict": "warn", "dpi_not_listed": "warn", "dpi_strategy_fails": "warn", "dpi_off": "warn",
@@ -527,6 +530,9 @@ func (a *App) view(res *probe.Result, v rules.Verdict) *CheckView {
 func (a *App) stepView(s probe.Step) StepView {
 	tx := a.texts()
 	v := StepView{ID: s.ID, Name: tx.Steps[s.ID].Name, Status: s.Status, Ms: s.Ms}
+	if d := report.ImageDNS(tx, s); d != nil {
+		v.ImageDNS, v.ImageDNSNote = d.Rows, d.Note
+	}
 	for _, k := range slices.Sorted(maps.Keys(s.Facts)) {
 		v.Facts = append(v.Facts, [2]string{k, s.Facts[k]})
 	}

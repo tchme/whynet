@@ -228,6 +228,8 @@ export namespace main {
 	    }
 	}
 	export class StepView {
+	    image_dns?: string[][];
+	    image_dns_note?: string;
 	    id: string;
 	    name: string;
 	    status: string;
@@ -241,6 +243,8 @@ export namespace main {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.image_dns = source["image_dns"];
+	        this.image_dns_note = source["image_dns_note"];
 	        this.id = source["id"];
 	        this.name = source["name"];
 	        this.status = source["status"];

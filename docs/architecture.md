@@ -95,6 +95,15 @@ whynet/
                            For the page host, reuse its IP and retry at most one unfinished static file
                            identified in both HTML and browser traffic. A confirmed partial stall counts
                            even when the browser loaded other files from that server.
+    image_dns.go           Concurrent part of "res" for one failed public HTTPS image GET observed by the browser.
+                           Compare system IPv4 DNS with ordinary DNS at Google, Cloudflare and Quad9 in two rounds.
+                           Check up to two IPs per resolver per round, sharing one verified HTTPS range request
+                           per unique address. Keep the original name and limit each read to 16 KiB.
+                           Lookup, download and overall limits are 1.5 s, 5 s and 17 s. A cancelled round yields no advice.
+                           Skip credentials, ads, local overrides, proxies and non-public addresses.
+                           Only bare paths and paths with a single ten-digit t timestamp qualify. Strip the timestamp.
+                           Raw image_sample identifies the tested file without its query. Raw image_dns records
+                           per-round addresses, codes, bytes and timings.
     sites.go               RunSites: the popular sites check. One shared local step (the per-computer work: adapters,
                            processes, Cloudflare, clock), then Run for every site of markers' `popular` with that
                            local step swapped in (Local.forHost adds each site's hosts-file and zapret-list facts) and
@@ -251,6 +260,9 @@ health: health.Run(ctx, markers, onStep) -> Result{Steps per area}
 | `res.browser_dead` | true: every server the browser failed on is a name neither DNS knows (`gone`): dead links in the page |
 | `res.problem`, `res.worst`, `res.failed_hosts` | true / dns, ip, sni, tls, cert, http, stall (worst first) / up to 3 |
 | `res.stall`, `res.stall_hosts` | true / servers that froze before 64 KB (the "16 KB" pattern) |
+| `res.image_host`, `res.image_system` | Host of the failed image and successful attempts / all attempts with system DNS. One failed lookup counts as one failed attempt. |
+| `res.image_fail_both` | Both rounds had a missing DNS answer or network failures on at least half the sampled addresses. HTTP rejections, certificate errors and invalid content do not qualify. |
+| `res.image_alt_clean`, `res.image_alt`, `res.image_alt_score` | A resolver returned disjoint address sets from the system across both rounds and delivered an image prefix on every attempt. Record its name with IP and its score. Lowest median successful download time breaks ties, excluding DNS. |
 | `res.startup_script` | true if an unfinished script matched a non-async script in the HTML. This is a candidate for a startup dependency, not proof of execution order. |
 | `res.retry_file`, `res.retry_bytes`, `res.retry` | short address without query, sampled bytes and outcome of the single retry on the page host. Only nonempty HTTP 200 responses read through EOF count as `complete`. Other outcomes are `stall`, `partial` (including a sample capped at 512 KiB) and `failed`. |
 | `res.lossy`, `res.lossy_hosts` | true / servers where 2+ of 5 ping tries lost a packet (a try 800 ms+ slower than the best: Windows resends a lost connect after 1 s) |

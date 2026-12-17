@@ -34,6 +34,23 @@ func TestSiteStepProgress(t *testing.T) {
 	}
 }
 
+func TestImageDNSConsole(t *testing.T) {
+	tx, err := locales.Load("ru")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	writeSiteStep(&b, tx, probe.Step{ID: "res", Status: "warn", Facts: map[string]string{"res.image_host": "img.example.com"},
+		Evidence: map[string]any{"image_dns": []probe.ImageDNSRow{
+			{Success: 2, Total: 2, MedianMs: 93}, {Name: "Quad9", Server: "9.9.9.9", Total: 2, Rounds: []probe.ImageDNSRound{{DNS: "timeout"}}},
+		}}})
+	for _, want := range []string{"img.example.com", "Quad9 (9.9.9.9)", "2/2", "93 мс", tx.UI["image_dns_no_ip"], tx.UI["image_dns_neutral"]} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("missing %q in %s", want, b.String())
+		}
+	}
+}
+
 func TestSaveReportPreservesPreviousFiles(t *testing.T) {
 	t.Chdir(t.TempDir())
 	for _, text := range []string{"first", "second", "third"} {

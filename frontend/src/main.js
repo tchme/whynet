@@ -192,6 +192,25 @@ function visitList(visits) {
       <tbody>${rows}</tbody></table></div>`;
 }
 
+function imageDNSHTML() {
+  if (state.phase !== 'done') return '';
+  const step = state.steps.find(s => s.image_dns);
+  if (!step) return '';
+  const ui = state.ui, facts = Object.fromEntries(step.facts);
+  const pick = state.verdict.id === 'content_image_dns' && facts['res.image_alt'];
+  return `<section class="image-dns" aria-labelledby="image-dns-title">
+    <h3 id="image-dns-title">${esc(fill(ui.image_dns, { host: facts['res.image_host'] }))}</h3>
+    <div class="table-wrap"><table class="hosts" aria-labelledby="image-dns-title">
+      <thead><tr><th scope="col">${esc(ui.image_dns_server)}</th><th scope="col" class="num">${esc(ui.image_dns_success)}</th>
+        <th scope="col" class="num">${esc(ui.image_dns_time)}</th></tr></thead>
+      <tbody>${step.image_dns.map(([name, score, ms]) => `<tr${pick === name ? ' class="pick"' : ''}>
+        <th scope="row">${esc(name)}</th><td class="num">${esc(score)}</td><td class="num">${esc(ms)}</td></tr>`).join('')}</tbody>
+    </table></div>
+    <p class="muted small">${esc(ui.image_dns_method)}</p>
+    ${step.image_dns_note ? `<p class="small">${esc(step.image_dns_note)}</p>` : ''}
+  </section>`;
+}
+
 function siteStepsHTML() {
   const steps = `<ol class="steps">${stepsHTML()}</ol>`;
   const c = state.comparison;
@@ -1260,7 +1279,7 @@ function render() {
         <div class="sitesask"><p class="hint">${esc(fill(state.S.hint, { total: state.siteRows.length }))}</p>
           <button type="button" class="btn" data-act="sites-start">${esc(state.S.button)}</button></div>
         ${historyHTML()}${checksHTML()}${state.error ? `<p class="hint error-text" role="alert">${esc(state.error)}</p>` : ''}`
-    : `<div class="grid${state.comparison && state.phase === 'done' ? ' compared' : ''}"><div>${siteStepsHTML()}</div>${rightHTML()}</div>`
+    : `<div class="grid${state.comparison && state.phase === 'done' ? ' compared' : ''}"><div>${siteStepsHTML()}${imageDNSHTML()}</div>${rightHTML()}</div>`
       + (state.phase === 'done' ? moreBarHTML() : '') + (state.details && state.phase === 'done' ? detailsHTML() : '');
   const restore = keepPlace();
   out.innerHTML = `<div class="content" id="content">${updateHTML()}${live ? liveHTML() : app ? appHTML() : hm ? healthHTML() : site}</div>`

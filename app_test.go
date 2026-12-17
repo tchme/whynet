@@ -17,6 +17,68 @@ import (
 	"whynet/rules"
 )
 
+func imageDNSFixture(repeated bool) *probe.Result {
+	res := siteFixture(false)
+	const host = "shared.akamai.steamstatic.com"
+	br := &res.Steps[5]
+	br.Status = "warn"
+	br.Facts = map[string]string{"br.status": "ok", "br.requests": "215", "br.failed": "30", "br.worst": "timeout", "br.failed_hosts": host}
+	br.Evidence["browser"] = probe.BrowserResult{Status: "ok", DomMs: 1600, Requests: 215, Failed: 30,
+		Hosts: []*probe.BrowserHost{{Host: host, Requests: 30, Failed: 30, Types: []string{"image"}}},
+		Slow:  []*probe.SlowFile{{Host: host, Kind: "image", URL: "https://" + host + "/image.png", Ms: 7689, Unfinished: true, Phase: "none"}}}
+	content := &res.Steps[6]
+	content.Status = "warn"
+	content.Facts = map[string]string{"res.worst": "ip", "res.failed_hosts": host, "res.checked": "3", "res.failed": "1",
+		"res.image_host": host, "res.image_system": "2/4", "res.image_alt_score": "4/4", "res.image_alt_clean": "true", "res.image_alt": "Cloudflare (1.1.1.1)"}
+	if repeated {
+		content.Facts["res.image_fail_both"] = "true"
+	}
+	content.Evidence = map[string]any{"image_dns": []probe.ImageDNSRow{
+		{Success: 2, Total: 4, MedianMs: 193}, {Name: "Google", Server: "8.8.8.8", Success: 2, Total: 4, MedianMs: 193},
+		{Name: "Cloudflare", Server: "1.1.1.1", Success: 4, Total: 4, MedianMs: 232},
+		{Name: "Quad9", Server: "9.9.9.9", Success: 3, Total: 4, MedianMs: 287},
+	}}
+	return res
+}
+
+func TestImageDNSView(t *testing.T) {
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	a, err := NewApp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.setupHistory()
+	for _, repeated := range []bool{true, false} {
+		a.finishSite(imageDNSFixture(repeated))
+		for _, lang := range []string{"ru", "en"} {
+			v, err := a.SetLanguage(lang)
+			if err != nil {
+				t.Fatal(err)
+			}
+			d, step := v.Site.Verdict, v.Site.Steps[6]
+			md, err := a.Report("site", true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d.Tone != "warn" || (d.ID == "content_image_dns") != repeated || strings.Contains(d.Advice, "1.1.1.1") != repeated ||
+				strings.Contains(d.Explain+d.Advice, "{") || len(step.ImageDNS) != 4 || (step.ImageDNSNote == "") != repeated {
+				t.Fatalf("%s verdict %+v, step %+v", lang, d, step)
+			}
+			if strings.Contains(md, "private-input") || step.ImageDNS[0][0] != a.texts().UI["image_dns_system"] {
+				t.Fatal("masking or translation failed")
+			}
+			for _, text := range []string{d.Advice, a.texts().UI["image_dns_method"], step.ImageDNSNote, "2/4", "Cloudflare (1.1.1.1) | 4/4 | 232", `"image_dns"`} {
+				if !strings.Contains(md, text) {
+					t.Errorf("%s report missing %q", lang, text)
+				}
+			}
+		}
+	}
+	if a.finishSite(siteFixture(false)).Steps[6].ImageDNS != nil {
+		t.Error("old comparison shown on a healthy page")
+	}
+}
+
 func TestSiteConnectionNotes(t *testing.T) {
 	t.Setenv("LOCALAPPDATA", t.TempDir())
 	a, err := NewApp()

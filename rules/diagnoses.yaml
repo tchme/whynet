@@ -203,6 +203,12 @@
   confidence: likely
   when: {res.stall: true}
 
+# The browser missed this image, the current path failed in both rounds,
+# and a separate address pool delivered image data on every attempt.
+- id: content_image_dns
+  confidence: likely
+  when: {br.status: ok, res.image_fail_both: true, res.image_alt_clean: true}
+
 - id: content_blocked
   confidence: likely
   when: {res.worst: [dns, ip, sni, tls, cert, http]}

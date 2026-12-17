@@ -1,5 +1,12 @@
 # Diagnostics after 1.1
 
+## A working store and a failing image host had different DNS outcomes
+
+- **Symptom** Steam opened while 30 requests to the image host timed out. The generic content verdict gave no way to tell whether a different server address helped.
+- **Cause** The page-level DNS and TLS checks only verified the store. A separate content check could reach a server root without testing the failed image at the other addresses.
+- **Fix** Compare a single eligible browser image on the current and three public DNS services. Steam used a single ten-digit `t` parameter on all 30 affected images. Drop that timestamp before the request and exclude other queries. Require repeated network failures and a consistently successful separate address pool. Show the measurements even when they provide too little evidence for a suggestion.
+- **Verification** `TestImageDNSBrowser`, `TestImageDNSLab`, `TestImageDNSFacts` and `TestImageDNSView` cover selection, actual HTTPS responses, verdicts and both languages. Replaying a recorded timeout with fresh network requests gave 2/4 successes on the system and Google, 4/4 on Cloudflare and 3/4 on Quad9. A separate live Steam check passed all 215 requests and produced no comparison.
+
 ## A working Steam store showed a DNS warning and an unexplained HTTP/3 dash
 
 - **Symptom:** The store returned HTTP 200 and all 215 browser requests succeeded. DNS was yellow even though both addresses passed certificate verification. HTTP/3 showed a dash and 0 ms while its background handshake recorded 168 ms and a peer close.

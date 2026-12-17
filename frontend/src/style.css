@@ -187,6 +187,14 @@ progress { accent-color: var(--primary); width: 100%; }
 .hosts .host { font-family: var(--mono); font-size: 12px; white-space: nowrap; user-select: text; }
 .hosts .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .hosts .bad { color: var(--bad); }
+.image-dns { display: grid; gap: 8px; margin-top: 16px; }
+.image-dns h3 { margin: 0; font: 600 14px/1.4 var(--font); }
+.image-dns p { margin: 0; }
+.image-dns .hosts tbody th { padding: 6px 10px; white-space: normal; font: 400 13px var(--font); color: inherit; user-select: text; }
+.image-dns .hosts tbody tr:last-child th { border-bottom: 0; }
+.image-dns .pick { background: var(--ok-bg); color: var(--ok); }
+.image-dns .hosts .pick > * { font-weight: 600; }
+@media (max-width: 970px) { .grid:has(.image-dns) > .verdict { order: -1; } }
 .resource-bar { display: grid; grid-template-columns: minmax(100px, 1fr) 64px; align-items: center; gap: 6px; }
 .resource-bar .track { position: relative; height: 7px; background: var(--panel); border-radius: 4px; overflow: hidden; }
 .resource-bar i { position: absolute; inset-block: 0; min-width: 2px; border-radius: 4px; background: var(--accent); }

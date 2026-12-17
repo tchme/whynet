@@ -85,6 +85,7 @@ func (n *netlogParser) line(b []byte) {
 	n.agg.lastTs = max(n.agg.lastTs, ts)
 	var p struct {
 		URL         string   `json:"url"`
+		Method      string   `json:"method"`
 		NIK         string   `json:"network_isolation_key"`
 		RequestType string   `json:"request_type"`
 		Headers     []string `json:"headers"`
@@ -115,6 +116,7 @@ func (n *netlogParser) line(b []byte) {
 			n.mainOK = false
 		}
 		r.url, r.host, r.kind = p.URL, strings.ToLower(u.Hostname()), urlKind(u, p.RequestType) // a redirect moves on to the new URL
+		r.method = p.Method
 		return
 	}
 	if r == nil {
@@ -135,11 +137,13 @@ func (n *netlogParser) line(b []byte) {
 			r.done, r.end = true, ts
 		}
 	case n.headers:
-		if id == n.mainID && len(p.Headers) > 0 {
+		if len(p.Headers) > 0 {
 			fields := strings.Fields(p.Headers[0])
 			if len(fields) > 1 {
-				code, _ := strconv.Atoi(fields[1])
-				n.mainOK = code >= 200 && code < 300 || code == 304
+				r.status, _ = strconv.Atoi(fields[1])
+				if id == n.mainID {
+					n.mainOK = r.status >= 200 && r.status < 300 || r.status == 304
+				}
 			}
 		}
 		r.responded, r.headers = true, ts

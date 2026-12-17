@@ -38,12 +38,14 @@ type BrowserResult struct {
 }
 
 type fileSeen struct {
-	ok bool
-	ms int64
+	ok       bool
+	ms       int64
+	complete bool // a successful retry makes a failed image a poor comparison sample
 }
 
 // SlowFile is one file of the page that came late, never came or failed: the thing to name, not just its server.
 type SlowFile struct {
+	ImageGET   bool             `json:"-"`        // the browser made a GET suitable for a query-free image check
 	StartMs    int64            `json:"start_ms"` // from the first observed page request
 	URL        string           `json:"url"`      // without the query: signed links carry tokens
 	Host       string           `json:"host"`
@@ -136,6 +138,9 @@ func (p *prober) browser(s *Step) {
 	// Pick retry candidates before cutting the table. A row of failed thumbnails
 	// must not hide an unfinished script from the sample check.
 	for _, f := range r.Slow {
+		if p.image == nil && !r.files[f.URL].complete && imageCandidate(f) && len(hostsLines(p.hosts, f.Host)) == 0 {
+			p.image = f
+		}
 		if f.Host == p.host && f.Unfinished && f.Kind != "media" && (f.Error == "" || f.Error == hungError) {
 			if p.pendingFiles == nil {
 				p.pendingFiles = make(map[string]bool)
@@ -273,6 +278,8 @@ type cdpAgg struct {
 
 type cdpReq struct {
 	url, host, kind, ip string
+	method              string
+	status              int
 	start, end          float64 // CDP timestamps, seconds
 	headers             float64 // when the answer's headers came; 0: not yet
 	timing              *cdpTiming
@@ -386,9 +393,11 @@ func (a *cdpAgg) event(method string, params json.RawMessage) {
 		Timestamp float64 `json:"timestamp"`
 		Type      string  `json:"type"`
 		Request   struct {
-			URL string `json:"url"`
+			URL    string `json:"url"`
+			Method string `json:"method"`
 		} `json:"request"`
 		Response struct {
+			Status          int        `json:"status"`
 			RemoteIPAddress string     `json:"remoteIPAddress"`
 			Timing          *cdpTiming `json:"timing"`
 		} `json:"response"`
@@ -406,6 +415,7 @@ func (a *cdpAgg) event(method string, params json.RawMessage) {
 		if r != nil {
 			r.responded, r.headers = true, e.Timestamp
 			r.ip, r.timing = e.Response.RemoteIPAddress, e.Response.Timing
+			r.status = e.Response.Status
 		}
 	case "Network.requestWillBeSent":
 		u, err := url.Parse(e.Request.URL)
@@ -418,6 +428,7 @@ func (a *cdpAgg) event(method string, params json.RawMessage) {
 			a.order = append(a.order, e.RequestID)
 		}
 		r.url, r.host, r.kind = e.Request.URL, strings.ToLower(u.Hostname()), strings.ToLower(e.Type)
+		r.method = e.Request.Method
 	case "Network.loadingFinished":
 		if r != nil {
 			r.end, r.bytes, r.done = e.Timestamp, int64(e.EncodedDataLength), true
@@ -475,10 +486,13 @@ func (a *cdpAgg) result() BrowserResult {
 			if !r.done {
 				end = a.lastTs
 			}
-			seen := fileSeen{ok: r.failed == "" && (r.done || r.responded), ms: int64((end - r.start) * 1000)}
-			if prev, dup := res.files[noQuery(r.url)]; !dup || !prev.ok {
-				res.files[noQuery(r.url)] = seen
+			key := noQuery(r.url)
+			seen := res.files[key]
+			if !seen.ok {
+				seen.ok, seen.ms = r.failed == "" && (r.done || r.responded), int64((end-r.start)*1000)
 			}
+			seen.complete = seen.complete || r.done && r.failed == ""
+			res.files[key] = seen
 		}
 		h.Bytes += r.bytes
 		if r.kind != "" && !slices.Contains(h.Types, r.kind) {
@@ -555,6 +569,7 @@ func (a *cdpAgg) slow() []*SlowFile {
 		}
 		f := &SlowFile{URL: noQuery(r.url), Host: r.host, IP: r.ip, Kind: kind, StartMs: int64((r.start - first) * 1000), Ms: max(0, int64(secs*1000)),
 			Unfinished: !r.done, Error: r.failed, Phases: r.phases(end)}
+		f.ImageGET = kind == "image" && r.imageGET(f.URL)
 		f.Phase = mainPhase(f.Phases)
 		switch {
 		case !r.responded && (r.failed == "" || r.failed == hungError):

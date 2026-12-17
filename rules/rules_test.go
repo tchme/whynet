@@ -108,6 +108,10 @@ func TestMatch(t *testing.T) {
 		{with("local.proxy", "on", "tls.intercepted", "true"), "https_intercepted"},
 		// the page shows late or never; a blocked content server explains more and wins
 		{with("br.status", "ok", "br.slow_load", "true", "br.dom_s", "12.4"), "page_slow"},
+		{with("br.status", "ok", "res.worst", "ip", "res.image_fail_both", "true", "res.image_alt_clean", "true"), "content_image_dns"},
+		{with("br.status", "ok", "res.worst", "ip", "res.image_alt_clean", "true"), "content_blocked"},
+		{with("br.status", "ok", "br.worst", "timeout", "res.image_fail_both", "true"), "content_flaky"},
+		{with("br.status", "ok", "br.antibot", "true", "res.image_fail_both", "true", "res.image_alt_clean", "true"), "bot_check"},
 		{with("br.status", "ok", "br.loaded", "false", "br.dom_s", "20+"), "page_slow"},
 		{with("br.loaded", "false", "res.worst", "sni"), "content_blocked"},
 		{with("br.status", "ok", "br.blank", "true"), "page_blank"},

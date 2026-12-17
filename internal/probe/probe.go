@@ -145,12 +145,13 @@ var ErrBadInput = errors.New("not a site address")
 
 // Env is everything a check touches outside its own logic; tests swap it.
 type Env struct {
-	Lookup  func(ctx context.Context, host string) ([]string, error) // system resolver, IPv4
-	DoH     func(ctx context.Context, host string) (DoHAnswer, error)
-	Dial    func(ctx context.Context, network, addr string) (net.Conn, error)
-	Local   func(ctx context.Context, host string, m Markers) Local
-	Browser func(ctx context.Context, url string) BrowserResult // nil: skip the browser step
-	QUIC    func(ctx context.Context, ip, host string) QUICTry  // one HTTP/3 attempt; nil: skip it
+	Lookup    func(ctx context.Context, host string) ([]string, error)         // system resolver, IPv4
+	LookupDNS func(ctx context.Context, server, host string) ([]string, error) // one public resolver for the image check; nil disables it
+	DoH       func(ctx context.Context, host string) (DoHAnswer, error)
+	Dial      func(ctx context.Context, network, addr string) (net.Conn, error)
+	Local     func(ctx context.Context, host string, m Markers) Local
+	Browser   func(ctx context.Context, url string) BrowserResult // nil: skip the browser step
+	QUIC      func(ctx context.Context, ip, host string) QUICTry  // one HTTP/3 attempt; nil: skip it
 	// BrowserAlways runs the browser step even when the direct request got no page
 	// (a visible window can pass what whynet's own request could not).
 	BrowserAlways bool
@@ -178,15 +179,16 @@ func DefaultEnv(m Markers) Env {
 			}
 			return out, err
 		},
-		DoH:     dohLookup,
-		Dial:    (&net.Dialer{}).DialContext,
-		Local:   localInfo,
-		Browser: browserRun,
-		QUIC:    quicRun,
-		Timeout: 6 * time.Second,
-		Markers: m,
-		PTR:     net.DefaultResolver.LookupAddr,
-		ASN:     ASN,
+		LookupDNS: lookupDNS,
+		DoH:       dohLookup,
+		Dial:      (&net.Dialer{}).DialContext,
+		Local:     localInfo,
+		Browser:   browserRun,
+		QUIC:      quicRun,
+		Timeout:   6 * time.Second,
+		Markers:   m,
+		PTR:       net.DefaultResolver.LookupAddr,
+		ASN:       ASN,
 	}
 }
 
@@ -258,6 +260,7 @@ type prober struct {
 	tcpOK     bool
 	tlsOK     bool
 	dpiLists  map[string]string // from the local step
+	hosts     string            // local overrides also apply to image hosts
 
 	quicDone  chan QUICTry // the background HTTP/3 attempt; nil: none was started
 	quicStop  context.CancelFunc
@@ -272,6 +275,7 @@ type prober struct {
 	browserLate   []string         // servers whose files came late or never, worst first
 	pendingFiles  map[string]bool  // unfinished static files on the page host, without queries; value is true for scripts
 	browserSlow   map[string]int64 // servers the browser loaded big files from slowly -> KB/s
+	image         *SlowFile        // one failed public image GET, before the slow file table is cut
 }
 
 func (p *prober) step(id string, fn func(*Step)) Step {
@@ -325,6 +329,7 @@ func (p *prober) local(s *Step) {
 	maps.Copy(s.Evidence, l.Evidence)
 	maps.Copy(p.res.Mask, l.Mask)
 	p.dpiLists = l.DPILists
+	p.hosts = l.Hosts
 	switch {
 	case s.Facts["local.net"] == "none":
 		s.Status = "fail"

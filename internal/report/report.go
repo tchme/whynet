@@ -122,6 +122,16 @@ func SiteMarkdown(res *probe.Result, v rules.Verdict, t *locales.Texts, hide boo
 				}
 			}
 		}
+		if d := ImageDNS(t, s); d != nil {
+			w("\n## %s\n\n%s\n\n", d.Title, d.Hint)
+			w("| %s | %s | %s |\n|---|---:|---:|\n", d.Headers[0], d.Headers[1], d.Headers[2])
+			for _, row := range d.Rows {
+				w("| %s | %s | %s |\n", cell(row[0]), cell(row[1]), cell(row[2]))
+			}
+			if d.Note != "" {
+				w("\n%s\n", d.Note)
+			}
+		}
 		if hosts, ok := s.Evidence["hosts"].([]*probe.HostCheck); ok {
 			w("\n## %s\n\n%s\n|---|---|---|---|---|\n", r["content"], r["content_cols"])
 			for _, h := range hosts {
@@ -360,6 +370,48 @@ func writeEnv(w func(string, ...any), t *locales.Texts, steps []probe.Step, fact
 		privacy = r["privacy_hidden"]
 	}
 	w("- %s: %s\n", r["privacy"], privacy)
+}
+
+// ImageDNSTable is shared by the window, console and Markdown report. Only
+// the raw evidence contains the individual addresses and response codes.
+type ImageDNSTable struct {
+	Title   string
+	Headers [3]string
+	Rows    [][3]string
+	Hint    string
+	Note    string
+}
+
+func ImageDNS(t *locales.Texts, s probe.Step) *ImageDNSTable {
+	rows, _ := s.Evidence["image_dns"].([]probe.ImageDNSRow)
+	if len(rows) == 0 {
+		return nil
+	}
+	r := t.UI
+	table := &ImageDNSTable{
+		Title:   locales.Fill(r["image_dns"], map[string]string{"host": s.Facts["res.image_host"]}),
+		Headers: [3]string{r["image_dns_server"], r["image_dns_success"], r["image_dns_time"]},
+		Hint:    r["image_dns_method"],
+	}
+	if s.Facts["res.image_fail_both"] != "true" || s.Facts["res.image_alt_clean"] != "true" {
+		table.Note = r["image_dns_neutral"]
+	}
+	for _, row := range rows {
+		name, score, duration := row.Label(), row.Score(), "—"
+		if row.Server == "" {
+			name = r["image_dns_system"]
+		}
+		if row.Success > 0 {
+			duration = fmt.Sprintf("%d %s", row.MedianMs, t.Report["ms"])
+			if row.MedianMs == 0 {
+				duration = "<1 " + t.Report["ms"]
+			}
+		} else if !slices.ContainsFunc(row.Rounds, func(rd probe.ImageDNSRound) bool { return len(rd.Tries) > 0 }) {
+			score = r["image_dns_no_ip"]
+		}
+		table.Rows = append(table.Rows, [3]string{name, score, duration})
+	}
+	return table
 }
 
 // StepInfo explains measurements that can look like failures even when
