@@ -233,6 +233,57 @@ func TestLab(t *testing.T) {
 	}
 }
 
+// Different DNS answers can both serve the same site, as on the Steam store.
+func TestDifferentDNSAnswers(t *testing.T) {
+	good := serve(t, 200, "<title>ok</title>")
+	pool := x509.NewCertPool()
+	pool.AddCert(good.Certificate())
+	l := &lab{pool: pool, routes: map[string]string{
+		"10.0.0.1:443": good.Listener.Addr().String(),
+		"10.0.0.2:443": good.Listener.Addr().String(),
+		"10.0.0.3:443": "refused",
+		"10.0.0.3:80":  "refused",
+	}}
+	rs, _, err := rules.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, system, independent, status, verdict string
+	}{
+		{"both verified", "10.0.0.1", "10.0.0.2", "ok", "http_reached"},
+		{"only independent verified", "10.0.0.3", "10.0.0.2", "warn", "dns_spoofed"},
+		{"only system verified", "10.0.0.1", "10.0.0.3", "warn", "http_reached"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := l.env([]string{tc.system}, nil, []string{tc.independent}, nil)
+			env.QUIC = nil
+			var lastDNS string
+			var sawTLS bool
+			res, err := probe.Run(t.Context(), env, "example.com", func(s probe.Step) {
+				if s.ID == "tls" {
+					sawTLS = true
+				}
+				if s.ID == "dns" {
+					lastDNS = s.Status
+					if !sawTLS && lastDNS == "warn" {
+						t.Error("warned before checking either certificate")
+					}
+				}
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := res.Facts()
+			dns := res.Steps[1]
+			if dns.ID != "dns" || dns.Status != tc.status || lastDNS != dns.Status || f["dns.match"] != "differ" || f["dns.used"] != "system" ||
+				f["tls.alt"] == "" || rules.Match(rs, f).ID != tc.verdict {
+				t.Errorf("DNS %s (progress %s), verdict %s, facts %v", dns.Status, lastDNS, rules.Match(rs, f).ID, f)
+			}
+		})
+	}
+}
+
 // A Cloudflare-fronted site that sees the person from another country: the way goes through a VPN.
 func TestSeenFrom(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

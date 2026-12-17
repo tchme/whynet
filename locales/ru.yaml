@@ -1031,6 +1031,8 @@ report:
   privacy_site_urls: Параметры, фрагменты и учётные данные в адресах скрыты. Домены и пути страниц видны. Путь тоже может содержать личные данные.
   privacy_shown: ничего не скрыто
   steps: Шаги проверки
+  dns_verified: DNS вернули разные адреса. На обоих сертификат сайта действителен.
+  quic_optional: Сайт ответил по HTTPS и не предложил HTTP/3. Это нормально.
   facts: Факты
   raw: Сырые данные (JSON)
   content: Проверка серверов содержимого
@@ -1190,7 +1192,7 @@ notes:
   - {fact: dns.system=nxdomain, text: DNS компьютера не знает такого имени.}
   - {fact: dns.system=timeout, text: DNS компьютера не ответил.}
   - {fact: dns.doh=nxdomain, text: Независимый DNS тоже не знает такого имени.}
-  - {fact: dns.match=differ, text: DNS компьютера и независимый DNS дали разные адреса.}
+  - {fact: dns.match=differ, text: DNS вернули разные адреса. Не все прошли проверку защищённого соединения.}
   - {fact: tcp.status=timeout, text: Сервер не ответил на подключение.}
   - {fact: tcp.status=reset, text: Подключение сбросили.}
   - {fact: tcp.status=refused, text: Сервер отказал в подключении.}

@@ -530,7 +530,10 @@ func (a *App) stepView(s probe.Step) StepView {
 	for _, k := range slices.Sorted(maps.Keys(s.Facts)) {
 		v.Facts = append(v.Facts, [2]string{k, s.Facts[k]})
 	}
-	v.Note = tx.Note(s.Facts, s.Status == "fail" || s.Status == "warn" || s.Status == "error")
+	v.Note = report.StepInfo(tx, s)
+	if v.Note == "" {
+		v.Note = tx.Note(s.Facts, s.Status == "fail" || s.Status == "warn" || s.Status == "error")
+	}
 	return v
 }
 

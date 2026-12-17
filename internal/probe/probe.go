@@ -221,7 +221,8 @@ func parseTarget(input string, site bool) (host, path string, err error) {
 	return host, path, nil
 }
 
-// Run checks one site step by step. onStep (may be nil) sees each step as it ends.
+// Run checks one site step by step. onStep (may be nil) sees each step as it ends
+// and a revised DNS status if TLS cannot verify both different answers.
 // It always returns a full Result: a step that fails or panics is recorded, never fatal.
 func Run(ctx context.Context, env Env, input string, onStep func(Step)) (*Result, error) {
 	host, path, err := Target(input)
@@ -232,7 +233,10 @@ func Run(ctx context.Context, env Env, input string, onStep func(Step)) (*Result
 		res: &Result{Input: input, Host: host, Started: time.Now(), Mask: map[string]string{}}}
 	fns := map[string]func(*Step){"local": p.local, "dns": p.dns, "tcp": p.tcp, "tls": p.tls, "http": p.http, "browser": p.browser, "res": p.content, "quic": p.quic}
 	for _, id := range StepIDs {
-		p.step(id, fns[id])
+		s := p.step(id, fns[id])
+		if id == "tls" && p.dnsDiffer && (s.Facts["tls.status"] != "ok" || s.Facts["tls.alt"] != "ok") {
+			p.warnDifferentDNS()
+		}
 	}
 	return p.res, nil
 }
@@ -270,7 +274,7 @@ type prober struct {
 	browserSlow   map[string]int64 // servers the browser loaded big files from slowly -> KB/s
 }
 
-func (p *prober) step(id string, fn func(*Step)) {
+func (p *prober) step(id string, fn func(*Step)) Step {
 	s := Step{ID: id, Facts: map[string]string{}, Evidence: map[string]any{}}
 	start := time.Now()
 	func() {
@@ -292,6 +296,22 @@ func (p *prober) step(id string, fn func(*Step)) {
 	p.res.Steps = append(p.res.Steps, s)
 	if p.onStep != nil {
 		p.onStep(s)
+	}
+	return s
+}
+
+// Different DNS answers alone are routine for distributed sites. Warn only
+// after TLS if we couldn't verify the site at both addresses.
+func (p *prober) warnDifferentDNS() {
+	for i := range p.res.Steps {
+		s := &p.res.Steps[i]
+		if s.ID == "dns" && s.Status == "ok" {
+			s.Status = "warn"
+			if p.onStep != nil {
+				p.onStep(*s)
+			}
+			return
+		}
 	}
 }
 
@@ -363,7 +383,7 @@ func (p *prober) dns(s *Step) {
 	switch {
 	case len(p.ips) == 0:
 		s.Status = "fail"
-	case !sysOK || p.dnsDiffer:
+	case !sysOK:
 		s.Status = "warn"
 	}
 }

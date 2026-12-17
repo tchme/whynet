@@ -1,5 +1,12 @@
 # Diagnostics after 1.1
 
+## A working Steam store showed a DNS warning and an unexplained HTTP/3 dash
+
+- **Symptom:** The store returned HTTP 200 and all 215 browser requests succeeded. DNS was yellow even though both addresses passed certificate verification. HTTP/3 showed a dash and 0 ms while its background handshake recorded 168 ms and a peer close.
+- **Cause:** Disjoint DNS answers immediately triggered a warning. The HTTP/3 timer measured how long the last step waited for the background result. A reply to a QUIC version query could also turn a timeout into a warning even when the site never offered HTTP/3.
+- **Fix:** Keep both answers and their TLS evidence. After different answers, warn only if at least one of the two TLS checks did not succeed. Explain successful verification and optional HTTP/3 in the window, console and report. Omit the timer for skipped steps. Preserve the raw QUIC result and warnings for an advertised but silent service.
+- **Verified:** `TestDifferentDNSAnswers`, `TestQUICOptional`, `TestQUICLab` and `TestSiteConnectionNotes` cover working and failing connections and both languages. A repeat on `store.steampowered.com` showed DNS success and optional HTTP/3 while still reporting timeouts on a separate image host.
+
 ## Identical Git revisions produced different Windows binaries
 
 - **Symptom:** a local `wails build -platform windows/amd64 -trimpath` and a build from a clean Git export had different SHA-256 digests with the same tool versions and flags.

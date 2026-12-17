@@ -52,6 +52,34 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// A fast negative result must not turn an optional probe into a warning
+// just because the browser step took long enough for it to finish.
+func TestQUICOptional(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		page, offered       bool
+		class, port         string
+		status, measurement string
+	}{
+		{"Steam closed", true, false, "closed", "", "skip", "closed"},
+		{"port answered", true, false, "timeout", "open", "skip", "silent"},
+		{"explicit offer", true, true, "timeout", "open", "warn", "silent"},
+		{"no HTTPS response", false, false, "timeout", "open", "warn", "silent"},
+		{"working unadvertised HTTP/3", true, false, "ok", "", "ok", "ok"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &prober{pageOK: tc.page, h3Offered: tc.offered, quicDone: make(chan QUICTry, 1), quicStop: func() {}}
+			p.quicDone <- QUICTry{Class: tc.class, Port: tc.port, Evidence: map[string]any{"ms": 168}}
+			s := Step{Facts: map[string]string{}, Evidence: map[string]any{}}
+			p.quic(&s)
+			if s.Status != tc.status || s.Facts["quic.status"] != tc.measurement || s.Facts["quic.port"] != tc.port ||
+				s.Evidence["handshake"].(map[string]any)["ms"] != 168 {
+				t.Fatalf("unexpected HTTP/3 result: %+v", s)
+			}
+		})
+	}
+}
+
 // A child that panics, prints garbage or hangs never stops the check, and is no evidence of a block.
 func TestQUICChildFailures(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

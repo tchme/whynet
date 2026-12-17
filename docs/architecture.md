@@ -219,7 +219,7 @@ health: health.Run(ctx, markers, onStep) -> Result{Steps per area}
 | `local.dpi_game_filter` | disabled, all, tcp, udp: Flowseal's "Game Filter" from `utils\game_filter.enabled` (ports in the evidence). Only for a Flowseal bundle (`service.bat` in its folder). Its sections use `--ipset=ipset-all.txt`, so with the IPSet Filter at none it reaches no address. Recorded for future game/app checks; no rule uses it yet |
 | `dns.system` | ok, nxdomain, timeout, error, empty, literal (input was an IP) |
 | `dns.doh` | ok, nxdomain, unavailable, empty |
-| `dns.match` | same, differ, fakeip (system answers in 198.18.0.0/15), unknown |
+| `dns.match` | same, differ, fakeip (system answers in 198.18.0.0/15), unknown. Different answers keep their raw `differ` value. If either TLS check fails or cannot run, the DNS step changes to `warn` and the window gets an updated step with the same ID. |
 | `dns.used` | system, doh (whose addresses the next steps use) |
 | `tcp.status` / `tcp.ip` | ok, timeout, reset, refused, unreachable, eof, error, skip / address used |
 | `tcp.dpi_ipset` | true, false, excluded, unknown: is `tcp.ip` in the bundle's `lists\ipset-*.txt` (CIDR ranges; an empty `ipset-all.txt` is Flowseal's "any" mode, true for every address; the matching entry is in the evidence). Only when the bundle's lists were read |
@@ -227,7 +227,7 @@ health: health.Run(ctx, markers, onStep) -> Result{Steps per area}
 | `tls.control` | ok, closed, failed: handshake to the same address with a neutral SNI (`example.org`), only after a cut; `closed` = the server closed it cleanly (EOF: no certificate for that name), so the path is open but nothing was compared |
 | `tls.alt` | like `tls.status`: real SNI to the DoH address, only when `dns.match=differ` |
 | `quic.status` | ok (handshake over HTTP/3 with a valid certificate for the name), silent (no answer, though the server is known to speak QUIC: it offered it or answered the version question), unknown (no answer, nothing known), closed (the server refused: alive, no HTTP/3 for this name), cert_* as in `tls.status`, error (our own attempt failed, the child crashed or was killed: says nothing about the site, no rule uses it), skip (no address, the step is off, or the page opened without an offer and the attempt had not finished) |
-| `quic.offered` | true, false: the site's own HTTPS answer (or a redirect inside the same site) has `Alt-Svc` with `h3=":443"`. Absent when there was no such answer |
+| `quic.offered` | true, false: the site's own HTTPS answer (or a redirect inside the same site) has `Alt-Svc` with `h3=":443"`. Absent when there was no such answer. With a working page and no offer, an unsuccessful background attempt is optional (`skip`), even if the server answered the version query. |
 | `quic.port` | open, silent: the version question, only after a silent handshake. `silent` proves nothing (Akamai never answers it) |
 | `tls.intercepted` / `tls.interceptor` | true / the marker found in the chain |
 | `http.scheme` | https (TLS worked), http (fallback, where ISP stubs show up) |

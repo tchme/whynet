@@ -1349,12 +1349,12 @@ function toast(text) {
 }
 const failed = err => toast(fill(state.ui.failed, { error: err?.message ?? err }));
 
-// Each finished step arrives as an event; the next one starts spinning.
+// A later TLS result can update DNS without restarting the completed TCP step.
 EventsOn('step', s => {
   const i = state.steps.findIndex(x => x.id === s.id);
   if (i < 0 || state.phase !== 'running') return;
   state.steps[i] = s;
-  if (state.steps[i + 1]) state.steps[i + 1] = { ...state.steps[i + 1], status: 'run' };
+  if (state.steps[i + 1]?.status === 'wait') state.steps[i + 1] = { ...state.steps[i + 1], status: 'run' };
   render();
 });
 

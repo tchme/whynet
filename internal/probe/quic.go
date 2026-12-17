@@ -172,7 +172,13 @@ func (p *prober) quic(s *Step) {
 	case t.Class == "ok":
 		s.Status = "ok"
 	case t.Class == "timeout" && (t.Port == "open" || p.h3Offered):
-		t.Class, s.Status = "silent", "warn"
+		t.Class = "silent"
+		// An answer to the version question need not be for this site.
+		// If HTTPS worked without an offer, a late timeout is as optional
+		// as an attempt still running when we reached this step.
+		if !p.pageOK || p.h3Offered {
+			s.Status = "warn"
+		}
 	case t.Class == "timeout":
 		t.Class = "unknown"
 	}

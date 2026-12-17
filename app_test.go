@@ -17,6 +17,55 @@ import (
 	"whynet/rules"
 )
 
+func TestSiteConnectionNotes(t *testing.T) {
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	a, err := NewApp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.setupHistory()
+	a.last = &probe.Result{Host: "store.steampowered.com", Input: "https://store.steampowered.com", Steps: []probe.Step{
+		{ID: "dns", Status: "ok", Ms: 71, Facts: map[string]string{"dns.match": "differ"}},
+		{ID: "tls", Status: "ok", Ms: 350, Facts: map[string]string{"tls.status": "ok", "tls.alt": "ok"}},
+		{ID: "http", Status: "ok", Facts: map[string]string{"http.status": "200"}},
+		{ID: "quic", Status: "skip", Facts: map[string]string{"quic.offered": "false", "quic.status": "closed"},
+			Evidence: map[string]any{"handshake": map[string]any{"ms": 168, "error": "peer closed connection"}}},
+	}}
+	a.verdict = rules.Verdict{ID: "all_ok", Confidence: "high"}
+	for _, lang := range []string{"ru", "en"} {
+		v, err := a.SetLanguage(lang)
+		if err != nil {
+			t.Fatal(err)
+		}
+		steps := v.Site.Steps
+		md, err := a.Report("site", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if steps[0].Status != "ok" || steps[3].Status != "skip" || !strings.Contains(steps[1].Note, "DNS") ||
+			!strings.Contains(steps[3].Note, "HTTP/3") || strings.Contains(md, "HTTP/3 (QUIC) — (0") {
+			t.Errorf("%s: unexpected connection summary: %+v", lang, steps)
+		}
+		for _, want := range []string{steps[1].Note, steps[3].Note, "`dns.match`: differ", "`quic.status`: closed", "peer closed connection", `"ms": 168`} {
+			if strings.Count(md, want) != 1 {
+				t.Errorf("%s: missing or duplicate report text %q", lang, want)
+			}
+		}
+	}
+	for _, s := range []probe.Step{
+		{ID: "tls", Status: "fail", Facts: map[string]string{"tls.status": "reset", "tls.alt": "ok"}},
+		{ID: "tls", Status: "ok", Facts: map[string]string{"tls.status": "ok", "tls.alt": "timeout"}},
+		{ID: "quic", Status: "skip", Facts: map[string]string{"quic.status": "closed"}},
+		{ID: "quic", Status: "warn", Facts: map[string]string{"quic.status": "silent", "quic.offered": "true"}},
+	} {
+		note := a.stepView(s).Note
+		if note == a.texts().Report["dns_verified"] || note == a.texts().Report["quic_optional"] ||
+			(s.Status == "warn" || s.Status == "fail") && note == "" {
+			t.Errorf("misleading note %q for %v", note, s.Facts)
+		}
+	}
+}
+
 // Servers the content step didn't check say why: the site itself, or the check limit.
 func TestHostViewsExplainUnchecked(t *testing.T) {
 	a, err := NewApp()

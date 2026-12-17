@@ -362,17 +362,36 @@ func writeEnv(w func(string, ...any), t *locales.Texts, steps []probe.Step, fact
 	w("- %s: %s\n", r["privacy"], privacy)
 }
 
+// StepInfo explains measurements that can look like failures even when
+// the connection worked. The window, console and report use the same text.
+func StepInfo(t *locales.Texts, s probe.Step) string {
+	switch {
+	case s.ID == "tls" && s.Status == "ok" && s.Facts["tls.status"] == "ok" && s.Facts["tls.alt"] == "ok":
+		return t.Report["dns_verified"]
+	case s.ID == "quic" && s.Status == "skip" && s.Facts["quic.offered"] == "false":
+		return t.Report["quic_optional"]
+	}
+	return ""
+}
+
+// StepTime omits skipped steps and imported records, as the window does.
+func StepTime(t *locales.Texts, s probe.Step) string {
+	if s.Status == "skip" || s.ID == "own" {
+		return ""
+	}
+	return fmt.Sprintf(" (%d %s)", s.Ms, t.Report["ms"])
+}
+
 // writeSteps writes each step with what it checks and its facts.
 func writeSteps(w func(string, ...any), t *locales.Texts, steps []probe.Step) {
 	r := t.Report
 	w("\n## %s\n", r["steps"])
 	for i, s := range steps {
 		st := t.Steps[s.ID]
-		timing := fmt.Sprintf(" (%d %s)", s.Ms, r["ms"])
-		if s.ID == "own" {
-			timing = "" // a record from the person's browser: no time of its own
+		w("\n### %d. %s %s%s\n\n%s\n\n", i+1, st.Name, t.Status[s.Status], StepTime(t, s), st.What)
+		if info := StepInfo(t, s); info != "" {
+			w("%s\n\n", info)
 		}
-		w("\n### %d. %s %s%s\n\n%s\n\n", i+1, st.Name, t.Status[s.Status], timing, st.What)
 		for _, k := range slices.Sorted(maps.Keys(s.Facts)) {
 			w("- `%s`: %s\n", k, s.Facts[k])
 		}

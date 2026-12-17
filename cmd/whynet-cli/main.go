@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -95,10 +96,9 @@ func run(site string, asJSON, save, hide, browser bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
-	onStep := func(s probe.Step) {
-		if !asJSON {
-			fmt.Printf("%s %s (%d %s)\n", t.Status[s.Status], t.Steps[s.ID].Name, s.Ms, t.Report["ms"])
-		}
+	var onStep func(probe.Step)
+	if !asJSON {
+		onStep = func(s probe.Step) { writeSiteStep(os.Stdout, t, s) }
 	}
 	env := probe.DefaultEnv(markers)
 	if !browser {
@@ -131,6 +131,19 @@ func run(site string, asJSON, save, hide, browser bool) error {
 		return saveReport(report.FileName(res), report.Markdown(res, v, t, hide))
 	}
 	return nil
+}
+
+func writeSiteStep(w io.Writer, t *locales.Texts, s probe.Step) {
+	// TLS can revise the DNS result. Explain the new finding instead of
+	// printing the original lookup and its duration a second time.
+	if s.ID == "dns" && s.Status == "warn" && s.Facts["dns.match"] == "differ" {
+		fmt.Fprintf(w, "  %s %s\n", t.Status[s.Status], t.Note(s.Facts, true))
+		return
+	}
+	fmt.Fprintf(w, "%s %s%s\n", t.Status[s.Status], t.Steps[s.ID].Name, report.StepTime(t, s))
+	if info := report.StepInfo(t, s); info != "" {
+		fmt.Fprintf(w, "  %s\n", info)
+	}
 }
 
 func saveReport(name, text string) error {

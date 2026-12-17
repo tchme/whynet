@@ -974,6 +974,8 @@ report:
   privacy_site_urls: "URL parameters, fragments and credentials are hidden. Domains and paths remain visible. A path can also contain personal information."
   privacy_shown: "nothing hidden"
   steps: "Check steps"
+  dns_verified: "The DNS services returned different addresses. The site’s certificate was valid at both."
+  quic_optional: "The site responded over HTTPS without offering HTTP/3. This is normal."
   facts: "Facts"
   raw: "Raw data (JSON)"
   content: "Content server checks"
@@ -1121,7 +1123,7 @@ notes:
   - {fact: dns.system=nxdomain, text: "This PC’s DNS service couldn’t find the name."}
   - {fact: dns.system=timeout, text: "This PC’s DNS service didn’t respond."}
   - {fact: dns.doh=nxdomain, text: "An independent DNS service couldn’t find the name either."}
-  - {fact: dns.match=differ, text: "The two DNS services returned different addresses."}
+  - {fact: dns.match=differ, text: "The DNS services returned different addresses. At least one failed the secure connection check."}
   - {fact: tcp.status=timeout, text: "The server didn’t answer the connection request."}
   - {fact: tcp.status=reset, text: "The connection was reset."}
   - {fact: tcp.status=refused, text: "The server refused the connection."}

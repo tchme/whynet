@@ -145,7 +145,8 @@ progress { accent-color: var(--primary); width: 100%; }
 .steps li.fail, .steps li.error { background: var(--bad-bg); }
 .steps li.warn { background: var(--warn-bg); }
 .steps li.wait, .steps li.skip { color: var(--muted); }
-.steps .note { grid-column: 2 / -1; font-size: 12.5px; line-height: 1.4; color: var(--bad); }
+.steps .note { grid-column: 2 / -1; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.steps li.fail .note, .steps li.error .note { color: var(--bad); }
 .steps li.warn .note { color: var(--warn); }
 
 
