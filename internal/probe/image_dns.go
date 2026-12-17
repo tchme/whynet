@@ -9,11 +9,13 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"whynet/internal/domain"
@@ -30,6 +32,7 @@ const (
 type ImageDNSRow struct {
 	Name     string          `json:"name,omitempty"`
 	Server   string          `json:"server,omitempty"`
+	DoH      string          `json:"doh,omitempty"` // authenticated endpoint, empty for system DNS
 	Rounds   []ImageDNSRound `json:"rounds"`
 	Success  int             `json:"success"`
 	Total    int             `json:"total"`
@@ -43,29 +46,16 @@ type ImageDNSRound struct {
 }
 
 type ImageTry struct {
-	IP     string `json:"ip"`
-	Result string `json:"result"`
-	HTTP   int    `json:"http,omitempty"`
-	Bytes  int    `json:"bytes,omitempty"`
-	Ms     int64  `json:"ms"`
+	IP       string `json:"ip"`
+	Result   string `json:"result"`
+	FailedAt string `json:"failed_at,omitempty"` // transport phase, not a diagnosis
+	HTTP     int    `json:"http,omitempty"`
+	Bytes    int    `json:"bytes,omitempty"`
+	Ms       int64  `json:"ms"`
 }
 
 func (r ImageDNSRow) Label() string { return r.Name + " (" + r.Server + ")" }
 func (r ImageDNSRow) Score() string { return fmt.Sprintf("%d/%d", r.Success, r.Total) }
-
-// Use the same ordinary DNS transport as a router configured with these IPs.
-// Absolute names prevent a local DNS suffix from being added to a public query.
-func lookupDNS(ctx context.Context, server, host string) ([]string, error) {
-	r := net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort(server, "53"))
-	}}
-	ips, err := r.LookupNetIP(ctx, "ip4", host+".")
-	var out []string
-	for _, ip := range ips {
-		out = append(out, ip.Unmap().String())
-	}
-	return out, err
-}
 
 // Steam appends a timestamp even to images with a version in their path.
 // Test only the bare path. Comparing the complete prefix also rejects
@@ -81,8 +71,8 @@ func (r *cdpReq) imageGET(clean string) bool {
 	return found && len(stamp) == 10 && strings.Trim(stamp, "0123456789") == ""
 }
 
-// Only retry a static GET that failed on the network. The browser has already
-// removed ads, cancelled requests, its own traffic and known background noise.
+// Only retry a static GET that failed on the network or was slow to answer.
+// The browser already removed ads, cancellations and known background noise.
 func imageCandidate(f *SlowFile) bool {
 	if !f.ImageGET || f.Kind != "image" || !domain.Site(f.Host) || len(f.URL) > 2048 || f.IP != "" && !publicImageIP(f.IP) {
 		return false
@@ -97,7 +87,16 @@ func imageCandidate(f *SlowFile) bool {
 	case "timeout", "reset", "dns", "refused", "eof":
 		return true
 	}
-	return f.Error == "net::ERR_ADDRESS_UNREACHABLE" || f.Unfinished && f.Error == "" && f.Ms >= int64(hungAfter*1000)
+	if f.Error != "" {
+		return f.Error == "net::ERR_ADDRESS_UNREACHABLE"
+	}
+	if f.Unfinished {
+		return f.Ms >= int64(hungAfter*1000) || f.Phase == "none" && f.Ms >= int64(lateAfter*1000)
+	}
+	// A long browser queue or downloading a large body does not justify
+	// sending the hostname to additional resolvers. Require measured phases.
+	ph := f.Phases
+	return ph["dns"]+ph["connect"]+ph["tls"]+ph["wait"] >= int64(lateAfter*1000)
 }
 
 // Exclude local, proxy, documentation and reserved ranges even if a public DNS
@@ -164,7 +163,7 @@ func (p *prober) compareImageDNS() []ImageDNSRow {
 	}
 	ctx, cancel := context.WithTimeout(p.ctx, 17*time.Second)
 	defer cancel()
-	rows := []ImageDNSRow{{}, {Name: "Google", Server: "8.8.8.8"}, {Name: "Cloudflare", Server: "1.1.1.1"}, {Name: "Quad9", Server: "9.9.9.9"}}
+	rows := append([]ImageDNSRow{{}}, imageResolvers...)
 	for n := range imageRounds {
 		if ctx.Err() != nil {
 			return nil
@@ -233,7 +232,7 @@ func (p *prober) imageTry(ctx context.Context, ip string) (out ImageTry) {
 	req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", imageLimit-1))
 	conn, err := p.env.Dial(ctx, "tcp", net.JoinHostPort(ip, "443"))
 	if err != nil {
-		out.Result = netClass(err)
+		out.Result, out.FailedAt = netClass(err), "connect"
 		return out
 	}
 	defer conn.Close()
@@ -242,9 +241,22 @@ func (p *prober) imageTry(ctx context.Context, ip string) (out ImageTry) {
 		TLSClientConfig: &tls.Config{RootCAs: p.env.RootCAs}, TLSHandshakeTimeout: min(p.env.Timeout, 5*time.Second),
 		DisableKeepAlives: true, DisableCompression: true,
 	}
-	resp, err := tr.RoundTrip(req)
+	// A reachable TCP port does not mean TLS or the HTTP response succeeded.
+	// Hooks may run on the transport's goroutine even during cancellation.
+	var handshaking, ready atomic.Bool
+	trace := &httptrace.ClientTrace{
+		TLSHandshakeStart: func() { handshaking.Store(true) },
+		GotConn:           func(httptrace.GotConnInfo) { ready.Store(true) },
+	}
+	resp, err := tr.RoundTrip(req.WithContext(httptrace.WithClientTrace(ctx, trace)))
 	if err != nil {
 		out.Result = tlsClass(err)
+		switch {
+		case ready.Load():
+			out.FailedAt = "wait"
+		case handshaking.Load():
+			out.FailedAt = "tls"
+		}
 		return out
 	}
 	defer resp.Body.Close()
@@ -257,7 +269,7 @@ func (p *prober) imageTry(ctx context.Context, ip string) (out ImageTry) {
 	out.Bytes = len(b)
 	switch {
 	case err != nil:
-		out.Result = netClass(err)
+		out.Result, out.FailedAt = netClass(err), "download"
 	case !imagePrefix(resp, b):
 		out.Result = "not_image"
 	default:
@@ -350,6 +362,24 @@ func imageDNSFacts(s *Step, host string, rows []ImageDNSRow) {
 	if repeated {
 		s.Facts["res.image_fail_both"] = "true"
 		s.Status = "warn"
+		// In both rounds all non-successes were network failures. Keep
+		// distinct addresses only when each behaved consistently.
+		var ok, failed string
+		for _, tr := range rows[0].Rounds[0].Tries {
+			if slices.ContainsFunc(rows[0].Rounds[1].Tries, func(other ImageTry) bool {
+				return tr.IP == other.IP && (tr.Result == "ok") == (other.Result == "ok")
+			}) {
+				if tr.Result == "ok" {
+					ok = tr.IP
+				} else {
+					failed = tr.IP
+				}
+			}
+		}
+		if ok != "" && failed != "" && ok != failed {
+			s.Facts["res.image_ok_ip"] = ok
+			s.Facts["res.image_failed_ip"] = failed
+		}
 	}
 	var best *ImageDNSRow
 	for i := 1; i < len(rows); i++ {

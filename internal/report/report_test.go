@@ -11,6 +11,83 @@ import (
 	"whynet/rules"
 )
 
+func TestImageTimingComparison(t *testing.T) {
+	summary := func(br probe.BrowserResult) SiteSummary {
+		br.Status = "ok"
+		return SummarizeSite(&probe.Result{Steps: []probe.Step{
+			{ID: "browser", Status: "ok", Evidence: map[string]any{"browser": br}},
+		}}, rules.Verdict{ID: "all_ok"})
+	}
+	missing := summary(probe.BrowserResult{LoadMs: 1100})
+	partial := summary(probe.BrowserResult{PaintMs: 1090, Images: &probe.ImageProgress{
+		Total: 76, Received: 46, LastMs: 1510, Pending: 30,
+	}})
+	complete := summary(probe.BrowserResult{PaintMs: 1110, Images: &probe.ImageProgress{
+		Total: 76, Received: 76, LastMs: 2680,
+	}})
+	for _, lang := range []string{"ru", "en"} {
+		tx, err := locales.Load(lang)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			before              SiteSummary
+			paint, images, last string
+		}{
+			{missing, "—", "—", "—"},
+			{partial, "1090 " + tx.Report["ms"], "46 / 76", tx.UI["compare_images_incomplete"]},
+		} {
+			got := map[string][2]string{}
+			for _, row := range CompareSite(tc.before, complete, tx).Rows {
+				got[row.Label] = [2]string{row.Before, row.After}
+			}
+			for key, want := range map[string][2]string{
+				"compare_paint":      {tc.paint, "1110 " + tx.Report["ms"]},
+				"compare_images":     {tc.images, "76 / 76"},
+				"compare_last_image": {tc.last, "2680 " + tx.Report["ms"]},
+			} {
+				if tx.UI[key] == "" || got[tx.UI[key]] != want {
+					t.Errorf("%s %s: got %v, want %v", lang, key, got[tx.UI[key]], want)
+				}
+			}
+		}
+	}
+}
+
+func TestBrowserImageNotes(t *testing.T) {
+	browser := probe.Step{ID: "browser", Status: "warn", Facts: map[string]string{
+		"br.status": "ok", "br.painted": "true", "br.paint_s": "1.1",
+		"br.images": "true", "br.images_ok": "46", "br.images_total": "76",
+		"br.image_time": "true", "br.last_image_s": "2.3",
+		"br.images_waiting": "true", "br.images_pending": "30", "br.images_pending_hosts": "img.example.com",
+		"br.late_phase": "wait",
+	}}
+	content := probe.Step{ID: "res", Facts: map[string]string{
+		"res.image_ok_ip": "11.0.0.1", "res.image_failed_ip": "11.0.0.2",
+		"res.image_host": "img.example.com", "res.image_fail_both": "true",
+	}, Evidence: map[string]any{"image_dns": []probe.ImageDNSRow{{Success: 2, Total: 4}}}}
+	for _, lang := range []string{"ru", "en"} {
+		tx, err := locales.Load(lang)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info := StepInfo(tx, browser)
+		for _, want := range []string{"1.1", "46", "76", "2.3", "30", "img.example.com", tx.Note(map[string]string{"br.late_phase": "wait"}, true)} {
+			if want == "" || !strings.Contains(info, want) || strings.Contains(info, "{") {
+				t.Errorf("%s: missing %q in %q", lang, want, info)
+			}
+		}
+		table := ImageDNS(tx, content)
+		if !strings.Contains(table.Hint, "DoH") || !strings.Contains(table.Note, "11.0.0.1") || !strings.Contains(table.Note, "11.0.0.2") || !strings.Contains(table.Note, tx.UI["image_dns_neutral"]) {
+			t.Errorf("%s incomplete comparison text: %+v", lang, table)
+		}
+		md := Markdown(&probe.Result{Host: "shop.example.com", Steps: []probe.Step{browser, content}}, rules.Verdict{ID: "all_ok"}, tx, true)
+		if !strings.Contains(md, info) || !strings.Contains(md, table.Note) {
+			t.Errorf("%s: report is missing the measurements", lang)
+		}
+	}
+}
+
 func TestMarkdownHidesSiteURLDetails(t *testing.T) {
 	tx, err := locales.Load("ru")
 	if err != nil {

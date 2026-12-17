@@ -396,6 +396,9 @@ func ImageDNS(t *locales.Texts, s probe.Step) *ImageDNSTable {
 	if s.Facts["res.image_fail_both"] != "true" || s.Facts["res.image_alt_clean"] != "true" {
 		table.Note = r["image_dns_neutral"]
 	}
+	if s.Facts["res.image_ok_ip"] != "" && s.Facts["res.image_failed_ip"] != "" {
+		table.Note = strings.TrimSpace(locales.Fill(r["image_dns_pair"], s.Facts) + " " + table.Note)
+	}
 	for _, row := range rows {
 		name, score, duration := row.Label(), row.Score(), "—"
 		if row.Server == "" {
@@ -418,6 +421,8 @@ func ImageDNS(t *locales.Texts, s probe.Step) *ImageDNSTable {
 // the connection worked. The window, console and report use the same text.
 func StepInfo(t *locales.Texts, s probe.Step) string {
 	switch {
+	case s.ID == "browser" && s.Facts["br.status"] == "ok":
+		return t.Note(s.Facts, s.Status == "warn" || s.Status == "fail" || s.Status == "error")
 	case s.ID == "tls" && s.Status == "ok" && s.Facts["tls.status"] == "ok" && s.Facts["tls.alt"] == "ok":
 		return t.Report["dns_verified"]
 	case s.ID == "quic" && s.Status == "skip" && s.Facts["quic.offered"] == "false":

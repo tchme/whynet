@@ -23,6 +23,8 @@ type SiteSummary struct {
 	Visible    bool                  `json:"visible,omitempty"`
 	HAR        bool                  `json:"har,omitempty"`
 	DOM        int64                 `json:"dom_ms,omitempty"`
+	Paint      int64                 `json:"paint_ms,omitempty"`
+	Images     *probe.ImageProgress  `json:"images,omitempty"`
 	Load       int64                 `json:"load_ms,omitempty"`
 	Requests   int                   `json:"requests,omitempty"`
 	Failed     int                   `json:"failed,omitempty"`
@@ -54,6 +56,9 @@ func SummarizeSite(res *probe.Result, verdict rules.Verdict) SiteSummary {
 					out.Browser = true
 					out.DOM, out.Load = br.DomMs, br.LoadMs
 					out.Requests, out.Failed = br.Requests, br.Failed
+					if !out.Visible {
+						out.Paint, out.Images = br.PaintMs, br.Images
+					}
 				}
 			}
 		case "res":
@@ -153,6 +158,12 @@ func CompareSite(before, after SiteSummary, t *locales.Texts) *SiteComparison {
 			}
 		})
 	}
+	row("paint", func(s SiteSummary) string {
+		if s.Paint <= 0 {
+			return ""
+		}
+		return ms(s.Paint)
+	})
 	row("load", func(s SiteSummary) string {
 		if !s.Browser || s.Visible {
 			if s.Stages["browser"].Status == "fail" {
@@ -164,6 +175,25 @@ func CompareSite(before, after SiteSummary, t *locales.Texts) *SiteComparison {
 			return ui["compare_unfinished"]
 		}
 		return ms(s.Load)
+	})
+	row("images", func(s SiteSummary) string {
+		if s.Images == nil || s.Images.Total <= 0 {
+			return ""
+		}
+		return fmt.Sprintf("%d / %d", s.Images.Received, s.Images.Total)
+	})
+	row("last_image", func(s SiteSummary) string {
+		if s.Images == nil || s.Images.Total <= 0 {
+			return ""
+		}
+		// A page that lost half its images must not appear faster.
+		if s.Images.Received != s.Images.Total {
+			return ui["compare_images_incomplete"]
+		}
+		if s.Images.LastMs <= 0 {
+			return ""
+		}
+		return ms(s.Images.LastMs)
 	})
 	row("requests", func(s SiteSummary) string {
 		if !s.Browser || s.Requests == 0 {

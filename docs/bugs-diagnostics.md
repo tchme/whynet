@@ -1,11 +1,25 @@
 # Diagnostics after 1.1
 
+## A quiet page could still be waiting for images
+
+- **Symptom** One Steam run showed 215 requests and zero failures, yet only 46 of 76 image requests had completed successfully when observation stopped.
+- **Cause** Three seconds without events after the load event could stop the browser before the five-second timeout for silent requests. Request totals included cancellations and requests in progress. DOMContentLoaded also measured a different event from the first visible content.
+- **Fix** Keep observing pending images within the existing time budget. Report first contentful paint, successful image requests, the last arrival and any requests still pending. Allow measured delays before the answer to trigger the image check. A long queue or a large download alone does not qualify.
+- **Verification** `TestImageObservation`, `TestBrowserImageProgress`, `TestBrowserImageNotes` and `TestImageDNSBrowser`. A live run captured 30 silent requests, first content at 1.24 s and the last successful image at 6.94 s.
+
+## The router could redirect a named DNS comparison
+
+- **Symptom** The Quad9 protocol test returned `do53-udp` even when the query was sent to 8.8.8.8. A separate HTTPS query to Google returned NXDOMAIN.
+- **Cause** The old comparison inferred the resolver from the destination IP of an ordinary DNS request. A forwarding router or network can change which service answers.
+- **Fix** Keep system resolution as the baseline. Query each named alternative at its own certificate-verified DoH endpoint. Keep a failure phase for each image attempt and explain when the same two addresses consistently give opposite results.
+- **Verification** `TestImageDoH`, `TestImageResolverSelection`, `TestImageFailureStages` and `TestImageDNSFacts`. In a live Steam check the system path succeeded twice in four attempts, Google and Cloudflare four times each, and Quad9 three times. The intermittent address later succeeded, so these results do not establish a permanent provider ranking.
+
 ## A working store and a failing image host had different DNS outcomes
 
 - **Symptom** Steam opened while 30 requests to the image host timed out. The generic content verdict gave no way to tell whether a different server address helped.
 - **Cause** The page-level DNS and TLS checks only verified the store. A separate content check could reach a server root without testing the failed image at the other addresses.
 - **Fix** Compare a single eligible browser image on the current and three public DNS services. Steam used a single ten-digit `t` parameter on all 30 affected images. Drop that timestamp before the request and exclude other queries. Require repeated network failures and a consistently successful separate address pool. Show the measurements even when they provide too little evidence for a suggestion.
-- **Verification** `TestImageDNSBrowser`, `TestImageDNSLab`, `TestImageDNSFacts` and `TestImageDNSView` cover selection, actual HTTPS responses, verdicts and both languages. Replaying a recorded timeout with fresh network requests gave 2/4 successes on the system and Google, 4/4 on Cloudflare and 3/4 on Quad9. A separate live Steam check passed all 215 requests and produced no comparison.
+- **Verification** `TestImageDNSBrowser`, `TestImageDNSLab`, `TestImageDNSFacts` and `TestImageDNSView` cover selection, actual HTTPS responses, verdicts and both languages. The original replay gave 2/4 successes on the system and requests sent to 8.8.8.8, 4/4 on 1.1.1.1 and 3/4 on 9.9.9.9. A separate live Steam check passed all 215 requests and produced no comparison.
 
 ## A working Steam store showed a DNS warning and an unexplained HTTP/3 dash
 

@@ -103,8 +103,8 @@ diagnoses:
     advice: Повтори проверку через другую сеть, например через мобильный интернет. Если там файл загрузится целиком, покажи оба отчёта поддержке провайдера.
   content_image_dns:
     title: Для картинок может помочь другой DNS
-    explain: "Браузер не загрузил картинку с {res.image_host}. При запросе начала файла доля успешных попыток с текущим DNS составила {res.image_system}, с {res.image_alt} — {res.image_alt_score}."
-    advice: "Запиши прежние настройки. Попробуй {res.image_alt} как основной DNS на роутере или в Windows и повтори проверку сайта. WhyNet ничего не менял."
+    explain: "Картинка с {res.image_host} задержалась или не загрузилась. Успешных попыток получить начало файла с текущим DNS — {res.image_system}, с {res.image_alt} по HTTPS — {res.image_alt_score}."
+    advice: "Сохрани прежние настройки. Если ещё не используешь {res.image_alt} в режиме DNS через HTTPS (DoH), попробуй этот вариант и проверь сайт снова. Обычные DNS-запросы могут перенаправляться. WhyNet ничего не менял."
   content_blocked:
     title: Сайт открывается, но часть содержимого не грузится
     explain: Сама страница доступна, но не отвечают серверы, с которых она берёт картинки, видео или скрипты ({res.failed} из {res.checked}) — {res.failed_hosts}. Поэтому сайт может выглядеть пустым или сломанным.
@@ -123,7 +123,7 @@ diagnoses:
     advice: Открой сайт в окне браузера и проверь, появляется ли содержимое после ожидания. Если страница по-прежнему пустая, повтори проверку через другую сеть.
   page_slow:
     title: Страница грузится очень долго
-    explain: Браузеру понадобилось {br.dom_s} с, чтобы показать страницу, — обычно хватает 1–5 с. Сам сайт при этом отвечает.
+    explain: Сайт ответил, но подготовка страницы в браузере заняла {br.dom_s} с. Часть содержимого могла появиться раньше.
     advice: Посмотри в «Подробнее», какие серверы медленные или не отвечают. Если так же долго грузятся все сайты, проверь скорость интернета, роутер и VPN.
   content_late_loss:
     title: Часть содержимого грузится с задержкой — теряются пакеты
@@ -1220,9 +1220,13 @@ notes:
   - {fact: http.via_vpn=false, info: true, text: "Сайт видит тебя из {http.seen_country} (узел Cloudflare — {http.seen_colo}): к нему ты идёшь напрямую."}
   - {fact: br.status=nav_failed, text: "Браузер не смог открыть страницу: {br.error}."}
   - {fact: br.status=error, text: "Браузер не запустился: {br.error}."}
-  - {fact: br.loaded=false, text: "Страница так и не показалась за {br.dom_s} с."}
+  - {fact: br.painted=true, info: true, text: "Первое содержимое появилось через {br.paint_s} с."}
+  - {fact: br.images=true, info: true, text: "Успешных запросов картинок — {br.images_ok} из {br.images_total}."}
+  - {fact: br.image_time=true, info: true, text: "Последняя полученная картинка пришла через {br.last_image_s} с от начала загрузки."}
+  - {fact: br.images_waiting=true, info: true, text: "К концу проверки ещё шли запросы картинок к {br.images_pending_hosts} — {br.images_pending}."}
+  - {fact: br.loaded=false, text: "За {br.dom_s} с браузер не закончил подготовку страницы."}
   - {fact: br.blank=true, text: "К концу проверки страница выглядела пустой."}
-  - {fact: br.slow_load=true, text: "Страница показалась только через {br.dom_s} с."}
+  - {fact: br.slow_load=true, text: "Подготовка страницы заняла {br.dom_s} с."}
   - {fact: br.blocked_page=true, text: "Сайт показал обычному браузеру страницу «{br.page_title}»."}
   - {fact: br.antibot=true, text: "Сайт не пустил автоматический браузер whynet — проверь в обычном окне."}
   - {fact: br.problem=true, text: "Не загрузилось запросов — {br.failed} из {br.requests} ({br.failed_hosts})."}
@@ -1315,7 +1319,11 @@ ui:
   compare_tcp: Подключение (TCP)
   compare_tls: Защита (TLS)
   compare_http: Код HTTP
+  compare_paint: Первое содержимое
   compare_load: Загрузка страницы
+  compare_images: Картинки получены / запрошены
+  compare_last_image: Загрузка всех картинок
+  compare_images_incomplete: Пришли не все
   compare_requests: Ошибок / запросов
   compare_stall: Зависание файла
   compare_bytes: После {n} байт
@@ -1368,8 +1376,9 @@ ui:
   connection_hint: Отвечает ли сайт и защищено ли подключение
   content: Содержимое страницы
   image_dns: "Загрузка картинки с {host}"
-  image_dns_method: "В каждом из двух раундов проверяли до двух адресов на DNS. Время — медиана загрузки первых 16 КБ одной картинки без учёта поиска адреса."
+  image_dns_method: "Текущий DNS проверяли через систему, остальные — по HTTPS (DoH). Два раунда, до двух адресов на сервис в каждом. Время — медиана загрузки первых 16 КБ одной картинки без учёта поиска адреса."
   image_dns_neutral: "Данных для выбора другого DNS недостаточно. Пока оставь текущий."
+  image_dns_pair: "Текущий DNS дал разные адреса. С {res.image_ok_ip} начало картинки пришло оба раза, а с {res.image_failed_ip} обе попытки закончились сетевой ошибкой."
   image_dns_system: Текущий DNS
   image_dns_server: DNS-сервер
   image_dns_success: Успешно

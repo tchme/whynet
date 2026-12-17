@@ -104,8 +104,8 @@ diagnoses:
     advice: "Repeat the check on a different network, such as a mobile hotspot. If the file finishes there, show both reports to support after reviewing them."
   content_image_dns:
     title: "A different DNS service may help images load"
-    explain: "The browser couldn’t load an image from {res.image_host}. The first part arrived on {res.image_system} attempts with your current DNS and {res.image_alt_score} with {res.image_alt}."
-    advice: "Try {res.image_alt} as the primary DNS on your router or in Windows and check this site again. Keep your previous settings so you can restore them. WhyNet hasn’t changed anything."
+    explain: "An image from {res.image_host} was slow or failed to load. The first part arrived on {res.image_system} attempts with your current DNS and {res.image_alt_score} with {res.image_alt} over HTTPS."
+    advice: "Save your current settings. If you aren’t already using {res.image_alt} over HTTPS (DoH), try it and check the site again. Ordinary DNS queries may be redirected. WhyNet hasn’t changed anything."
   content_blocked:
     title: "The site opens, but some content is missing"
     explain: "The page is available. Some servers that supply images, video or scripts didn’t respond ({res.failed} out of {res.checked}). Affected servers include {res.failed_hosts}."
@@ -124,7 +124,7 @@ diagnoses:
     advice: "Open the page in a browser window and wait for content to appear. If it stays blank, repeat the check and compare the results."
   page_slow:
     title: "The page took a long time to appear"
-    explain: "The browser took {br.dom_s} s to display the page. It usually takes 1–5 s. The site itself responded."
+    explain: "The site responded, but the browser took {br.dom_s} s to prepare the page. Some content may have appeared earlier."
     advice: "Open Details to see which servers were slow or didn’t respond. If all sites are slow, check your internet speed."
   content_late_loss:
     title: "Packet loss may be delaying some content"
@@ -1151,9 +1151,13 @@ notes:
   - {fact: http.via_vpn=false, info: true, text: "The site sees this connection coming from {http.seen_country} (Cloudflare location {http.seen_colo}). The route appears direct."}
   - {fact: br.status=nav_failed, text: "The browser couldn’t open the page. Error: {br.error}."}
   - {fact: br.status=error, text: "The browser couldn’t start. Error: {br.error}."}
-  - {fact: br.loaded=false, text: "The page hadn’t appeared after {br.dom_s} s."}
+  - {fact: br.painted=true, info: true, text: "The first content appeared after {br.paint_s} s."}
+  - {fact: br.images=true, info: true, text: "The browser received images for {br.images_ok} of {br.images_total} requests."}
+  - {fact: br.image_time=true, info: true, text: "The last of these arrived {br.last_image_s} s after navigation started."}
+  - {fact: br.images_waiting=true, info: true, text: "At the end of the check, {br.images_pending} image requests to {br.images_pending_hosts} were still in progress."}
+  - {fact: br.loaded=false, text: "The browser hadn’t finished preparing the page after {br.dom_s} s."}
   - {fact: br.blank=true, text: "The page looked empty when the check ended."}
-  - {fact: br.slow_load=true, text: "It took {br.dom_s} s for the page to appear."}
+  - {fact: br.slow_load=true, text: "The browser took {br.dom_s} s to prepare the page."}
   - {fact: br.blocked_page=true, text: "The site showed “{br.page_title}” in a regular browser window."}
   - {fact: br.antibot=true, text: "The site turned away WhyNet’s automated browser. Try a regular browser window."}
   - {fact: br.problem=true, text: "{br.failed} of {br.requests} requests failed ({br.failed_hosts})."}
@@ -1245,7 +1249,11 @@ ui:
   compare_tcp: "TCP connection"
   compare_tls: "TLS handshake"
   compare_http: "HTTP status"
+  compare_paint: "First content"
   compare_load: "Page load"
+  compare_images: "Images received / requested"
+  compare_last_image: "All images loaded"
+  compare_images_incomplete: "Incomplete"
   compare_requests: "Failed / total requests"
   compare_stall: "Download stall"
   compare_bytes: "After {n} bytes"
@@ -1298,8 +1306,9 @@ ui:
   connection_hint: "Does the site respond over a secure connection?"
   content: "Page content"
   image_dns: "Image download from {host}"
-  image_dns_method: "Two rounds with up to two addresses per DNS service in each. Time is the median for the first 16 KB of the same image, excluding DNS lookup."
+  image_dns_method: "Your current DNS uses the system resolver. Alternatives use DNS over HTTPS (DoH). Two rounds with up to two addresses per service in each. Time is the median for the first 16 KB of the same image, excluding DNS lookup."
   image_dns_neutral: "There isn’t enough evidence to recommend a different DNS service. Keep your current one for now."
+  image_dns_pair: "Your current DNS returned different addresses. The first part of the image arrived both times from {res.image_ok_ip}. Both attempts with {res.image_failed_ip} failed on the network."
   image_dns_system: "Current DNS"
   image_dns_server: "DNS server"
   image_dns_success: "Successful"

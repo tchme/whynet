@@ -27,14 +27,25 @@ type BrowserResult struct {
 	Title        string              `json:"title,omitempty"` // the page title the browser ended on
 	text         string              // start of the page's visible text: matched against markers, never reported (may be personal)
 	Visible      bool                `json:"visible,omitempty"`
-	Blank        bool                `json:"blank,omitempty"`   // observed in a rendered HTML document, never inferred from a missing measurement
-	DomMs        int64               `json:"dom_ms,omitempty"`  // navigation to "page parsed and shown"; 0: never
-	LoadMs       int64               `json:"load_ms,omitempty"` // navigation to the load event; 0: never
+	Blank        bool                `json:"blank,omitempty"`    // observed in a rendered HTML document, never inferred from a missing measurement
+	DomMs        int64               `json:"dom_ms,omitempty"`   // navigation to DOMContentLoaded; 0: not observed
+	PaintMs      int64               `json:"paint_ms,omitempty"` // first contentful paint, when reported
+	LoadMs       int64               `json:"load_ms,omitempty"`  // navigation to the load event; 0: never
 	Requests     int                 `json:"requests"`
 	Failed       int                 `json:"failed"`
+	Images       *ImageProgress      `json:"images,omitempty"`
 	Hosts        []*BrowserHost      `json:"hosts,omitempty"`
 	Slow         []*SlowFile         `json:"slow,omitempty"` // failed first, then the slowest
 	files        map[string]fileSeen // by address without the query: for comparing with the person's own browser
+}
+
+// ImageProgress is also used in repeat comparisons. Keep it numeric so
+// optional history contains no image URLs or server addresses.
+type ImageProgress struct {
+	Total    int   `json:"total"`
+	Received int   `json:"received"`
+	Pending  int   `json:"pending,omitempty"`
+	LastMs   int64 `json:"last_ms,omitempty"`
 }
 
 type fileSeen struct {
@@ -60,15 +71,19 @@ type SlowFile struct {
 
 // BrowserHost sums up the requests to one server.
 type BrowserHost struct {
-	Host      string         `json:"host"`
-	Requests  int            `json:"requests"`
-	Failed    int            `json:"failed"`
-	Errors    map[string]int `json:"errors,omitempty"` // Chromium error text -> count
-	Bytes     int64          `json:"bytes"`
-	SlowestMs int64          `json:"slowest_ms"`
-	KBps      int64          `json:"kbps,omitempty"` // over requests big enough to judge speed
-	Types     []string       `json:"types,omitempty"`
-	Sample    string         `json:"sample,omitempty"` // a failed URL without its query
+	Host          string         `json:"host"`
+	Requests      int            `json:"requests"`
+	Failed        int            `json:"failed"`
+	Images        int            `json:"images,omitempty"` // image requests, excluding cancellations
+	ImagesOK      int            `json:"images_ok,omitempty"`
+	ImagesPending int            `json:"images_pending,omitempty"` // still open, not classified as a timeout
+	LastImageMs   int64          `json:"last_image_ms,omitempty"`  // last successful image from the first request
+	Errors        map[string]int `json:"errors,omitempty"`         // Chromium error text -> count
+	Bytes         int64          `json:"bytes"`
+	SlowestMs     int64          `json:"slowest_ms"`
+	KBps          int64          `json:"kbps,omitempty"` // over requests big enough to judge speed
+	Types         []string       `json:"types,omitempty"`
+	Sample        string         `json:"sample,omitempty"` // a failed URL without its query
 }
 
 const (
@@ -138,7 +153,10 @@ func (p *prober) browser(s *Step) {
 	// Pick retry candidates before cutting the table. A row of failed thumbnails
 	// must not hide an unfinished script from the sample check.
 	for _, f := range r.Slow {
-		if p.image == nil && !r.files[f.URL].complete && imageCandidate(f) && len(hostsLines(p.hosts, f.Host)) == 0 {
+		// A later successful retry supersedes a failure. A successful but
+		// slow request can supply its own timing evidence.
+		recovered := (f.Error != "" || f.Unfinished) && r.files[f.URL].complete
+		if p.image == nil && !recovered && imageCandidate(f) && len(hostsLines(p.hosts, f.Host)) == 0 {
 			p.image = f
 		}
 		if f.Host == p.host && f.Unfinished && f.Kind != "media" && (f.Error == "" || f.Error == hungError) {
@@ -149,9 +167,12 @@ func (p *prober) browser(s *Step) {
 		}
 	}
 	r.Slow = r.Slow[:min(len(r.Slow), maxSlow)]
-	s.Evidence["browser"] = r
 	p.browserHosts = r.Hosts
 	s.Facts["br.requests"] = strconv.Itoa(r.Requests)
+	if !r.Visible {
+		r.imageFacts(s, p.env.Markers)
+	}
+	s.Evidence["browser"] = r
 	if r.Blank && !r.Visible {
 		s.Facts["br.blank"] = "true"
 		s.Status = "warn"
@@ -241,6 +262,46 @@ func (p *prober) browser(s *Step) {
 		s.Facts["br.failed_hosts"] = shortList(failed)
 		s.Facts["br.worst"] = worst
 		s.Status = "warn"
+	}
+}
+
+// Count completed requests, not decoded pixels or images not yet requested.
+// The visible mode may span many pages and has no single navigation clock.
+func (r *BrowserResult) imageFacts(s *Step, markers Markers) {
+	seconds := func(ms int64) string { return strconv.FormatFloat(float64(ms)/1000, 'f', 1, 64) }
+	if r.PaintMs > 0 {
+		s.Facts["br.painted"] = "true"
+		s.Facts["br.paint_s"] = seconds(r.PaintMs)
+	}
+	var total, received, pending int
+	var last int64
+	var hosts []string
+	for _, h := range r.Hosts {
+		if h.Images == 0 || markers.IsAd(h.Host) {
+			continue
+		}
+		total += h.Images
+		received += h.ImagesOK
+		last = max(last, h.LastImageMs)
+		if h.ImagesPending > 0 {
+			pending += h.ImagesPending
+			hosts = append(hosts, h.Host)
+		}
+	}
+	if total > 0 {
+		r.Images = &ImageProgress{Total: total, Received: received, Pending: pending, LastMs: last}
+		s.Facts["br.images"] = "true"
+		s.Facts["br.images_total"] = strconv.Itoa(total)
+		s.Facts["br.images_ok"] = strconv.Itoa(received)
+		if last > 0 {
+			s.Facts["br.image_time"] = "true"
+			s.Facts["br.last_image_s"] = seconds(last)
+		}
+		if pending > 0 {
+			s.Facts["br.images_waiting"] = "true"
+			s.Facts["br.images_pending"] = strconv.Itoa(pending)
+			s.Facts["br.images_pending_hosts"] = shortList(hosts)
+		}
 	}
 }
 
@@ -464,10 +525,36 @@ func (a *cdpAgg) inflight() int {
 	return n
 }
 
+// A batch of lazy images can start just after load. Three quiet seconds
+// with images still open are not an idle page. Keep the existing hard cap.
+func (a *cdpAgg) settled(quiet, sinceLoad time.Duration) bool {
+	if sinceLoad > afterLoad {
+		return true
+	}
+	if quiet <= time.Second {
+		return false
+	}
+	if quiet <= 3*time.Second {
+		return a.inflight() == 0
+	}
+	for _, r := range a.reqs {
+		if !r.done && r.kind == "image" {
+			return false
+		}
+	}
+	return true
+}
+
 func (a *cdpAgg) result() BrowserResult {
 	res := BrowserResult{Status: "ok", files: map[string]fileSeen{}}
 	byHost := map[string]*BrowserHost{}
 	bigBytes, bigSecs := map[string]int64{}, map[string]float64{}
+	var first float64
+	for i, id := range a.order {
+		if start := a.reqs[id].start; i == 0 || start < first {
+			first = start
+		}
+	}
 	for _, id := range a.order {
 		r := a.reqs[id]
 		if !r.done && !r.responded && a.lastTs-r.start > hungAfter && slices.Contains(hangKinds, r.kind) {
@@ -481,6 +568,18 @@ func (a *cdpAgg) result() BrowserResult {
 		}
 		h.Requests++
 		res.Requests++
+		if r.kind == "image" && !r.aborted {
+			h.Images++
+			if r.failed == "" {
+				switch {
+				case !r.done:
+					h.ImagesPending++
+				case r.status >= 200 && r.status < 300 || r.status == 304:
+					h.ImagesOK++
+					h.LastImageMs = max(h.LastImageMs, int64((r.end-first)*1000))
+				}
+			}
+		}
 		if !r.aborted {
 			end := r.end
 			if !r.done {
@@ -524,7 +623,7 @@ func (a *cdpAgg) result() BrowserResult {
 		}
 	}
 	slices.SortStableFunc(res.Hosts, func(x, y *BrowserHost) int { return y.Failed - x.Failed })
-	res.Slow = a.slow()
+	res.Slow = a.slow(first)
 	return res
 }
 
@@ -533,11 +632,7 @@ var lateKinds = []string{"image", "script", "style", "font", "media"}
 
 // slow lists the files that failed, never answered or took lateAfter or longer, failed first.
 // Call it after result() has marked the hung requests.
-func (a *cdpAgg) slow() []*SlowFile {
-	if len(a.order) == 0 {
-		return nil
-	}
-	first := a.reqs[a.order[0]].start
+func (a *cdpAgg) slow(first float64) []*SlowFile {
 	// HTTP/2 sends every file of a server over one connection: the files queued behind
 	// a connect that took seconds show the wait as "queue". Blame the server's slowest connect.
 	type phase struct {
@@ -546,7 +641,6 @@ func (a *cdpAgg) slow() []*SlowFile {
 	}
 	slowNet := map[string]phase{}
 	for _, r := range a.reqs {
-		first = min(first, r.start)
 		ph := r.phases(r.end)
 		for _, k := range []string{"dns", "connect", "tls"} {
 			if ph[k] > slowNet[r.host].ms {
@@ -809,7 +903,7 @@ loop:
 		case <-quiet.C:
 			// Done once the page has loaded and the network is quiet, or 5 s after load:
 			// counters and ads keep a page "loading" forever.
-			if loaded && (agg.inflight() == 0 && time.Since(lastEvent) > time.Second || time.Since(lastEvent) > 3*time.Second || time.Since(loadedAt) > afterLoad) {
+			if loaded && agg.settled(time.Since(lastEvent), time.Since(loadedAt)) {
 				break loop
 			}
 			// A hung request (a blocked server) holds back the load event; the page itself is long parsed.
@@ -830,11 +924,17 @@ loop:
 			location.protocol === "https:" && document.readyState !== "loading" &&
 			!text.trim() && !body.querySelector("img,svg,video,audio,canvas,iframe,object,embed,form,input,button,textarea,select") &&
 			getComputedStyle(body).backgroundImage === "none" && getComputedStyle(document.documentElement).backgroundImage === "none";
-		return {title:document.title, text:text.slice(0,3000), blank};
+		let paintMs = 0;
+		try {
+			const entry = performance.getEntriesByName("first-contentful-paint", "paint")[0];
+			if (entry) paintMs = Math.round(entry.startTime);
+		} catch {}
+		return {title:document.title, text:text.slice(0,3000), blank, paintMs};
 	})()`
 	var page struct {
 		Title, Text string
 		Blank       bool
+		PaintMs     int64
 	}
 	if raw, err := call("Runtime.evaluate", map[string]any{"returnByValue": true, "expression": inspectPage}); err == nil {
 		var ev struct {
@@ -852,6 +952,9 @@ loop:
 	res = agg.result()
 	res.Browser = filepath.Base(exe)
 	res.Title, res.text, res.Blank = page.Title, page.Text, page.Blank
+	if page.PaintMs > 0 && page.PaintMs <= time.Since(navStart).Milliseconds() {
+		res.PaintMs = page.PaintMs
+	}
 	if !domAt.IsZero() {
 		res.DomMs = domAt.Sub(navStart).Milliseconds()
 	}

@@ -47,6 +47,11 @@ func TestImageDNSBrowser(t *testing.T) {
 		{pic, "GET", "net::ERR_NAME_NOT_RESOLVED", true},
 		{"https://img.example.com:443/a.webp", "GET", "net::ERR_TIMED_OUT", true},
 		{pic, "GET", "late", false},
+		{pic, "GET", "slow response", true},
+		{pic, "GET", "slow queue", false},
+		{pic, "GET", "large download", false},
+		{pic, "GET", "slow forbidden", false},
+		{pic + "?token=SECRET", "GET", "slow response", false},
 		{pic, "GET", "recovered", false},
 		{pic, "GET", "forbidden", false},
 		{pic, "GET", "net::ERR_ABORTED", false},
@@ -83,6 +88,18 @@ func TestImageDNSBrowser(t *testing.T) {
 				a.event("Network.responseReceived", fmt.Appendf(nil, `{"requestId":"1","response":{"status":%d},"timestamp":2}`, status))
 			case "late":
 				a.event("Network.loadingFinished", []byte(`{"requestId":"1","timestamp":7}`))
+			case "slow response", "slow queue", "large download", "slow forbidden":
+				queued, wait, status := 0, 3200, 200
+				switch tc.end {
+				case "slow queue":
+					queued, wait = 3200, 100
+				case "large download":
+					wait = 100
+				case "slow forbidden":
+					status = 403
+				}
+				a.event("Network.responseReceived", fmt.Appendf(nil, `{"requestId":"1","response":{"status":%d,"timing":{"requestTime":1,"proxyStart":-1,"dnsStart":-1,"connectStart":-1,"sendStart":%d,"sendEnd":%d,"receiveHeadersEnd":%d}},"timestamp":4.3}`, status, queued, queued, queued+wait))
+				a.event("Network.loadingFinished", []byte(`{"requestId":"1","timestamp":5}`))
 			case "recovered":
 				a.event("Network.loadingFailed", []byte(`{"requestId":"1","errorText":"net::ERR_TIMED_OUT","timestamp":5}`))
 				request("2")
@@ -200,6 +217,7 @@ func TestImageDNSFacts(t *testing.T) {
 	const a, b, c = "11.0.0.1", "11.0.0.2", "11.0.0.3"
 	missed, got, clean := rd(a, "timeout", 5000), rd(a, "ok", 350), rd(b, "ok", 50)
 	mixed := ImageDNSRound{DNS: "ok", IPs: []string{a, c}, Tries: []ImageTry{missed.Tries[0], rd(c, "ok", 8).Tries[0]}}
+	swapped := ImageDNSRound{DNS: "ok", IPs: []string{c, a}, Tries: []ImageTry{rd(c, "timeout", 5000).Tries[0], got.Tries[0]}}
 	noDNS := ImageDNSRound{DNS: "nxdomain"}
 	for _, tc := range []struct {
 		name               string
@@ -208,6 +226,7 @@ func TestImageDNSFacts(t *testing.T) {
 	}{
 		{"repeated misses", []ImageDNSRound{missed, missed}, []ImageDNSRound{clean, clean}, true, true},
 		{"some addresses work", []ImageDNSRound{mixed, mixed}, []ImageDNSRound{clean, clean}, true, true},
+		{"different address failed each time", []ImageDNSRound{mixed, swapped}, []ImageDNSRound{clean, clean}, true, true},
 		{"no address", []ImageDNSRound{noDNS, noDNS}, []ImageDNSRound{clean, clean}, true, true},
 		{"only speed differs", []ImageDNSRound{got, got}, []ImageDNSRound{clean, clean}, false, true},
 		{"once", []ImageDNSRound{missed, got}, []ImageDNSRound{clean, clean}, false, true},
@@ -225,6 +244,13 @@ func TestImageDNSFacts(t *testing.T) {
 			if (s.Facts["res.image_fail_both"] == "true") != tc.repeated || (s.Facts["res.image_alt_clean"] == "true") != tc.separate {
 				t.Errorf("facts %v", s.Facts)
 			}
+			if tc.name == "some addresses work" {
+				if s.Facts["res.image_ok_ip"] != c || s.Facts["res.image_failed_ip"] != a {
+					t.Errorf("consistent split missing: %v", s.Facts)
+				}
+			} else if s.Facts["res.image_ok_ip"] != "" || s.Facts["res.image_failed_ip"] != "" {
+				t.Errorf("unsupported split: %v", s.Facts)
+			}
 		})
 	}
 	s := Step{Facts: map[string]string{}, Evidence: map[string]any{}}
@@ -234,6 +260,43 @@ func TestImageDNSFacts(t *testing.T) {
 	imageDNSFacts(&s, "img.example.com", rows)
 	if rows[1].MedianMs != 175 || rows[2].MedianMs != 120 || s.Facts["res.image_alt"] != "Cloudflare (1.1.1.1)" {
 		t.Errorf("ranked by fastest single try: %v", s.Facts)
+	}
+}
+
+func TestImageFailureStages(t *testing.T) {
+	p := imageProber(t)
+	const ip = "11.0.0.2"
+	if got := p.imageTry(t.Context(), ip); got.FailedAt != "connect" || got.Result != "timeout" {
+		t.Fatal(got)
+	}
+	p.env.Dial = func(context.Context, string, string) (net.Conn, error) {
+		client, server := net.Pipe()
+		t.Cleanup(func() { server.Close() })
+		return client, nil
+	}
+	if got := p.imageTry(t.Context(), ip); got.FailedAt != "tls" || got.Result != "timeout" {
+		t.Fatal(got)
+	}
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/body.png" {
+			w.Header().Set("Content-Length", "200")
+			w.WriteHeader(200)
+			w.(http.Flusher).Flush()
+		}
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	p.env.Timeout = 500 * time.Millisecond
+	p.env.RootCAs = x509.NewCertPool()
+	p.env.RootCAs.AddCert(server.Certificate())
+	p.env.Dial = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+	}
+	for path, stage := range map[string]string{"headers.png": "wait", "body.png": "download"} {
+		p.image.URL = "https://example.com/" + path
+		if got := p.imageTry(t.Context(), ip); got.FailedAt != stage || got.Result != "timeout" {
+			t.Errorf("%s: %+v", path, got)
+		}
 	}
 }
 

@@ -79,7 +79,13 @@ whynet/
     browser.go             "browser" step: BrowserSession drives Edge/Chrome over the DevTools protocol
                            (x/net/websocket), fresh temp profile, no sign-in/sync; hidden and automatic, or
                            visible (BrowserOpts: Done, Progress) for the person; Network events -> per-server
-                           totals, errors, speed; DOMContentLoaded/load timing; page title+text for markers;
+                           totals, errors, speed, DOMContentLoaded/load timing, page title+text for markers.
+                           Automatic runs also report first contentful paint when observed, completed and
+                           pending image counts, and the last successful image time from the first request.
+                           Exclude cancelled requests, browser services and ads from the image summary.
+                           An open image keeps observation alive through the normal 5 s post-load budget.
+                           Repeat comparisons and opt-in history retain numeric timings and counts only.
+                           Compare image completion times only for runs where all counted requests succeeded.
                            per request DevTools' ResourceTiming split into phases (queue, dns, connect, tls,
                            wait, download) -> SlowFile list: failed, never answered, or 3 s+ (images, scripts,
                            styles, fonts; media only on failure), with the phase that took the time
@@ -95,15 +101,20 @@ whynet/
                            For the page host, reuse its IP and retry at most one unfinished static file
                            identified in both HTML and browser traffic. A confirmed partial stall counts
                            even when the browser loaded other files from that server.
-    image_dns.go           Concurrent part of "res" for one failed public HTTPS image GET observed by the browser.
-                           Compare system IPv4 DNS with ordinary DNS at Google, Cloudflare and Quad9 in two rounds.
+    image_dns.go           Concurrent part of "res" for one failed or slow public HTTPS image GET.
+                           Slow completed images need at least 3 s of measured DNS, connection, TLS and
+                           response wait combined. Exclude queue time and body size from this trigger.
+                           Compare system IPv4 DNS with Google, Cloudflare and Quad9 in two rounds.
                            Check up to two IPs per resolver per round, sharing one verified HTTPS range request
                            per unique address. Keep the original name and limit each read to 16 KiB.
                            Lookup, download and overall limits are 1.5 s, 5 s and 17 s. A cancelled round yields no advice.
                            Skip credentials, ads, local overrides, proxies and non-public addresses.
                            Only bare paths and paths with a single ten-digit t timestamp qualify. Strip the timestamp.
                            Raw image_sample identifies the tested file without its query. Raw image_dns records
-                           per-round addresses, codes, bytes and timings.
+                           per-round addresses, codes, bytes, timings and transport failure phases.
+    image_doh.go           Named alternatives use wire-format DoH over HTTPS with the service's name
+                           and a fixed destination IP. Verify the question and follow only its CNAME
+                           chain. No redirects, local resolution of the provider, or plaintext fallback.
     sites.go               RunSites: the popular sites check. One shared local step (the per-computer work: adapters,
                            processes, Cloudflare, clock), then Run for every site of markers' `popular` with that
                            local step swapped in (Local.forHost adds each site's hosts-file and zapret-list facts) and
