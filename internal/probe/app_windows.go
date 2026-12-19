@@ -240,11 +240,19 @@ func RecordApp(ctx context.Context, exe string, browsers []string, udp *UDPRecor
 	}
 	r := newRecorder()
 	r.start = start
-	worker := startActivity(start, exe, pids)
+	worker := startActivity(marks, exe, pids)
+	var ring watchTCP
 	sampled := false
 	finish := func() (AppRecording, error) {
 		end := time.Now()
 		bookmarks := marks.finish()
+		from, until := marks.bounds(end)
+		if !until.IsZero() && end.After(until) {
+			end = until
+		}
+		if marks.watch && len(bookmarks) > 0 {
+			bookmarks[0].AtS = sec(marks.trigger.Sub(from))
+		}
 		if udp != nil {
 			// ETW batches packets. Keep the last owners for any final pre-stop events.
 			udp.mu.Lock()
@@ -253,16 +261,28 @@ func RecordApp(ctx context.Context, exe string, browsers []string, udp *UDPRecor
 		}
 		activity := worker.finish(end)
 		activity.Marks = bookmarks
+		var servers []*AppServer
+		if marks.watch {
+			var partial bool
+			servers, sampled, partial = ring.result(from, end)
+			activity.Partial = activity.Partial || partial
+		} else {
+			servers = r.result(end)
+		}
 		if !sampled {
 			return AppRecording{}, ErrTCPTable
 		}
-		return AppRecording{Started: start, Duration: end.Sub(start), Servers: r.result(end), Activity: activity}, nil
+		return AppRecording{Started: from, Duration: end.Sub(from), Servers: servers, Activity: activity}, nil
 	}
 	tick := time.NewTicker(appPoll)
 	defer tick.Stop()
 	lastProcs, lastProgress := start, start
 	for {
 		now := time.Now()
+		from, until := marks.bounds(now)
+		if !until.IsZero() && !now.Before(until) {
+			return finish()
+		}
 		if now.Sub(lastProcs) >= appProcsEvery {
 			if p := programPIDs(exe, browsers); p != nil {
 				pids = p
@@ -273,7 +293,9 @@ func RecordApp(ctx context.Context, exe string, browsers []string, udp *UDPRecor
 			}
 			lastProcs = now
 		}
-		if rows, err := tcpTable(); err == nil {
+		if rows, err := tcpTable(); marks.watch {
+			ring.add(from, now, rows, pids, err != nil)
+		} else if err == nil {
 			sampled = true
 			r.add(now, rows, pids)
 		}

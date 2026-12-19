@@ -1,0 +1,37 @@
+# Controlled traffic uses two external controls. No verdict identifies a
+# responsible provider, proves saturation, or asks to change the router.
+- id: load_local
+  confidence: likely
+  when: {load.local_answers: true}
+
+- id: load_gateway
+  confidence: likely
+  when: {load.download: higher, load.download_router: higher}
+
+- id: load_gateway
+  confidence: likely
+  when: {load.upload: higher, load.upload_router: higher}
+
+- id: load_both
+  confidence: likely
+  when: {load.download: higher, load.upload: higher}
+
+- id: load_up
+  confidence: likely
+  when: {load.upload: higher}
+
+- id: load_down
+  confidence: likely
+  when: {load.download: higher}
+
+- id: load_loss
+  confidence: likely
+  when: {load.loss: true}
+
+- id: load_close
+  confidence: likely
+  when: {load.download: similar, load.upload: similar}
+
+- id: load_partial
+  confidence: likely
+  when: {}

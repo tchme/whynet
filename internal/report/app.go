@@ -70,6 +70,10 @@ func writeUDP(w func(string, ...any), t *locales.Texts, u probe.UDPRecording) {
 // never comes here), the recording, every server with what the program saw and what whynet found,
 // the raw data. With hide, the private values in res.Mask are replaced across the whole text.
 func AppMarkdown(res *probe.AppResult, v rules.Verdict, t *locales.Texts, hide bool) string {
+	return AppWithComparison(res, v, t, hide, nil)
+}
+
+func AppWithComparison(res *probe.AppResult, v rules.Verdict, t *locales.Texts, hide bool, previous *AppSummary) string {
 	facts := res.Facts()
 	d := t.AppDiagnoses[v.ID]
 	r, a := t.Report, t.App
@@ -85,6 +89,17 @@ func AppMarkdown(res *probe.AppResult, v rules.Verdict, t *locales.Texts, hide b
 	w("- %s: **%s** (%s). %s\n", r["verdict"], d.Title, t.Confidence[v.Confidence], locales.Fill(d.Explain, facts))
 	w("- %s: %s\n", t.UI["rules_name"], ruleLabel(t, v.Revision))
 	w("- %s: %s\n", r["advice"], locales.Fill(d.Advice, facts))
+	data := map[string]any{"verdict": v, "check": res}
+	if previous != nil {
+		c := CompareApp(*previous, SummarizeApp(res), t)
+		w("\n## %s\n\n", a["compare_title"])
+		w("| %s | %s | %s |\n|---|---|---|\n", t.UI["compare_metric"], a["cmp_normal"], a["cmp_slow"])
+		for _, row := range c.Rows {
+			w("| %s | %s | %s |\n", cell(row.Label), cell(row.Before), cell(row.After))
+		}
+		w("\n%s\n", c.Note)
+		data["previous"] = previous
+	}
 	writeActivity(w, t, res)
 	writeEnv(w, t, res.Steps, facts, hide)
 	writeSteps(w, t, res.Steps)
@@ -138,7 +153,7 @@ func AppMarkdown(res *probe.AppResult, v rules.Verdict, t *locales.Texts, hide b
 	}
 	writeUDP(w, t, res.UDP)
 
-	return finishReport(b.String(), r, map[string]any{"verdict": v, "check": res}, hide, res.Mask)
+	return finishReport(b.String(), r, data, hide, res.Mask)
 }
 
 func orDash(s string) string {

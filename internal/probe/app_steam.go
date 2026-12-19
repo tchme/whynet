@@ -77,6 +77,15 @@ func (r *steamReader) poll(at float64) {
 	}
 }
 
+func (r *steamReader) expire(from float64) {
+	st := &r.data
+	for _, times := range []*[]float64{&st.NetworkAtS, &st.TLSAtS, &st.DetailsAtS} {
+		for len(*times) > 0 && (*times)[0] < from {
+			*times = (*times)[1:]
+		}
+	}
+}
+
 func (l *steamLog) read(r *steamReader, at float64) bool {
 	f, err := r.root.Open(l.path)
 	if err != nil {

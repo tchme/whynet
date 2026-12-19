@@ -1,5 +1,12 @@
 # Diagnostics after 1.1
 
+## Steam picker missed games in lettered catalog shards
+
+- **Symptom** The first v42 picker path returned only part of the local catalog. Some games with cached images had no title or asset metadata.
+- **Cause** The shard suffix was treated as two decimal digits. Steam also writes hexadecimal names such as `appinfo_af.vdf`.
+- **Fix** Match exactly two hexadecimal digits and retain the limits on file count, size and parsing work. Use numeric cache directories as a fallback.
+- **Verification** `TestSteamCatalog` exercises a lettered shard, both supported versions and truncated input. A local scan found 2,552 catalog records across all shards, up from 978 with the decimal-only filter. A separate local recording decoded both the selected icon and background without writing the files.
+
 ## Steam and its library window appeared as separate programs
 
 - **Symptom** The picker listed `steam.exe` and `steamwebhelper.exe` separately. Selecting Steam missed connections from the library. A working storefront in a separate browser said nothing about delayed artwork in the client.

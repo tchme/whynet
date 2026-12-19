@@ -191,6 +191,26 @@ export namespace live {
 
 export namespace main {
 	
+	export class AppOptions {
+	    udp: boolean;
+	    compare: boolean;
+	    watch: boolean;
+	    gameId: string;
+	    online: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new AppOptions(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.udp = source["udp"];
+	        this.compare = source["compare"];
+	        this.watch = source["watch"];
+	        this.gameId = source["gameId"];
+	        this.online = source["online"];
+	    }
+	}
 	export class AppServerView {
 	    proto: string;
 	    label: string;
@@ -278,6 +298,8 @@ export namespace main {
 	    }
 	}
 	export class AppView {
+	    exe: string;
+	    comparison?: report.SiteComparison;
 	    program: string;
 	    summary: string;
 	    verdict: VerdictView;
@@ -293,6 +315,8 @@ export namespace main {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.exe = source["exe"];
+	        this.comparison = this.convertValues(source["comparison"], report.SiteComparison);
 	        this.program = source["program"];
 	        this.summary = source["summary"];
 	        this.verdict = this.convertValues(source["verdict"], VerdictView);
@@ -1012,6 +1036,7 @@ export namespace main {
 	    site?: CheckView;
 	    sites?: SitesView;
 	    live?: LiveView;
+	    load?: report.LoadView;
 	    program?: AppView;
 	    health?: HealthView;
 	
@@ -1025,6 +1050,7 @@ export namespace main {
 	        this.site = this.convertValues(source["site"], CheckView);
 	        this.sites = this.convertValues(source["sites"], SitesView);
 	        this.live = this.convertValues(source["live"], LiveView);
+	        this.load = this.convertValues(source["load"], report.LoadView);
 	        this.program = this.convertValues(source["program"], AppView);
 	        this.health = this.convertValues(source["health"], HealthView);
 	    }
@@ -1137,6 +1163,20 @@ export namespace probe {
 	        this.conns = source["conns"];
 	    }
 	}
+	export class SteamGame {
+	    id: string;
+	    name: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SteamGame(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	    }
+	}
 
 }
 
@@ -1178,7 +1218,26 @@ export namespace report {
 	        this.write = source["write"];
 	    }
 	}
+	export class SteamImageRow {
+	    label: string;
+	    local: string;
+	    timing: string;
+	    online: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SteamImageRow(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.label = source["label"];
+	        this.local = source["local"];
+	        this.timing = source["timing"];
+	        this.online = source["online"];
+	    }
+	}
 	export class AppObservations {
+	    artwork?: SteamImageRow[];
 	    modules: string;
 	    details: string[];
 	    marks: AppDelay[];
@@ -1190,6 +1249,7 @@ export namespace report {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.artwork = this.convertValues(source["artwork"], SteamImageRow);
 	        this.modules = source["modules"];
 	        this.details = source["details"];
 	        this.marks = this.convertValues(source["marks"], AppDelay);
@@ -1214,6 +1274,114 @@ export namespace report {
 		    return a;
 		}
 	}
+	export class LoadRow {
+	    name: string;
+	    info: string;
+	    pings: string[];
+	    warning: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new LoadRow(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.info = source["info"];
+	        this.pings = source["pings"];
+	        this.warning = source["warning"];
+	    }
+	}
+	export class LoadView {
+	    title: string;
+	    explain: string;
+	    advice: string;
+	    note: string;
+	    columns: string[];
+	    rows: LoadRow[];
+	
+	    static createFrom(source: any = {}) {
+	        return new LoadView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.title = source["title"];
+	        this.explain = source["explain"];
+	        this.advice = source["advice"];
+	        this.note = source["note"];
+	        this.columns = source["columns"];
+	        this.rows = this.convertValues(source["rows"], LoadRow);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class SiteRow {
+	    label: string;
+	    before: string;
+	    after: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SiteRow(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.label = source["label"];
+	        this.before = source["before"];
+	        this.after = source["after"];
+	    }
+	}
+	export class SiteComparison {
+	    rows: SiteRow[];
+	    note: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SiteComparison(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.rows = this.convertValues(source["rows"], SiteRow);
+	        this.note = source["note"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 
 }
 

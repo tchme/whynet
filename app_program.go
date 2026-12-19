@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -41,26 +42,29 @@ type AppServerView struct {
 
 // AppTick is the recording screen's state, sent once a second as "app-tick".
 type AppTick struct {
-	Seconds int             `json:"seconds"`
-	Conns   int             `json:"conns"`
-	Cut     int             `json:"cut"`
-	Stuck   int             `json:"stuck"`
-	UDP     bool            `json:"udp"` // UDP is being recorded
-	UDPSent int             `json:"udp_sent"`
-	UDPRecv int             `json:"udp_recv"`
-	Servers []AppServerView `json:"servers"` // TCP, then UDP
+	Remaining int             `json:"remaining"`
+	Seconds   int             `json:"seconds"`
+	Conns     int             `json:"conns"`
+	Cut       int             `json:"cut"`
+	Stuck     int             `json:"stuck"`
+	UDP       bool            `json:"udp"` // UDP is being recorded
+	UDPSent   int             `json:"udp_sent"`
+	UDPRecv   int             `json:"udp_recv"`
+	Servers   []AppServerView `json:"servers"` // TCP, then UDP
 }
 
 // AppView is a finished app check as the window shows it.
 type AppView struct {
-	Program  string                  `json:"program"`
-	Summary  string                  `json:"summary"`
-	Verdict  VerdictView             `json:"verdict"`
-	Steps    []StepView              `json:"steps"`
-	Servers  []AppServerView         `json:"servers"`
-	Zapret   bool                    `json:"zapret"`             // a zapret column is worth showing
-	UDPNote  string                  `json:"udp_note,omitempty"` // why UDP was not recorded when it was asked for
-	Activity *report.AppObservations `json:"activity,omitempty"`
+	Exe        string                  `json:"exe"`
+	Comparison *report.SiteComparison  `json:"comparison,omitempty"`
+	Program    string                  `json:"program"`
+	Summary    string                  `json:"summary"`
+	Verdict    VerdictView             `json:"verdict"`
+	Steps      []StepView              `json:"steps"`
+	Servers    []AppServerView         `json:"servers"`
+	Zapret     bool                    `json:"zapret"`             // a zapret column is worth showing
+	UDPNote    string                  `json:"udp_note,omitempty"` // why UDP was not recorded when it was asked for
+	Activity   *report.AppObservations `json:"activity,omitempty"`
 }
 
 // appTones colour the app verdicts; anything not listed is "bad".
@@ -69,7 +73,7 @@ var appTones = map[string]string{
 	"app_game_filter_none": "warn", "app_dpi_conflict": "warn", "app_dpi_not_listed": "warn", "app_dpi_fails": "warn", "unknown": "warn",
 	"app_no_traffic_any": "warn", "app_udp_freezes": "warn", "app_udp_ok": "ok",
 	"app_incomplete": "warn", "app_udp_partial": "warn",
-	"app_window_slow": "warn", "app_steam_web": "warn", "app_delay_unclear": "warn",
+	"app_window_slow": "warn", "app_steam_web": "warn", "app_delay_unclear": "warn", "app_steam_image": "warn", "app_steam_fetch": "warn",
 }
 
 // ListPrograms is the picker's list: programs with a window or with connections right now.
@@ -77,10 +81,21 @@ func (a *App) ListPrograms() ([]probe.Program, error) {
 	return probe.ListPrograms(a.markers.Browsers)
 }
 
+type AppOptions struct {
+	UDP     bool   `json:"udp"`
+	Compare bool   `json:"compare"`
+	Watch   bool   `json:"watch"`
+	GameID  string `json:"gameId"`
+	Online  bool   `json:"online"`
+}
+
+// SteamGames is called only after opting into the local game picker.
+func (a *App) SteamGames() []probe.SteamGame { return probe.SteamGames(a.ctx) }
+
 // RecordApp records the program's TCP connections (and with udp its UDP, after a UAC prompt) until
 // FinishApp (or 2 minutes), sending "app-tick" once a second, then checks its servers, sending each
 // step as "app-step". CancelApp ends it without a check: the result is then nil.
-func (a *App) RecordApp(exe string, udp bool) (*AppView, error) {
+func (a *App) RecordApp(exe string, opts AppOptions) (*AppView, error) {
 	tx := a.texts()
 	if !a.begin() {
 		return nil, errors.New(tx.UI["busy"])
@@ -98,27 +113,66 @@ func (a *App) RecordApp(exe string, udp bool) (*AppView, error) {
 		a.end()
 	}()
 
+	if opts.UDP && opts.Watch {
+		return nil, errors.New(tx.App["watch_tcp"])
+	}
+	if (opts.GameID != "" || opts.Online) && (!strings.EqualFold(exe, "steam.exe") || !probe.ValidSteamID(opts.GameID)) {
+		return nil, errors.New(tx.App["game_invalid"])
+	}
+	var previous *report.AppSummary
+	if opts.Compare {
+		a.mu.Lock()
+		if last := a.lastApp; last != nil && strings.EqualFold(exe, last.Exe) {
+			s := report.SummarizeApp(last)
+			previous = &s
+		}
+		a.mu.Unlock()
+		if previous == nil {
+			return nil, errors.New(tx.App["compare_missing"])
+		}
+	}
 	udpRes := probe.UDPRecording{State: "off"}
 	var udpRec *probe.UDPRecorder
 	stopUDP := func() probe.UDPRecording { return udpRes }
-	if udp {
+	if opts.UDP {
 		udpRec, stopUDP = probe.StartUDP() // waits for the UAC answer
 	}
 	if ctx.Err() != nil {
 		stopUDP()
 		return nil, nil
 	}
-	start := time.Now()
-	recCtx, stopRec := context.WithTimeout(ctx, appMaxRecord)
-	defer stopRec()
+	var selection *probe.SteamSelection
+	if opts.GameID != "" {
+		selection = probe.BeginSteamGame(ctx, opts.GameID)
+	}
+	if ctx.Err() != nil {
+		stopUDP()
+		return nil, nil
+	}
+	recCtx := ctx
 	marks := probe.NewAppMarks()
+	if opts.Watch {
+		marks = probe.NewWatchMarks()
+	} else {
+		var stopRec context.CancelFunc
+		recCtx, stopRec = context.WithTimeout(ctx, appMaxRecord)
+		defer stopRec()
+	}
+	start := time.Now()
 	a.mu.Lock()
 	a.appMarks = marks
 	a.mu.Unlock()
 	hot := live.ListenAppHotkey(a.MarkAppDelay)
 	runtime.EventsEmit(a.ctx, "app-ready")
+	show := func() {}
+	if opts.Watch {
+		show = a.recordInTray(tx.App["watch_tip"])
+	}
 	recording, err := probe.RecordApp(recCtx, exe, a.markers.Browsers, udpRec, marks, done, func(s []probe.AppServer) {
 		t := a.appTick(s, time.Since(start))
+		if opts.Watch {
+			t.Remaining = marks.Remaining()
+		}
 		if udpRec != nil {
 			t.UDP = true
 			for _, u := range udpRec.Snapshot() {
@@ -129,6 +183,7 @@ func (a *App) RecordApp(exe string, udp bool) (*AppView, error) {
 		runtime.EventsEmit(a.ctx, "app-tick", t)
 	})
 	hot.Close()
+	show()
 	a.mu.Lock()
 	a.appMarks = nil
 	a.mu.Unlock()
@@ -150,6 +205,9 @@ func (a *App) RecordApp(exe string, udp bool) (*AppView, error) {
 	runtime.EventsEmit(a.ctx, "app-checking")
 	checkCtx, cancelCheck := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancelCheck()
+	if opts.GameID != "" && recording.Activity != nil {
+		recording.Activity.Artwork = selection.Finish(checkCtx, opts.Online)
+	}
 	env := probe.DefaultEnv(a.markers)
 	env.Echo = live.Ping
 	res := recording.Check(checkCtx, env, exe, udpRes, probe.DNSCacheNames(), func(s probe.Step) {
@@ -160,9 +218,9 @@ func (a *App) RecordApp(exe string, udp bool) (*AppView, error) {
 	}
 	v := rules.Match(a.diagnoses.App, res.Facts())
 	a.mu.Lock()
-	a.lastApp, a.appVerdict = res, v
+	a.lastApp, a.appVerdict, a.prevApp = res, v, previous
 	a.mu.Unlock()
-	return a.appView(res, v), nil
+	return a.appView(res, v, previous), nil
 }
 
 // MarkAppDelay is shared by the button and Ctrl+Alt+L. A closed recording
@@ -209,7 +267,7 @@ func (a *App) appTick(servers []probe.AppServer, since time.Duration) AppTick {
 	return t
 }
 
-func (a *App) appView(res *probe.AppResult, v rules.Verdict) *AppView {
+func (a *App) appView(res *probe.AppResult, v rules.Verdict, previous *report.AppSummary) *AppView {
 	tx := a.texts()
 	facts := res.Facts()
 	d := tx.AppDiagnoses[v.ID]
@@ -221,6 +279,10 @@ func (a *App) appView(res *probe.AppResult, v rules.Verdict) *AppView {
 		ID: v.ID, Title: d.Title, Tone: tone, Confidence: tx.Confidence[v.Confidence],
 		Explain: locales.Fill(d.Explain, facts), Advice: locales.Fill(d.Advice, facts),
 	}}
+	view.Exe = res.Exe
+	if previous != nil {
+		view.Comparison = report.CompareApp(*previous, report.SummarizeApp(res), tx)
+	}
 	view.Activity = report.AppActivity(tx, res)
 	view.Summary = locales.Fill(tx.App["summary"], map[string]string{"seconds": strconv.Itoa(int(res.Seconds + 0.5)),
 		"conns": facts["app.conns"], "servers": facts["app.servers"], "checked": facts["app.checked"]})

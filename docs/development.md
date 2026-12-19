@@ -17,7 +17,7 @@ WebView2 ships with Windows 11. For local race tests, add the `bin` folder of an
 go test ./...                                # unit tests and the failure lab
 go test -race ./...                          # CI race check (requires a C compiler)
 go vet ./...
-node --test frontend/src/series.test.mjs frontend/src/appActivity.test.mjs  # charts and app activity
+node --test frontend/src/*.test.mjs           # charts, app activity, comparison and load controls
 npm --prefix frontend run build              # production frontend
 go run ./cmd/whynet-cli youtube.com          # progress + verdict
 go run ./cmd/whynet-cli -lang en example.org # English output for any mode, including saved reports
@@ -26,8 +26,11 @@ go run ./cmd/whynet-cli -save youtube.com    # also writes the AI report .md her
 go run ./cmd/whynet-cli -save -no-hide ...   # report without masking
 go run ./cmd/whynet-cli -no-browser ...      # skip the hidden Edge/Chrome step (faster)
 go run ./cmd/whynet-cli -live -for 1m [server]  # stability check: ping the chain for 1 minute (Ctrl+C ends early)
+go run ./cmd/whynet-cli -load 16                # starts a real download and upload, 16 MiB of test bodies plus overhead
 go run ./cmd/whynet-cli -app                    # app check: list running programs
 go run ./cmd/whynet-cli -app -for 20s discord   # record Discord's TCP connections 20 s, check its servers
+go run ./cmd/whynet-cli -app -watch steam       # TCP and app counters, Ctrl+Alt+L keeps up to 60 s before and 10 s after
+go run ./cmd/whynet-cli -app -steam-game 730 steam  # inspect the icon and background for this AppID locally
 go run ./cmd/whynet-cli -health                 # Windows network health: every finding (checks only)
 go run ./cmd/whynet-cli -sites [-json] [-save]  # popular sites: 12 built-in sites, one row each, then the overall verdict (Ctrl+C judges what was finished)
 wails dev                                    # app with live reload
@@ -37,6 +40,8 @@ wails build                                  # build/bin/whynet.exe
 The window: `wails build` regenerates `frontend/wailsjs/` (bindings to `app.go`, committed) and embeds `frontend/dist`. Without `wails` installed, `go run github.com/wailsapp/wails/v2/cmd/wails@v2.17.1 generate module` (the version in `go.mod`) regenerates just the bindings and opens no window; restore the files it rewrites only by line endings (`frontend/wailsjs/runtime`). Fonts come from the pinned `@fontsource/golos-text` and `@fontsource/jetbrains-mono` packages (OFL) and ship inside the exe, so the app needs no internet for them. npm 11 warns that esbuild's install script was not approved; the build works without it.
 
 Markdown reports are masked by default. `-no-hide` controls the Markdown written by `-save`. CLI `-json` always prints the collected result, including the original site input and HTTP redirect URLs, even when `-save` also writes a masked Markdown report.
+
+The [app check](appcheck.md#stage-4-intermittent-delays-230) accepts `-steam-online` only with `-steam-game ID`. It sends the AppID and up to two filenames to Steam. Neither value is stored in the measurements. The two-run comparison and tray icon are window features. CLI `-watch` stays in the console, excludes `-for` and `-udp` and stops on Ctrl+C or after the first mark. The [load check](stability.md#latency-under-load-230) accepts 16, 64 or 256 MiB. Unit tests use local HTTP servers.
 
 ## CI
 

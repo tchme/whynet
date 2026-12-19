@@ -16,7 +16,7 @@ import (
 	"whynet/internal/probe"
 )
 
-//go:embed diagnoses.yaml live.yaml app.yaml sites.yaml health.yaml markers.yaml ads.txt.gz
+//go:embed diagnoses.yaml live.yaml load.yaml app.yaml sites.yaml health.yaml markers.yaml ads.txt.gz
 var files embed.FS
 
 type Rule struct {
@@ -63,6 +63,9 @@ func Load() ([]Rule, probe.Markers, error) {
 // LoadLive reads the stability check's rules (live.yaml): kept apart so the site rules never
 // fire on a stability check's facts, nor the other way round.
 func LoadLive() ([]Rule, error) { return loadRules("live.yaml") }
+
+// LoadLatency is separate from the passive stability rules and rule packs.
+func LoadLatency() ([]Rule, error) { return loadRules("load.yaml") }
 
 // LoadApp reads the app check's rules (app.yaml), apart from the site's for the same reason.
 func LoadApp() ([]Rule, error) { return loadRules("app.yaml") }

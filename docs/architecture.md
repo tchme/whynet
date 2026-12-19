@@ -42,13 +42,15 @@ whynet/
                            then check again); HealthView: findings marked fixed/left after a batch, the next plan
   app_program.go           ListPrograms, RecordApp (app-ready after UAC, app-tick each second, app-checking then app-step),
                            MarkAppDelay (app-mark count from button or Ctrl+Alt+L), FinishApp, CancelApp,
-                           AppView with report.AppObservations and AppServerView
+                           SteamGames for the local picker, AppView with app observations and an optional comparison
+  app_tray_windows.go      notification icon and message-only window for a background recording
+  app_load.go              CheckLoad, CancelLoad, load-phase events and a result independent of the passive session
   app_sites.go             the popular sites check for the window (a button on the idle screen of "Сайт"): CheckSites
                            (emits "site-row" per finished site, 2 min limit), StopSites (keeps what was finished);
                            SitesView / SiteRowView; a row's words come from the ordinary site verdict (locales
                            `sites.row_<id>`, else the diagnosis title); the proxy note comes from the shared local step
   cmd/whynet-cli/          console front end: progress, verdict, -json, -save (AI report); live.go: -live [-for];
-                           app.go: -app [-for 30s] [program or PID] (no name: lists the programs);
+                           app.go: -app, -watch, -steam-game and -steam-online. load.go: -load 16|64|256
                            sites.go: -sites (every site's row as it ends, then the overall verdict; -json, -save)
   internal/probe/          the checks; Env holds everything external, tests swap it
     har.go                 ParseHAR: a HAR record down to address (no query), kind, status, error, phases, IP
@@ -132,6 +134,9 @@ whynet/
                            deltas. app_activity_windows.go samples in a separate worker with a bounded finish.
     app_disk_windows.go    physical read/write throughput across the PC, separate from process I/O
     app_steam.go           baseline offsets for WebHelper logs and bounded, read-only cache header sampling
+    app_watch.go           rolling TCP rows, process snapshots and timestamps relative to the retained window
+    steam_catalog.go       bounded v41 and v42 appinfo reader, picker names and asset references
+    steam_artwork.go       metadata before recording, file decode afterwards and opt-in Steam HTTPS checks
     app_udp.go             the app check's UDP: UDPRecorder (datagrams by server, freezes, no reply, stopped), the
                            udp step (names, owners, ICMP ping through Env.Echo), `app.udp*` facts
     app_windows.go         GetExtendedTcpTable (owner PID, IPv4+IPv6), the process snapshot and window titles,
@@ -157,6 +162,7 @@ whynet/
     hosts_fix_windows.go   verified hosts backup and atomic replacement
     undo_windows.go        the undo journal %LOCALAPPDATA%\whynet\health\undo.json (format, lock, synced write)
   internal/live/            the stability check (design: stability.md); Env holds everything external
+    load.go                separate capped transfers and ping sampling. load_facts.go compares medians and loss
     live.go                Link, Result and the types the window and the report read; the two control addresses
     session.go             Start: router (physical adapter's gateway), the node beyond it (first trace round),
                            the server; a tick every 500 ms pings every link at once; a trace round every 5 s;
@@ -170,12 +176,13 @@ whynet/
     env_windows.go         DefaultEnv: the real network
   internal/report/         the AI report (Markdown) and its file name; Version (a var, settable with -ldflags);
                            live.go: the stability report, link names and hop notes shared with the window;
-                           app.go: the app check's report (servers table); summary and steps writers shared;
+                           app.go, app_compare.go and steam_artwork.go: app report, comparison and selected image facts
+                           load.go: latency under load table and report
                            sites.go: the popular sites report (verdict, shared steps, one row per site, raw data of all)
   internal/update/         newest GitHub release (asset whynet.exe + its SHA-256 digest), version compare,
                            download verification, locked Windows replacement and launch, rollback on launch error
   rules/                   rules engine + data, embedded: diagnoses.yaml, live.yaml (stability verdicts,
-                           LoadLive), app.yaml (app check verdicts, LoadApp), health.yaml (health findings: every match,
+                           LoadLive), load.yaml (LoadLatency, built-in), app.yaml (LoadApp), health.yaml (health findings: every match,
                            LoadHealth + MatchAll), sites.yaml (the popular sites check's overall verdicts, LoadSites;
                            sites.go: JudgeSites gives every finished site its verdict by diagnoses.yaml and sums them up
                            into the `sites` step), markers.yaml (also the `popular` list), ads.txt.gz (76k ad
@@ -194,6 +201,9 @@ input -> probe.Target -> probe.Run(ctx, Env, onStep) -> Result{Steps[{facts, evi
       -> rules.Match(catalog.Site, Result.Facts()) -> Verdict{id, confidence, rule_revision?}
       -> CLI / UI text from locales by id ({fact} placeholders filled)
       -> report.Markdown(Result, Verdict, texts, hide) -> .md file
+
+load: budget -> live.RunLoad(ctx, Env, budget, onPhase) -> LoadResult{Phases, Facts}
+      -> rules.Match(LoadLatency rules, Facts) -> report.LoadTable / report.LoadMarkdown
 
 stability: target -> live.Start(ctx, Env, target, onUpdate) -> Session (ticks, trace rounds, lag marks)
       -> Session.Finish -> live.Result{Facts, Links, Trace, WiFi, Lags, Spikes, Buckets, Chart, Mask}
@@ -329,6 +339,9 @@ App check facts (`internal/probe/app_check.go`, steps record, names, check, udp 
 | `app.samples`, `app.marks`, `app.marked` | local sample and bookmark counts, true if the user marked any delay |
 | `app.window_checks`, `app.window_timeouts`, `app.window_slow` | completed window checks, 350 ms timeouts and repeated timeouts on one window within the relevant interval |
 | `app.web_error_near_mark` | a newly observed network or TLS error in a Steam WebHelper log near a mark |
+| `app.icon`, `app.hero` | final file states for the chosen game. Full timing, initial states and sizes live in `activity.artwork` |
+| `app.icon_remote`, `app.hero_remote` | outcome for a known Steam image when the server check was enabled |
+| `app.image_invalid` | at least one selected local image failed to decode |
 | `app.content`, `app.content_checked` | recognized non-ad TCP content servers and how many received a completed check |
 | `app.stuck`, `app.cut` | servers with connects that waited over 3 s / were reset within 2 s of opening (no closing state) |
 | `app.fakeip` | all, some, none: servers behind a fake-ip router |

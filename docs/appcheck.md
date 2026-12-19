@@ -132,6 +132,30 @@ At the end, sample JPEG signatures for icons and library backgrounds in up to ei
 
 Network findings and interrupted TCP checks take priority over a slow window or a nearby Steam error. Marks alone keep the cause unresolved. See [the rule order](diagnoses.md#app-check-verdicts) and [the Steam picker regression](bugs-diagnostics.md#steam-and-its-library-window-appeared-as-separate-programs).
 
+## Stage 4. Intermittent delays (2.3.0)
+
+### Two recordings
+
+The user explicitly chooses an ordinary recording as the reference and repeats an action in the same executable. A different game can be selected in Steam. Cancellation keeps the first run available. After a successful repeat, only a bounded summary of the reference survives alongside the current run. It excludes the first run's server list, paths, game identity and earlier comparisons. Changing language rebuilds the table from those values. No app history is written.
+
+The window and Markdown use the same table. Compare duration, TCP connections, largest observed wait, stalled attempts and cuts, WebHelper network errors, peak CPU and busiest thread, window responses and timeouts, steady UDP gaps when available and selected artwork when both runs include it. Percentages use one logical processor as 100%. A TCP wait starts with an observed connection attempt and ends on establishment, disappearance or recording end. A 250 ms poll often misses a fast handshake. A dash preserves missing data. Compare similar durations because counts and peaks depend on coverage.
+
+### Selected Steam artwork
+
+The local picker reads bounded binary KeyValues from v42 `appcache/appinfo/appinfo_XX.vdf` shards or v41 `appcache/appinfo.vdf`. The two-digit suffix is hexadecimal. Unknown formats fall back to numeric cache directories or manual AppID entry. See the [appinfo format reference](https://github.com/Matoking/protontricks/blob/master/src/protontricks/steam.py). Only the picker receives game titles and AppIDs.
+
+The probe checks the expected icon and library hero under the selected numeric directory. It takes metadata at start and reads files after recording, so a preflight decode cannot warm the cache. Ambiguous or truncated listings cannot establish a unique fallback file. JPEG and PNG decoding is limited to 8 MiB and 8.5 million pixels per file. A changing file, unsupported format, unreadable file and failed decode are distinct observations. Local decoding time cannot measure when Steam displayed an image.
+
+The separate online option permits up to two anonymous HTTPS GETs to `cdn.cloudflare.steamstatic.com` and `shared.fastly.steamstatic.com`. The request paths contain the selected AppID and validated asset names. No cookies, user URLs or redirects are used. Timeout is 5 seconds per file. The result contains status, elapsed time and the decode outcome. A separate server request may use a different CDN route from the client. No title, AppID, path, filename, image bytes or URL from this check enters the report or CLI JSON.
+
+### Background capture
+
+The window hides only after [Shell_NotifyIconW](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shell_notifyiconw) accepts the tray icon. Clicking the icon or losing it restores the window without ending the recording. The console stays visible. Neither mode takes screenshots. Regular recordings retain the two-minute limit and optional elevated UDP helper. Background mode uses unprivileged TCP and app measurements only.
+
+Keep the last 60 seconds of app-owned TCP frames (at most 512 rows per poll), local counter snapshots and Steam events. The first Ctrl+Alt+L or button mark pins the left edge and sets the end 10 seconds later. Manual stop keeps the available interval. Cancel discards it. Rebuild peaks, deltas and relative timestamps inside the retained interval. Ignore missing TCP frames when determining whether a socket disappeared. Treat sockets established at the left edge as having unknown age. If selected, the artwork metadata baseline refers to the start of monitoring.
+
+Tests include `TestWatchWindow`, `TestWatchTCP`, `TestWatchRebaseCounters`, `TestTrayNotification`, `TestAppComparison`, `TestSteamCatalog`, `TestSteamSelectedArtwork` and `TestSteamCDN`.
+
 ## Constraints
 
 - Windows 10 and 11, no admin rights for TCP (UDP asks for them), no new dependencies: `GetExtendedTcpTable` (`iphlpapi`), `DnsGetCacheDataTable` (`dnsapi`), process names through the snapshot `dpi_windows.go` already uses.

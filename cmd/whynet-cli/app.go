@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"time"
 
 	"whynet/internal/live"
@@ -18,10 +19,16 @@ import (
 	"whynet/rules"
 )
 
+type appCapture struct {
+	watch  bool
+	game   string
+	online bool
+}
+
 // runApp is the app check from the console: pick the program by name or PID, record its TCP
 // connections (and with withUDP its UDP, admin rights) for dur (Ctrl+C ends early), check its
 // servers, print the verdict.
-func runApp(target string, dur time.Duration, withUDP, asJSON, save, hide bool) error {
+func runApp(target string, dur time.Duration, withUDP, asJSON, save, hide bool, opts appCapture) error {
 	store, markers, err := rulepack.Open()
 	if err != nil {
 		return err
@@ -60,20 +67,37 @@ func runApp(target string, dur time.Duration, withUDP, asJSON, save, hide bool) 
 
 	stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
+	var selection *probe.SteamSelection
+	if opts.game != "" {
+		if !strings.EqualFold(prog.Exe, "steam.exe") || !probe.ValidSteamID(opts.game) {
+			return errors.New(t.App["game_invalid"])
+		}
+		selection = probe.BeginSteamGame(stop, opts.game)
+	}
 	udp := probe.UDPRecording{State: "off"}
 	var udpRec *probe.UDPRecorder
 	stopUDP := func() probe.UDPRecording { return udp }
 	if withUDP {
 		udpRec, stopUDP = probe.StartUDP()
 	}
-	ctx, cancelRec := context.WithTimeout(stop, dur)
-	defer cancelRec()
-	if !asJSON {
+	ctx := stop
+	marks := probe.NewAppMarks()
+	if opts.watch {
+		marks = probe.NewWatchMarks()
+		if !asJSON {
+			fmt.Println(t.App["watch_pending"], "Ctrl+Alt+L")
+		}
+	} else {
+		var cancelRec context.CancelFunc
+		ctx, cancelRec = context.WithTimeout(stop, dur)
+		defer cancelRec()
+	}
+	if !asJSON && !opts.watch {
 		fmt.Println(locales.Fill(t.App["recording"], map[string]string{"name": prog.Name, "seconds": strconv.Itoa(int(dur.Seconds()))}))
 	}
 	start := time.Now()
 	progress := func(s []probe.AppServer) {
-		if asJSON {
+		if asJSON || opts.watch {
 			return
 		}
 		conns, cut, stuck := 0, 0, 0
@@ -84,7 +108,6 @@ func runApp(target string, dur time.Duration, withUDP, asJSON, save, hide bool) 
 		fmt.Println(locales.Fill(t.App["progress"], map[string]string{"time": fmt.Sprintf("%d:%02d", secs/60, secs%60),
 			"servers": strconv.Itoa(len(s)), "conns": strconv.Itoa(conns), "cut": strconv.Itoa(cut), "stuck": strconv.Itoa(stuck)}))
 	}
-	marks := probe.NewAppMarks()
 	hot := live.ListenAppHotkey(func() {
 		if n := marks.Mark(); n > 0 && !asJSON {
 			fmt.Println(locales.Fill(t.App["mark_count"], map[string]string{"n": strconv.Itoa(n)}))
@@ -112,6 +135,9 @@ func runApp(target string, dur time.Duration, withUDP, asJSON, save, hide bool) 
 			fmt.Printf("%s %s%s\n", t.Status[s.Status], t.Steps[s.ID].Name, report.StepTime(t, s))
 		}
 	}
+	if opts.game != "" && recording.Activity != nil {
+		recording.Activity.Artwork = selection.Finish(checkCtx, opts.online)
+	}
 	res := recording.Check(checkCtx, env, prog.Exe, udp, probe.DNSCacheNames(), onStep)
 	v := rules.Match(rs, res.Facts())
 
@@ -132,6 +158,9 @@ func runApp(target string, dur time.Duration, withUDP, asJSON, save, hide bool) 
 			}
 			for _, line := range v.Details {
 				fmt.Println(line)
+			}
+			for _, x := range v.Artwork {
+				fmt.Println(x.Label, x.Local, x.Timing, x.Online)
 			}
 			if len(v.Marks) > 0 {
 				fmt.Println(t.App["delay_range"])

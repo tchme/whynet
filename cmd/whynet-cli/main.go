@@ -39,13 +39,28 @@ func main() {
 	noBrowser := flag.Bool("no-browser", false, "skip loading the page in a hidden Edge/Chrome")
 	stability := flag.Bool("live", false, "stability check: ping the chain (router, ISP, internet, server) while you play")
 	app := flag.Bool("app", false, "app check: record a running program's TCP connections and check its servers (no name: list programs)")
+	load := flag.Int("load", 0, "latency under load: total test data in MiB (16, 64 or 256), downloads and uploads via speed.cloudflare.com")
+	watch := flag.Bool("watch", false, "with -app: retain the last minute until Ctrl+Alt+L, then ten seconds more (TCP only)")
+	game := flag.String("steam-game", "", "with -app steam: check the cached icon and background of this AppID")
+	online := flag.Bool("steam-online", false, "with -steam-game: also request those two images from Steam")
 	udp := flag.Bool("udp", false, "with -app: record its UDP too (games, voice); asks for admin rights")
 	frames := flag.Bool("frames", false, "with -live: record the game's frames too (stalls: is it the computer?); asks for admin rights")
 	sites := flag.Bool("sites", false, "popular sites check: is the whole internet down, a part of it, or one site (the list is built in)")
 	windowsHealth := flag.Bool("health", false, "Windows network health: check the PC's network setup (adapter, DNS, proxy, hosts, TCP, clock); checks only, fixing is in the window")
 	dur := flag.Duration("for", 2*time.Minute, "with -live: how long to record (Ctrl+C ends it early); at most 1h. With -app: 30s by default, at most 2m")
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "whynet-cli %s — why doesn't a site open?\n\nusage: whynet-cli [flags] <site>\n       whynet-cli -live [-frames] [-for 2m] [game server]\n       whynet-cli -app [-udp] [-for 30s] [program or PID]\n       whynet-cli -health\n       whynet-cli -sites\n\n", report.Version)
+		fmt.Fprintf(os.Stderr, `whynet-cli %s — why doesn't a site open?
+
+usage: whynet-cli [flags] <site>
+       whynet-cli -live [-frames] [-for 2m] [game server]
+       whynet-cli -load 16|64|256
+       whynet-cli -app [-udp] [-for 30s] [program or PID]
+       whynet-cli -app -watch <program or PID>
+       whynet-cli -app [-watch] -steam-game ID [-steam-online] steam
+       whynet-cli -health
+       whynet-cli -sites
+
+`, report.Version)
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -53,20 +68,28 @@ func main() {
 		fmt.Fprintln(os.Stderr, "whynet: -lang must be ru or en")
 		os.Exit(2)
 	}
-	durSet := false
-	flag.Visit(func(f *flag.Flag) { durSet = durSet || f.Name == "for" })
+	set := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	badApp := (*watch || set["steam-game"] || *online) && (!*app || flag.NArg() != 1 || *stability || *sites || *windowsHealth || *frames)
+	badLoad := set["load"] && (*app || *stability || *sites || *windowsHealth || *udp || *frames || set["for"] || flag.NArg() != 0)
+	if badLoad || badApp || (*watch && (*udp || set["for"])) || ((*online || set["steam-game"]) && *game == "") {
+		flag.Usage()
+		os.Exit(2)
+	}
 	var err error
 	switch {
+	case set["load"]:
+		err = runLoad(*load, *asJSON, *save, !*noHide)
 	case *sites && flag.NArg() == 0:
 		err = runSites(*asJSON, *save, !*noHide)
 	case *windowsHealth && flag.NArg() == 0:
 		err = runHealth(*asJSON, *save, !*noHide)
 	case *app && flag.NArg() <= 1:
 		d := 30 * time.Second
-		if durSet {
+		if set["for"] {
 			d = min(max(*dur, 5*time.Second), 2*time.Minute)
 		}
-		err = runApp(flag.Arg(0), d, *udp, *asJSON, *save, !*noHide)
+		err = runApp(flag.Arg(0), d, *udp, *asJSON, *save, !*noHide, appCapture{*watch, *game, *online})
 	case *stability && flag.NArg() <= 1:
 		err = runLive(flag.Arg(0), min(*dur, time.Hour), *frames, *asJSON, *save, !*noHide)
 	case !*stability && !*app && !*windowsHealth && !*sites && flag.NArg() == 1:

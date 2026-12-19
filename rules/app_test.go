@@ -30,6 +30,12 @@ func TestAppMatch(t *testing.T) {
 		want  string
 	}{
 		{base, "app_ok"},
+		{with("app.profile", "steam", "app.image_invalid", "true"), "app_steam_image"},
+		{with("app.profile", "steam", "app.image_invalid", "true", "app.lossy", "true"), "app_lossy"},
+		{with("app.profile", "steam", "app.icon", "missing", "app.icon_remote", "failed"), "app_steam_fetch"},
+		{with("app.profile", "steam", "app.hero", "missing", "app.hero_remote", "http"), "app_steam_fetch"},
+		{with("app.profile", "steam", "app.icon", "missing", "app.hero_remote", "http"), "app_ok"},
+		{with("app.profile", "steam", "app.hero", "missing", "app.hero_remote", "unknown", "app.marked", "true"), "app_delay_unclear"},
 		{with("app.marked", "true"), "app_delay_unclear"},
 		{with("app.window_slow", "true"), "app_window_slow"},
 		{with("app.window_slow", "true", "app.servers", "0", "app.checked", "0"), "app_window_slow"},

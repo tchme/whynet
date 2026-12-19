@@ -50,6 +50,7 @@ type tcpRow struct {
 // TCP states (MIB_TCP_STATE).
 const (
 	tcpListen   = 2
+	tcpSynSent  = 3
 	tcpEstab    = 5
 	tcpTimeWait = 11
 )
@@ -249,6 +250,9 @@ type AppServer struct {
 	Content bool          `json:"content,omitempty"` // name matches this program's content hosts
 	// LongestS: the longest connection, in seconds.
 	LongestS float64 `json:"longest_s"`
+	// Only a SYN observed in the TCP table provides a measured wait. An
+	// established connection on the first poll has an unknown handshake time.
+	WaitMs int64 `json:"max_observed_wait_ms,omitempty"`
 
 	// Filled after the recording.
 	Name     string `json:"name,omitempty"`
@@ -302,6 +306,7 @@ type conn struct {
 	srv          *AppServer
 	first, estab time.Time // first seen; first seen established
 	last         time.Time
+	synSent      bool // the first observation was an outbound connection attempt
 	closed       bool // seen in a closing state: ended by a handshake
 	done         bool
 }
@@ -334,7 +339,7 @@ func (r *recorder) add(now time.Time, rows []tcpRow, pids map[uint32]bool) {
 		key := [2]netip.AddrPort{row.Local, row.Remote}
 		c := r.conns[key]
 		if c == nil || c.done {
-			c = &conn{srv: r.server(row.Remote), first: now}
+			c = &conn{srv: r.server(row.Remote), first: now, synSent: row.State == tcpSynSent}
 			c.srv.Conns++
 			r.conns[key] = c
 		}
@@ -380,6 +385,9 @@ func (r *recorder) finish(c *conn, gone time.Time) {
 	waitEnd := c.estab
 	if waitEnd.IsZero() {
 		waitEnd = gone
+	}
+	if c.synSent {
+		s.WaitMs = max(s.WaitMs, waitEnd.Sub(c.first).Milliseconds())
 	}
 	if waitEnd.Sub(c.first) >= stuckAfter && len(s.Waits) < maxAppEvents {
 		s.Waits = append(s.Waits, AppInterval{FromS: sec(c.first.Add(stuckAfter).Sub(r.start)), ToS: sec(waitEnd.Sub(r.start))})

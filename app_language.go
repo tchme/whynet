@@ -17,12 +17,13 @@ func (a *App) texts() *locales.Texts {
 
 // LanguageView contains only presentations of results already held by this window.
 type LanguageView struct {
-	Info    InfoView    `json:"info"`
-	Site    *CheckView  `json:"site,omitempty"`
-	Sites   *SitesView  `json:"sites,omitempty"`
-	Live    *LiveView   `json:"live,omitempty"`
-	Program *AppView    `json:"program,omitempty"`
-	Health  *HealthView `json:"health,omitempty"`
+	Info    InfoView         `json:"info"`
+	Site    *CheckView       `json:"site,omitempty"`
+	Sites   *SitesView       `json:"sites,omitempty"`
+	Live    *LiveView        `json:"live,omitempty"`
+	Load    *report.LoadView `json:"load,omitempty"`
+	Program *AppView         `json:"program,omitempty"`
+	Health  *HealthView      `json:"health,omitempty"`
 }
 
 // SetLanguage never repeats a check, writes history or changes a repair plan.
@@ -63,8 +64,11 @@ func (a *App) SetLanguage(lang string) (*LanguageView, error) {
 	if a.lastLive != nil {
 		v.Live = a.liveView(a.lastLive, a.liveVerdict, a.prevLive)
 	}
+	if a.lastLoad != nil {
+		v.Load = report.LoadTable(a.lastLoad, a.loadVerdict, t)
+	}
 	if a.lastApp != nil {
-		v.Program = a.appView(a.lastApp, a.appVerdict)
+		v.Program = a.appView(a.lastApp, a.appVerdict, a.prevApp)
 	}
 	if a.health != nil {
 		v.Health = a.renderHealth(a.health)

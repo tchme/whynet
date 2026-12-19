@@ -22,8 +22,9 @@ type processCounters struct {
 }
 
 type counterSnapshot struct {
-	at    time.Time
-	procs map[counterID]*processCounters
+	at       time.Time
+	windowMs int64
+	procs    map[counterID]*processCounters
 }
 
 type appSampler struct {
@@ -56,6 +57,7 @@ func (s *appSampler) add(now counterSnapshot, window uintptr, state string, disk
 	}
 	elapsed := now.at.Sub(last.at)
 	x := AppSample{AtS: sec(now.at.Sub(s.start)), CPU: -1, Thread: -1, ReadBytes: -1, WriteBytes: -1, Disk: disk, Window: state}
+	x.WindowMs = now.windowMs
 	x.Repeated = state == "timeout" && window != 0 && s.timedOut == window && elapsed <= 2*time.Second
 	s.timedOut = 0
 	if state == "timeout" {

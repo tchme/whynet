@@ -92,6 +92,19 @@ Rules in `rules/live.yaml` (first match wins, nearest link first), texts under `
 | `live_route` | The route to the server or the server (likely) | the server (or its stand-in) unstable by itself | table, analysis |
 | `live_stable` | The network held | nothing else matched (always last) | table, analysis; live: the author's PC on cable, 40 s (2026-11-16) |
 
+## Latency under load verdicts
+
+The [controlled test](stability.md#latency-under-load-230) uses the embedded `rules/load.yaml`. See `TestLoadFacts` and `TestLoadRules`. All positive findings are qualified.
+
+| Verdict | Evidence |
+|---|---|
+| `load_local` | Both external baseline medians fall below 1 ms. The apparent replies may be local. |
+| `load_gateway` | Both external controls slow down by at least 25 ms and the router by at least 10 ms in the same phase. |
+| `load_both`, `load_up`, `load_down` | Both external controls slow down by at least 25 ms in both directions, on upload or on download respectively. |
+| `load_loss` | An external control with a usable baseline loses at least 20% of five or more requests under load. |
+| `load_close` | Both directions have sufficient data and neither external control increased by 25 ms. The test may have stopped before saturating the link. |
+| `load_partial` | Remaining cases, including conflicting controls, blocked transfers or insufficient duration. |
+
 ## App check verdicts
 
 Rules in `rules/app.yaml` (first match wins), texts under `app_diagnoses` in `locales/ru.yaml`, facts in [architecture.md](architecture.md). "Lab" = `rules/app_lab_test.go` (recorded servers against local servers), "table" = `rules/app_test.go`.
@@ -114,6 +127,8 @@ Rules in `rules/app.yaml` (first match wins), texts under `app_diagnoses` in `lo
 | `app_incomplete` | Some TCP checks did not finish | `app.incomplete=true` | lab with cancellation |
 | `app_window_slow` | The same visible window repeatedly missed a response deadline. Cause unresolved. | `app.window_slow=true`, limited to marked intervals when marks exist | table, `TestAppCountersAndWindow`, `TestAppActivityLab` |
 | `app_steam_web` | Steam logged a network or TLS error near a delay. The request is unknown. | `app.profile=steam` and `app.web_error_near_mark=true` | table, `TestSteamNewLinesOnly`, `TestAppActivityLab` |
+| `app_steam_image` | A selected local icon or background failed to decode. A file can still be downloading. | `app.profile=steam` and `app.image_invalid=true`. A missing file, unavailable server or unknown format alone cannot trigger this finding. | `TestSteamSelectedArtwork`, `TestAppMatch` |
+| `app_steam_fetch` | The selected icon or background was missing and a separate request for that asset failed. Steam may use another route. | `app.profile=steam`, local `missing` and corresponding remote `http`, `failed` or `invalid` for the same asset. | `TestSteamCDN`, `TestAppMatch` |
 | `app_no_traffic_any` | Neither TCP nor UDP went out while recording (UDP recorded) | `app.servers=0`, `app.udp=recorded`, `app.udp_servers=0` | table |
 | `app_no_traffic` | The program opened no TCP connection while recording (offline, waiting, or UDP only). UDP unavailable. | `app.servers=0`, `app.udp!=recorded` | table, lab |
 | `app_delay_unclear` | User marked a delay. No stronger finding explains it. | `app.marked=true` | table, `TestAppActivityLab`, live Steam with control marks |

@@ -26,13 +26,18 @@ type AppInterval struct {
 
 // AppMarks belongs to one recording. The shortcut and button share one clock and one count.
 type AppMarks struct {
-	mu     sync.Mutex
-	start  time.Time
-	times  []float64
-	closed bool
+	mu      sync.Mutex
+	start   time.Time
+	watch   bool
+	trigger time.Time
+	times   []float64
+	closed  bool
 }
 
 func NewAppMarks() *AppMarks { return &AppMarks{start: time.Now()} }
+
+// NewWatchMarks freezes the beginning of a rolling capture at the first mark.
+func NewWatchMarks() *AppMarks { return &AppMarks{start: time.Now(), watch: true} }
 
 func (m *AppMarks) Mark() int {
 	m.mu.Lock()
@@ -40,7 +45,14 @@ func (m *AppMarks) Mark() int {
 	if m.closed {
 		return 0
 	}
-	at := sec(time.Since(m.start))
+	now := time.Now()
+	if m.watch {
+		if !m.trigger.IsZero() {
+			return 0
+		}
+		m.trigger = now
+	}
+	at := sec(now.Sub(m.start))
 	if len(m.times) >= maxAppEvents || len(m.times) != 0 && at-m.times[len(m.times)-1] < 0.5 {
 		return 0
 	}
@@ -104,14 +116,16 @@ func contentHost(profile, name string) bool {
 // AppActivity contains only selected counters, known product labels and relative times.
 // Process numbers are local to the recording. No paths, window titles, log lines or game IDs.
 type AppActivity struct {
-	Profile   string         `json:"profile,omitempty"`
-	Samples   []AppSample    `json:"samples,omitempty"`
-	Processes []AppProcess   `json:"processes,omitempty"`
-	Scanned   int            `json:"modules_scanned"`
-	Modules   []string       `json:"modules,omitempty"`
-	Steam     *SteamActivity `json:"steam,omitempty"`
-	Marks     []AppMark      `json:"marks,omitempty"`
-	Partial   bool           `json:"partial,omitempty"`
+	Artwork    *SteamArtwork  `json:"artwork,omitempty"`
+	Background bool           `json:"background,omitempty"`
+	Profile    string         `json:"profile,omitempty"`
+	Samples    []AppSample    `json:"samples,omitempty"`
+	Processes  []AppProcess   `json:"processes,omitempty"`
+	Scanned    int            `json:"modules_scanned"`
+	Modules    []string       `json:"modules,omitempty"`
+	Steam      *SteamActivity `json:"steam,omitempty"`
+	Marks      []AppMark      `json:"marks,omitempty"`
+	Partial    bool           `json:"partial,omitempty"`
 }
 
 // CPU percentages use one logical processor as 100%. -1 means no comparable readings.
@@ -134,6 +148,7 @@ type AppSample struct {
 	WriteBytes    int64     `json:"write_bytes"`
 	Disk          *DiskRate `json:"pc_disk,omitempty"`
 	Window        string    `json:"window,omitempty"`           // ok, timeout, or unknown (empty)
+	WindowMs      int64     `json:"window_ms,omitempty"`        // successful WM_NULL reply, rounded up
 	Repeated      bool      `json:"repeated_timeout,omitempty"` // consecutive timeouts from the same window
 }
 
@@ -241,6 +256,22 @@ func activityFacts(s *Step, a *AppActivity, servers []*AppServer, udp UDPRecordi
 		return
 	}
 	a.correlate(servers, udp)
+	if x := a.Artwork; x != nil {
+		s.Facts["app.icon"] = x.Icon.State
+		s.Facts["app.hero"] = x.Hero.State
+		for key, result := range map[string]string{"app.icon_remote": x.Icon.Remote, "app.hero_remote": x.Hero.Remote} {
+			if result != "" {
+				s.Facts[key] = result
+			}
+			if result == "http" || result == "failed" || result == "invalid" {
+				s.Status = "warn"
+			}
+		}
+		if x.Icon.State == "invalid" || x.Hero.State == "invalid" {
+			s.Facts["app.image_invalid"] = "true"
+			s.Status = "warn"
+		}
+	}
 	s.Facts["app.samples"] = strconv.Itoa(len(a.Samples))
 	s.Facts["app.marks"] = strconv.Itoa(len(a.Marks))
 	if len(a.Marks) > 0 {

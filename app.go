@@ -57,12 +57,16 @@ type App struct {
 	lastLive    *live.Result
 	prevLive    *live.Result // the check "Проверить ещё раз и сравнить" compares with
 	liveVerdict rules.Verdict
+	loadCancel  context.CancelFunc
+	lastLoad    *live.LoadResult
+	loadVerdict rules.Verdict
 
 	appDone     chan struct{}      // closed by FinishApp to end a recording
 	appCancel   context.CancelFunc // CancelApp: end the recording without a check
 	appCanceled bool
 	appMarks    *probe.AppMarks // only while recording, after the UAC prompt
 	lastApp     *probe.AppResult
+	prevApp     *report.AppSummary
 	appVerdict  rules.Verdict
 
 	healthRules []rules.Rule
@@ -556,7 +560,9 @@ func (a *App) report(kind string, hide bool) (md, name string) {
 	case kind == "sites" && a.lastSites != nil:
 		return report.SitesMarkdown(a.lastSites, a.sitesVerdict, a.sitesVerdicts, tx, hide), report.SitesFileName(a.lastSites)
 	case kind == "app" && a.lastApp != nil:
-		return report.AppMarkdown(a.lastApp, a.appVerdict, tx, hide), report.AppFileName(a.lastApp)
+		return report.AppWithComparison(a.lastApp, a.appVerdict, tx, hide, a.prevApp), report.AppFileName(a.lastApp)
+	case kind == "load" && a.lastLoad != nil:
+		return report.LoadMarkdown(a.lastLoad, a.loadVerdict, tx, hide), report.LoadFileName(a.lastLoad)
 	case kind == "live" && a.lastLive != nil:
 		return report.LiveMarkdown(a.lastLive, a.liveVerdict, tx, hide, a.prevLive), report.LiveFileName(a.lastLive)
 	case kind == "site" && a.last != nil:

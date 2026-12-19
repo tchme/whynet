@@ -2,6 +2,7 @@ package probe
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -31,6 +32,8 @@ const (
 // The TCP loop never waits for a window, disk counter or file. The worker owns
 // its state until it sends the result, including on early stop or failed access.
 type activityWorker struct {
+	marks   *AppMarks
+	rolling atomic.Pointer[watchActivity]
 	pids    chan map[uint32]bool
 	stop    chan time.Time
 	result  chan *AppActivity
@@ -38,10 +41,10 @@ type activityWorker struct {
 	profile string
 }
 
-func startActivity(start time.Time, exe string, pids map[uint32]bool) *activityWorker {
-	w := &activityWorker{pids: make(chan map[uint32]bool, 1), stop: make(chan time.Time, 1),
+func startActivity(marks *AppMarks, exe string, pids map[uint32]bool) *activityWorker {
+	w := &activityWorker{marks: marks, pids: make(chan map[uint32]bool, 1), stop: make(chan time.Time, 1),
 		result: make(chan *AppActivity, 1), profile: appProfile(exe)}
-	go w.run(start, exe, pids)
+	go w.run(marks.start, exe, pids)
 	return w
 }
 
@@ -54,6 +57,19 @@ func (w *activityWorker) update(pids map[uint32]bool) {
 
 func (w *activityWorker) finish(end time.Time) *AppActivity {
 	w.stop <- end
+	if w.marks != nil && w.marks.watch {
+		from, _ := w.marks.bounds(end)
+		partial := false
+		select {
+		case out := <-w.result:
+			partial = out.Partial
+		case <-time.After(750 * time.Millisecond):
+			partial = true
+		}
+		a := w.rolling.Load().result(w.marks.start, from, end, w.profile)
+		a.Partial = a.Partial || partial
+		return a
+	}
 	select {
 	case a := <-w.result:
 		return a
@@ -82,6 +98,8 @@ func (w *activityWorker) checkpoint(data AppActivity) {
 
 func (w *activityWorker) run(start time.Time, exe string, pids map[uint32]bool) {
 	s := newAppSampler(start, exe)
+	var ring watchActivity
+	var lastScan time.Time
 	defer func() {
 		if recover() != nil {
 			s.data.Partial = true
@@ -114,21 +132,38 @@ func (w *activityWorker) run(start time.Time, exe string, pids map[uint32]bool) 
 		default:
 		}
 		now := time.Now()
-		if now.Sub(start) > 3*time.Minute {
+		if !w.marks.watch && now.Sub(start) > 3*time.Minute {
 			s.data.Partial = true
 			return
 		}
+		from, _ := w.marks.bounds(now)
+		if w.marks.watch && now.Sub(lastScan) >= 15*time.Second {
+			lastScan = now
+			s.scanned = map[counterID]bool{}
+			s.data.Modules = nil
+			s.data.Scanned = 0
+		}
 		if steam != nil {
+			if w.marks.watch {
+				steam.expire(sec(from.Sub(start)))
+			}
 			steam.poll(sec(now.Sub(start)))
 		}
 		readings := s.counters(exe, pids, now)
 		var hwnd uintptr
 		var state string
 		if !s.last.at.IsZero() {
-			hwnd, state = windowResponse(readings.procs)
+			hwnd, state, readings.windowMs = windowResponse(readings.procs)
 		}
-		s.add(readings, hwnd, state, disk.read())
-		w.checkpoint(s.data)
+		if w.marks.watch {
+			ring.add(from, watchReading{readings, hwnd, state, disk.read(), maps.Clone(s.scanned), slices.Clone(s.data.Modules), s.data.Partial})
+			s.data.Partial = false
+			s.last = readings
+			w.rolling.Store(ring.snapshot(s.data.Steam))
+		} else {
+			s.add(readings, hwnd, state, disk.read())
+			w.checkpoint(s.data)
+		}
 		select {
 		case end = <-w.stop:
 		case <-tick.C:
@@ -140,7 +175,11 @@ func (w *activityWorker) run(start time.Time, exe string, pids map[uint32]bool) 
 	}
 	if steam != nil {
 		steam.poll(sec(end.Sub(start)))
-		steam.sampleCache(start)
+		from, _ := w.marks.bounds(end)
+		steam.sampleCache(from)
+	}
+	if w.marks.watch {
+		w.rolling.Store(ring.snapshot(s.data.Steam))
 	}
 }
 
@@ -250,7 +289,7 @@ func readThread(p *processCounters, pid, tid uint32) {
 
 // Ask a single visible, non-minimized window to process WM_NULL. Access
 // denied, a gone window and an absent title are all unknown, never a timeout.
-func windowResponse(procs map[counterID]*processCounters) (uintptr, string) {
+func windowResponse(procs map[counterID]*processCounters) (uintptr, string, int64) {
 	owners := map[uint32]bool{}
 	for id := range procs {
 		owners[id.id] = true
@@ -272,18 +311,18 @@ func windowResponse(procs map[counterID]*processCounters) (uintptr, string) {
 		const flags = 0x0001 | 0x0020 // SMTO_BLOCK | SMTO_ERRORONEXIT
 		ok, _, err := messageTimeout.Call(uintptr(h), 0, 0, 0, flags, uintptr(windowWait/time.Millisecond), uintptr(unsafe.Pointer(&result)))
 		if ok != 0 {
-			return uintptr(h), "ok"
+			return uintptr(h), "ok", max(1, (time.Since(start) + time.Millisecond - 1).Milliseconds())
 		}
 		if err == windows.ERROR_TIMEOUT || err == windows.Errno(0) && time.Since(start) >= windowWait {
 			var current uint32
 			windows.GetWindowThreadProcessId(h, &current)
 			if current == pid {
-				return uintptr(h), "timeout"
+				return uintptr(h), "timeout", 0
 			}
 		}
-		return 0, ""
+		return 0, "", 0
 	}
-	return 0, ""
+	return 0, "", 0
 }
 
 func loadedModules(pid uint32, path string) ([]string, bool) {

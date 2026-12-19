@@ -13,10 +13,11 @@ import (
 // AppObservations is shared by the window, console and report. Keep only the
 // measurements in the JSON so a language change never needs another recording.
 type AppObservations struct {
-	Modules   string       `json:"modules"`
-	Details   []string     `json:"details"`
-	Marks     []AppDelay   `json:"marks"`
-	Processes []ProcessRow `json:"processes"`
+	Artwork   []SteamImageRow `json:"artwork,omitempty"`
+	Modules   string          `json:"modules"`
+	Details   []string        `json:"details"`
+	Marks     []AppDelay      `json:"marks"`
+	Processes []ProcessRow    `json:"processes"`
 }
 
 type AppDelay struct {
@@ -109,8 +110,12 @@ func AppActivity(t *locales.Texts, res *probe.AppResult) *AppObservations {
 		return nil
 	}
 	v := &AppObservations{}
+	v.Artwork = artworkRows(t, a.Artwork)
 	w, n := t.App, strconv.Itoa
 	add := func(s string) { v.Details = append(v.Details, s) }
+	if a.Background {
+		add(w["watch_saved"])
+	}
 	var peak *probe.DiskRate
 	checks, timeouts := 0, 0
 	for _, x := range a.Samples {
@@ -212,6 +217,12 @@ func writeActivity(w func(string, ...any), t *locales.Texts, res *probe.AppResul
 	}
 	for _, line := range v.Details {
 		w("- %s\n", line)
+	}
+	if len(v.Artwork) > 0 {
+		w("\n### %s\n\n%s\n\n", a["game_title"], a["game_note"])
+		for _, im := range v.Artwork {
+			w("- **%s** · %s. %s %s\n", im.Label, im.Local, im.Timing, im.Online)
+		}
 	}
 	if len(v.Marks) > 0 {
 		w("\n### %s\n\n%s\n\n", a["delay_title"], a["delay_range"])

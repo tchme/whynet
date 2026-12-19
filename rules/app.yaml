@@ -78,6 +78,20 @@
   confidence: likely
   when: {app.profile: steam, app.web_error_near_mark: true}
 
+# Report a decoder failure without inferring the cause of the original delay.
+- id: app_steam_image
+  confidence: likely
+  when: {app.profile: steam, app.image_invalid: true}
+
+# Require a missing local file and a failed independent fetch of that same asset.
+- id: app_steam_fetch
+  confidence: likely
+  when: {app.profile: steam, app.icon: missing, app.icon_remote: [http, failed, invalid]}
+
+- id: app_steam_fetch
+  confidence: likely
+  when: {app.profile: steam, app.hero: missing, app.hero_remote: [http, failed, invalid]}
+
 - id: app_no_traffic_any
   confidence: likely
   when: {app.servers: "0", app.udp: recorded, app.udp_servers: "0"}

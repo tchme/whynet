@@ -10,6 +10,7 @@ import (
 	"whynet/internal/health"
 	"whynet/internal/live"
 	"whynet/internal/probe"
+	"whynet/internal/report"
 	"whynet/internal/second"
 	"whynet/rules"
 )
@@ -42,9 +43,14 @@ func TestLanguageKeepsResultsAndHistory(t *testing.T) {
 	}
 	a.lastLive = &live.Result{Links: []live.LinkStats{{Link: live.Link{ID: live.Router}}}, Facts: map[string]string{"live.seconds": "120"}, Seconds: 120}
 	a.liveVerdict = rules.Verdict{ID: "live_stable", Confidence: "high"}
+	a.lastLoad = &live.LoadResult{Budget: 16, Phases: []live.LoadPhase{{Name: "idle", State: "ok"}, {Name: "download", State: "short", Bytes: 8 << 20}}}
+	a.loadVerdict = rules.Verdict{ID: "load_partial", Confidence: "likely"}
 	a.lastApp = &probe.AppResult{Result: probe.Result{Host: "fixture.exe"}, Activity: &probe.AppActivity{
+		Artwork: &probe.SteamArtwork{Icon: probe.SteamImage{Before: "missing", State: "ok"}, Hero: probe.SteamImage{Before: "unknown", State: "unknown"}},
 		Modules: []string{"Millennium"}, Marks: []probe.AppMark{{AtS: 12.4, CPU: 132, Thread: 91, ThreadNumber: 2, Samples: 1, WindowChecks: 1}},
 	}}
+	ref := report.SummarizeApp(a.lastApp)
+	a.prevApp = &ref
 	a.appVerdict = rules.Verdict{ID: "app_no_traffic", Confidence: "likely"}
 	a.lastSites = &probe.SitesResult{Sites: []probe.SiteCheck{{Host: last.Host, Zone: "world"}}, Result: probe.Result{Steps: []probe.Step{{ID: "local"}}}}
 	a.sitesVerdict = rules.Verdict{ID: "sites_ok", Confidence: "high"}
@@ -64,7 +70,11 @@ func TestLanguageKeepsResultsAndHistory(t *testing.T) {
 	if v := en.Program.Activity; v == nil || len(v.Marks) != 1 || v.Marks[0].Time != "00:12.4" || !strings.Contains(v.Marks[0].Load, "#2") || !strings.Contains(v.Modules, "Millennium") {
 		t.Fatal("translation lost app measurements")
 	}
-	for _, mode := range []string{"site", "sites", "app", "live", "health"} {
+	if en.Load == nil || en.Load.Title != a.texts().LoadDiagnoses["load_partial"].Title || len(en.Load.Rows) != 2 || !en.Load.Rows[1].Warning ||
+		en.Program.Comparison == nil || len(en.Program.Comparison.Rows) < 2 || en.Program.Activity.Artwork[0].Label != "Icon" {
+		t.Fatal("translation lost load, artwork or comparison")
+	}
+	for _, mode := range []string{"site", "sites", "app", "live", "load", "health"} {
 		md, err := a.Report(mode, true)
 		if err != nil || !strings.Contains(md, "Answer in English.") {
 			t.Errorf("%s report missing English prompt: %v", mode, err)
@@ -87,6 +97,10 @@ func TestLanguageKeepsResultsAndHistory(t *testing.T) {
 	}
 	if v := back.Program.Activity; v == nil || len(v.Marks) != 1 || v.Marks[0].Time != "00:12,4" || !strings.Contains(v.Marks[0].Load, "поток") {
 		t.Fatal("returning to Russian lost app measurements")
+	}
+	if back.Load == nil || back.Load.Title == en.Load.Title || !strings.Contains(back.Load.Rows[1].Info, "8,00") ||
+		back.Program.Comparison == nil || back.Program.Comparison.Rows[0].Label == en.Program.Comparison.Rows[0].Label || back.Program.Activity.Artwork[0].Label != "Иконка" {
+		t.Fatal("restoring language lost load, comparison or artwork")
 	}
 	a.lastLive = &live.Result{}
 	a.lastSites = &probe.SitesResult{}

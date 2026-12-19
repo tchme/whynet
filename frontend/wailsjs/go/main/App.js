@@ -10,6 +10,10 @@ export function CancelLive() {
   return window['go']['main']['App']['CancelLive']();
 }
 
+export function CancelLoad() {
+  return window['go']['main']['App']['CancelLoad']();
+}
+
 export function Check(arg1) {
   return window['go']['main']['App']['Check'](arg1);
 }
@@ -20,6 +24,10 @@ export function CheckHealth() {
 
 export function CheckInBrowser(arg1) {
   return window['go']['main']['App']['CheckInBrowser'](arg1);
+}
+
+export function CheckLoad(arg1) {
+  return window['go']['main']['App']['CheckLoad'](arg1);
 }
 
 export function CheckRuleUpdates() {
@@ -148,6 +156,10 @@ export function SetSiteHistory(arg1) {
 
 export function StartLive(arg1, arg2, arg3) {
   return window['go']['main']['App']['StartLive'](arg1, arg2, arg3);
+}
+
+export function SteamGames() {
+  return window['go']['main']['App']['SteamGames']();
 }
 
 export function StopSites() {
