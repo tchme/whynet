@@ -324,7 +324,11 @@ func TestRefusingServerIsNotInTheCommonFix(t *testing.T) {
 		mu.Unlock()
 		return probe.DoHAnswer{IPs: []string{"198.51.100.7"}}, nil
 	}
-	fixed, s := fixedLines(context.Background(), content.String(), lab.check(doh), t)
+	// This tests line selection across 60 local TLS handshakes. Under -race a
+	// batch can spend over a second waiting for the local server to run.
+	pc := lab.check(doh)
+	pc.Wait = 5 * time.Second
+	fixed, s := fixedLines(context.Background(), content.String(), pc, t)
 	if len(fixed) != 30 || slices.Contains(fixed, "203.0.113.9 login.game.example") {
 		t.Fatalf("the fix has %d lines: %q", len(fixed), fixed)
 	}

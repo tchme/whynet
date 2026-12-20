@@ -17,8 +17,19 @@ type toolResult struct {
 }
 
 func (a *App) CheckTool(o inspect.Options) (*report.ToolView, error) {
+	return a.checkOptions(o, inspect.Extras{})
+}
+
+func (a *App) CheckMonitor(o inspect.Options, traffic, events bool) (*report.ToolView, error) {
+	if o.Kind != "monitor" {
+		return nil, errors.New(a.texts().Tools["invalid"])
+	}
+	return a.checkOptions(o, inspect.Extras{Traffic: traffic, Events: events})
+}
+
+func (a *App) checkOptions(o inspect.Options, extra inspect.Extras) (*report.ToolView, error) {
 	return a.checkTool(o, func(ctx context.Context, done <-chan struct{}) *inspect.Result {
-		return inspect.Run(ctx, a.markers, o, done, func(p inspect.Progress) {
+		return inspect.RunWith(ctx, a.markers, o, extra, done, func(p inspect.Progress) {
 			runtime.EventsEmit(a.ctx, "tool-progress", p)
 		})
 	})

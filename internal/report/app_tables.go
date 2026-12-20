@@ -28,6 +28,10 @@ func appClock(t *locales.Texts, s float64) string {
 
 func steamTimeline(t *locales.Texts, a *probe.AppActivity) *AppTable {
 	tr := a.Timeline
+	lib := a.Library
+	if lib != nil {
+		tr = &probe.SteamTimeline{Events: lib.Events, TCPAtS: a.LibraryTCP}
+	}
 	if tr == nil {
 		return nil
 	}
@@ -41,7 +45,31 @@ func steamTimeline(t *locales.Texts, a *probe.AppActivity) *AppTable {
 	put := func(at float64, label string) { entries = append(entries, entry{at, label}) }
 	say := func(key string, vars map[string]string) { v.Summary = append(v.Summary, locales.Fill(w[key], vars)) }
 	seconds := func(x float64) string { return t.Decimal(fmt.Sprintf("%.1f", x)) }
+	if lib != nil {
+		v.Title = w["library"]
+		v.Note = w["library_note"]
+		if lib.Status == "failed" {
+			say("library_failed", nil)
+		} else {
+			say("library_summary", map[string]string{"n": strconv.Itoa(lib.Games), "count": strconv.Itoa(lib.Changes)})
+			if lib.Status == "partial" {
+				say("library_partial", nil)
+			}
+			switch {
+			case !lib.Selected:
+				say("library_choose", nil)
+			case len(lib.Events) == 0:
+				say("library_quiet", nil)
+			default:
+				say("library_selected", nil)
+			}
+		}
+	}
 	for i, m := range a.Marks {
+		if lib != nil {
+			put(m.AtS, t.Tools["ev_mark"])
+			continue
+		}
 		if i%2 == 0 {
 			put(m.AtS, w["timeline_open"])
 			continue
@@ -72,9 +100,9 @@ func steamTimeline(t *locales.Texts, a *probe.AppActivity) *AppTable {
 			}
 		}
 	}
-	if len(a.Marks) == 0 {
+	if lib == nil && len(a.Marks) == 0 {
 		say("timeline_empty", nil)
-	} else if len(a.Marks)%2 != 0 {
+	} else if lib == nil && len(a.Marks)%2 != 0 {
 		say("timeline_odd", nil)
 	}
 	if tr.Partial || a.Partial {

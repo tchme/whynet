@@ -45,7 +45,10 @@ whynet/
                            SteamGames for the local picker, AppView with app observations and an optional comparison
   app_tray_windows.go      notification icon and message-only window for a background recording
   app_load.go              CheckLoad, CancelLoad, load-phase events and a result independent of the passive session
-  app_tools.go             CheckTool, FinishMonitor and CancelTool. Separate latest result per tool
+  app_tools.go             CheckTool, CheckMonitor, FinishMonitor and CancelTool. Separate latest result per tool
+  app_library.go           SelectLibraryGame for a completed multi-game Steam recording
+  app_archive_windows.go   local Markdown files and two independent in-memory comparison slots
+  app_support.go           preview and save a support request with charts
   app_sites.go             the popular sites check for the window (a button on the idle screen of "Сайт"): CheckSites
                            (emits "site-row" per finished site, 2 min limit), StopSites (keeps what was finished);
                            SitesView / SiteRowView; a row's words come from the ordinary site verdict (locales
@@ -137,6 +140,8 @@ whynet/
     app_disk_windows.go    physical read/write throughput across the PC, separate from process I/O
     app_steam.go           baseline offsets for WebHelper logs and bounded, read-only cache header sampling
     steam_timeline.go      observe changes to the selected files without reading their content during recording
+    steam_library_windows.go  async directory notifications and an in-memory per-game index
+    session_log.go         bounded, timestamped events shared across check types
     app_download.go        match incoming byte totals to app ownership and compare with CPU and PC disk activity
     app_watch.go           rolling TCP rows, process snapshots and timestamps relative to the retained window
     steam_catalog.go       bounded v41 and v42 appinfo reader, picker names and asset references
@@ -148,6 +153,7 @@ whynet/
                            RecordApp (every 250 ms, processes re-read every 2 s), DNSCacheNames (dnsapi; refused
                            without admin on newer Windows 11)
   internal/health/          the Windows network health check (design: health.md)
+    baseline_windows.go    compare current settings with an optional DPAPI-protected reference
     health.go              Run: ten areas at once (adapter, address, dns, proxy, hosts, tcp, ipv6, mtu, clock, soft), each a
                            probe.Step with `health.*` facts; the site check's local step (probe.LocalInfo) for clock, VPN, DPI
     hosts.go               hosts parsing (pin / block / local; overlay networks count as local), pinned names checked per address
@@ -169,6 +175,8 @@ whynet/
     load.go                separate capped transfers and ping sampling. load_facts.go compares medians and loss
     outages.go             simultaneous controls, DNS sampling, interruptions, recoveries and recurring intervals
     live.go                Link, Result and the types the window and the report read; the two control addresses
+    traffic.go             per-second process counters, session averages and event windows
+    signal.go              Wi-Fi signal changes for correlated observations
     session.go             Start: router (physical adapter's gateway), the node beyond it (first trace round),
                            the server; a tick every 500 ms pings every link at once; a trace round every 5 s;
                            Wi-Fi every 5 s; a stand-in for a server that ignores pings; Finish/Cancel/auto-stop
@@ -180,6 +188,8 @@ whynet/
     hotkey_windows.go      Ctrl+Alt+L (the key state polled every 30 ms: games switch RegisterHotKey off)
     env_windows.go         DefaultEnv: the real network
   internal/inspect/        shared options, progress, time limits and per-tool facts for the window and console
+    monitor.go             optional HTTPS attempts, traffic and events during monitoring
+    combined.go            Windows event correlation and network controls for app recordings
     journal_windows.go     allowlisted Windows event headers and coverage
     series.go              bounded HTTPS HEAD attempts, rotating IPs and measuring each stage
   internal/report/         the AI report (Markdown) and its file name; Version (a var, settable with -ldflags);
@@ -187,6 +197,9 @@ whynet/
                            app.go, app_compare.go and steam_artwork.go: app report, comparison and selected image facts
                            load.go: latency under load table and report
                            tools.go: monitors, events and HTTPS attempts. app_tables.go: timeline and downloads
+                           events.go, reference.go: correlated evidence and settings comparison
+                           archive.go, archive_view.go: validate and compare saved results
+                           support.go: plain text and offline HTML for a support request
                            sites.go: the popular sites report (verdict, shared steps, one row per site, raw data of all)
   internal/update/         newest GitHub release (asset whynet.exe + its SHA-256 digest), version compare,
                            download verification, locked Windows replacement and launch, rollback on launch error
@@ -202,6 +215,8 @@ whynet/
 ```
 
 The [Tools](tools.md) tab uses `frontend/src/tools.mjs` and embedded `rules/tools.yaml`. It shares the one-check lock, language selector and report actions with the other modes. Follow-up buttons prepare a specific check or explicitly request another bounded load test.
+
+[Reports](reports.md) uses `frontend/src/reports.mjs`. The report viewer and support preview share table formatting with measured results. Neither imported data nor an old repair plan can enter the current check or execute a command. [App recordings](appcheck.md#steam-library-scrolling-250) and [monitoring](tools.md#optional-observations-250) use a shared, time-bounded event list. The [Windows reference](health.md#working-settings-reference-250) is independent of the undo journal.
 
 ## Data flow
 

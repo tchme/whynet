@@ -14,14 +14,15 @@ import (
 )
 
 type ToolView struct {
-	ID      string     `json:"id"`
-	Title   string     `json:"title"`
-	Explain string     `json:"explain"`
-	Advice  string     `json:"advice"`
-	Summary []string   `json:"summary"`
-	Columns []string   `json:"columns"`
-	Rows    [][]string `json:"rows"`
-	Note    string     `json:"note"`
+	Tables  []*AppTable `json:"tables,omitempty"`
+	ID      string      `json:"id"`
+	Title   string      `json:"title"`
+	Explain string      `json:"explain"`
+	Advice  string      `json:"advice"`
+	Summary []string    `json:"summary"`
+	Columns []string    `json:"columns"`
+	Rows    [][]string  `json:"rows"`
+	Note    string      `json:"note"`
 }
 
 func ToolTable(r *inspect.Result, v rules.Verdict, t *locales.Texts) *ToolView {
@@ -41,6 +42,10 @@ func ToolTable(r *inspect.Result, v rules.Verdict, t *locales.Texts) *ToolView {
 	switch {
 	case r.Monitor != nil:
 		m := r.Monitor
+		view.Tables = EvidenceTables(t, r.Combined, r.Traffic, r.Service, true)
+		if m.SlowCount > 0 {
+			add("slow_count", map[string]string{"n": n(m.SlowCount)})
+		}
 		when := func(sec int) string { return m.Started.Add(time.Duration(sec) * time.Second).Format("15:04:05") }
 		reach := func(p live.Reach) string {
 			shots := p.Misses + p.Replies
@@ -173,5 +178,6 @@ func ToolMarkdown(r *inspect.Result, v rules.Verdict, t *locales.Texts, hide boo
 		b.WriteString("\n")
 	}
 	b.WriteString(view.Note + "\n")
+	writeEvidence(&b, t, r.Combined, r.Traffic, r.Service)
 	return finishReport(b.String(), t.Report, map[string]any{"check": r, "verdict": v}, hide)
 }

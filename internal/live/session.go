@@ -15,9 +15,11 @@ import (
 
 // Env is everything a session touches outside its own logic; tests swap it.
 type Env struct {
-	Echo     EchoFunc
-	WiFi     func(guid string) (WiFi, bool, error)
-	CPUTimes func() (idle, total uint64, err error) // the computer's CPU time since boot; nil: not measured
+	Correlate bool
+	Traffic   bool // explicit consent for system-wide byte counts
+	Echo      EchoFunc
+	WiFi      func(guid string) (WiFi, bool, error)
+	CPUTimes  func() (idle, total uint64, err error) // the computer's CPU time since boot; nil: not measured
 	// The game's frames (stage 3): Frames starts the stream (a UAC prompt; ErrDeclined when refused),
 	// nil leaves frames off. Foreground is the exe whose window is in front, ExeName a process's exe
 	// (both lower case, "" unknown).
@@ -50,11 +52,13 @@ type LinkNow struct {
 
 // Progress is sent about once a second while recording.
 type Progress struct {
-	Seconds int                  `json:"seconds"`
-	Links   []LinkNow            `json:"links"`
-	New     map[string][]float64 `json:"new"` // answers since the previous progress, -1 lost
-	Lags    int                  `json:"lags"`
-	Game    *GameNow             `json:"game,omitempty"` // frames recorded and a program in front presents them
+	TrafficState string               `json:"traffic_state,omitempty"`
+	Traffic      []TrafficNow         `json:"traffic,omitempty"`
+	Seconds      int                  `json:"seconds"`
+	Links        []LinkNow            `json:"links"`
+	New          map[string][]float64 `json:"new"` // answers since the previous progress, -1 lost
+	Lags         int                  `json:"lags"`
+	Game         *GameNow             `json:"game,omitempty"` // frames recorded and a program in front presents them
 }
 
 // GameNow is the game as the window shows it while recording: a running estimate.
@@ -66,6 +70,8 @@ type GameNow struct {
 
 // Session records one stability check.
 type Session struct {
+	signals  []probe.TimedEvent
+	meter    *Meter
 	env      Env
 	input    string
 	server   *probe.Server
@@ -141,6 +147,18 @@ func Start(ctx context.Context, env Env, input string, onUpdate func(Progress)) 
 		return nil, err
 	}
 	s.framesState = "off"
+	if env.Traffic {
+		s.meter = NewMeter()
+		if env.Frames == nil {
+			_ = s.meter.Open(time.Hour+time.Minute, nil)
+		} else {
+			// Combine the two requested jobs behind a single UAC prompt.
+			env.Frames = func(notify func(uint32, time.Time)) (func() error, error) {
+				err := s.meter.Open(time.Hour+time.Minute, notify)
+				return s.meter.Close, err
+			}
+		}
+	}
 	if env.Frames != nil { // before anything else: the UAC prompt waits for the person
 		s.frames, s.runFrames, s.pidExe = map[string][]time.Duration{}, map[string]*runFrames{}, map[uint32]string{}
 		stop, err := env.Frames(s.onFrame)
@@ -289,6 +307,9 @@ func (s *Session) loop(ctx context.Context) {
 					s.wifiErr = err
 				} else if ok {
 					s.wifi = append(s.wifi, w)
+					if s.env.Correlate {
+						s.signals = signalChanges(s.signals, w.Signal, time.Now())
+					}
 				}
 			}()
 		}
@@ -523,6 +544,7 @@ func (s *Session) update(t int) {
 		p.Links = append(p.Links, LinkNow{ID: l.ID, Addr: addr, Ms: now, Own: s.running.own[l.ID]})
 	}
 	s.mu.Unlock()
+	p.TrafficState, p.Traffic = s.meter.Now(time.Now())
 	s.onUpdate(p)
 }
 
@@ -581,6 +603,7 @@ func (s *Session) Cancel() {
 	<-s.loopDone
 	s.inflight.Wait()
 	s.framesOnce.Do(func() {
+		defer s.meter.Close()
 		if s.stopFrames != nil {
 			if err := s.stopFrames(); err != nil { // the helper exits: no frame arrives after this
 				s.mu.Lock()
@@ -593,6 +616,8 @@ func (s *Session) Cancel() {
 
 // FramesState is off, recorded, declined or failed, known once Start returns.
 func (s *Session) FramesState() string { return s.framesState }
+
+func (s *Session) Correlate() bool { return s.env.Correlate }
 
 // Finish stops recording and reads it.
 func (s *Session) Finish(ctx context.Context) Result {
@@ -612,6 +637,17 @@ func (s *Session) Finish(ctx context.Context) Result {
 	s.mu.Unlock()
 
 	res := analyze(rec)
+	res.Signals = s.signals
+	if s.meter != nil {
+		var points []TrafficPoint
+		for _, x := range res.Spikes {
+			points = append(points, TrafficPoint{At: x.At, Kind: "spike"})
+		}
+		for _, x := range res.Lags {
+			points = append(points, TrafficPoint{At: x.At, Kind: "mark"})
+		}
+		res.Traffic = s.meter.Summary(res.Started, time.Now(), points)
+	}
 	res.Input, res.Server = s.input, s.server
 	res.Mask = map[string]string{}
 	select {

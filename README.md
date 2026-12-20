@@ -16,7 +16,7 @@
 
 Запусти **whynet.exe** без установки. По умолчанию интерфейс на русском. Нажми **English**, чтобы переключить окно и отчёты на английский. При первом запуске включена тёмная тема. Нажми на солнце рядом с номером версии, чтобы перейти на светлую. WhyNet запомнит выбор.
 
-Файл не подписан, поэтому Windows может показать предупреждение «Неизвестный издатель». Для обычной проверки права администратора не нужны. Windows попросит их для записи FPS, проверки UDP, замера входящего трафика программы и некоторых исправлений сети.
+Файл не подписан, поэтому Windows может показать предупреждение «Неизвестный издатель». Для обычной проверки права администратора не нужны. Windows попросит их для записи FPS, проверки UDP, замера трафика программ и некоторых исправлений сети.
 
 ## С чего начать
 
@@ -27,11 +27,15 @@
 | В игре скачет пинг или замирает картинка | **Игры** | Нажми «Начать замер» и вернись в игру. В момент сбоя нажми **Ctrl + Alt + L**. |
 | Не работает звонок в Discord, игра или лаунчер | **Программа** | Открой программу, выбери её в списке, нажми «Начать запись» и повтори действие, которое не получается. |
 | Сразу несколько сайтов или программ не выходят в интернет | **Windows** | Нажми «Проверить Windows». Сама проверка ничего не меняет. |
+| При прокрутке библиотеки Steam пустые иконки | **Программа** | Выбери Steam и включи «Прокрутка библиотеки Steam». Игру можно выбрать после записи. |
+| Когда растёт пинг, хочется узнать, кто занимает канал | **Игры** или **Инструменты** | Включи «Показать трафик всех программ». Сравни приём и отдачу в момент задержки. |
 | Картинки в библиотеке Steam появляются с задержкой | **Программа** | Выбери Steam, игру и «Хронология задержки». Отметь открытие страницы игры и появление картинки. |
 | Загрузка игры время от времени останавливается | **Программа** | Выбери лаунчер и «Медленное скачивание». Запиши 30–60 секунд загрузки. |
 | Интернет ненадолго пропадает | **Инструменты** | Включи «Поиск обрывов» на 15 минут, час или три часа. |
 | Соединение уже восстановилось | **Инструменты** | Открой «Журнал Windows» за час или сутки. |
 | Один сервер отвечает через раз | **Инструменты** | В «Проверке сервера» укажи домен или публичный IP. Сравни от 10 до 30 попыток. |
+| Сайт или сервис иногда перестаёт отвечать | **Инструменты** | В «Поиске обрывов» укажи домен. Можно выбрать Steam, Discord или YouTube. |
+| Нужно сравнить сегодняшнюю проверку с прошлой | **Отчёты** | Перетащи в окно два файла `.md`, начиная с более раннего. |
 
 WhyNet различает больше 70 причин сетевых сбоев. Начни с вывода и совета. Кнопка **«Подробнее»** откроет замеры и технические данные. Если часть проверок не завершилась, WhyNet укажет, каких данных не хватает.
 
@@ -61,6 +65,10 @@ WhyNet проверяет выход в интернет, поиск адрес�
 
 Если пинг подскочил, а FPS остался ровным, посмотри, на каком участке выросла задержка. Если упал только FPS, проверь загрузку процессора и зависания кадров. В **«Подробнее»** есть «Полосы» и «Линии», потери пакетов, маршрут и данные Wi-Fi, когда они доступны. Если на пинги отвечает сам VPN-клиент, результат может быть неполным.
 
+**«Показать трафик всех программ»** доступно в «Играх» и при поиске обрывов. WhyNet считает входящий и исходящий трафик по программам. В окне видны имена процессов, в отчёте остаются номера. Совпадение по времени помогает выбрать, что проверить дальше.
+
+**«Собрать общую хронологию»** объединяет замеры с сетевыми событиями Windows за время записи. В «Программе» на той же шкале видны твои отметки, ожидание соединений и паузы UDP, если включена его запись.
+
 После изменения подключения нажми **«Проверить ещё раз и сравнить»**. Например, так можно сравнить Wi-Fi с кабелем.
 
 Если звонок прерывается во время скачивания игры, открой **«Игры» → «Пинг под нагрузкой»**. Выбери общий лимит в 16, 64 или 256 МиБ и запусти тест, когда можно ненадолго занять канал. WhyNet сравнит пинг до роутера и двух внешних адресов в покое, при скачивании и при отдаче. Тест использует `speed.cloudflare.com` и отправляет сгенерированные байты. Служебный трафик идёт сверх лимита. Если передача завершится слишком быстро, WhyNet отметит, где не хватило данных.
@@ -73,6 +81,7 @@ WhyNet проверяет выход в интернет, поиск адрес�
 
 Для каждой отметки WhyNet сопоставляет отклик окна, нагрузку и сетевые события за 10 секунд до нажатия и секунду после. В Steam он также проверяет небольшую выборку файлов кэша и новые ошибки WebHelper. Выборка может относиться к другим играм. В отчёт входят названия распознанных дополнений, без заголовков окон, строк журналов и путей к картинкам. WhyNet ничего не отключает.
 
+- **Для прокрутки библиотеки** включи «Прокрутка библиотеки Steam» до записи. Листай список, отметь задержку и заверши запись. Выбери игру из списка изменений, найди по названию или введи AppID. Можно проверить несколько игр подряд. Время изменения файла в кэше и момент, когда Steam показал картинку, могут различаться. WhyNet не записывает экран и не сохраняет названия выбранных игр или AppID в отчёте.
 - **Для конкретной игры** включи «Проверить картинки конкретной игры», введи название или AppID. WhyNet проверит, были ли иконка и фон в кэше до записи, что изменилось и сколько времени заняли чтение и декодирование. Сами файлы остаются на месте. Отдельная галочка разрешает запросить у Steam до двух известных картинок. Сервер увидит AppID и имена файлов. В отчёт они не попадут.
 - **Для сравнения** сначала запиши обычную работу. Нажми «Записать замедление и сравнить» и повтори похожее действие в той же программе. В Steam можно выбрать другую игру. В таблице и отчёте увидишь разницу в ожидании TCP, ошибках WebHelper, нагрузке на процессор и отклике окна.
 - **Для редких задержек** включи «Поймать проблему в фоне». WhyNet свернётся в трей. Нажми **Ctrl+Alt+L** при задержке. В результат попадут до 60 секунд до нажатия и ещё 10 секунд после него. Нажми значок в трее, чтобы вернуться. В фоне записываются TCP и показатели программы в памяти, без снимков экрана и автоматической записи истории. Для UDP используй обычную запись.
@@ -86,6 +95,7 @@ WhyNet проверяет выход в интернет, поиск адрес�
 ### Инструменты
 
 - **Поиск обрывов** фиксирует время сбоя и восстановления ответов, сравнивает два внешних адреса с роутером и DNS, ищет повторяющиеся интервалы. Оставь WhyNet открытым. Замер можно завершить досрочно.
+- **Наблюдение за сайтом** добавляет к поиску обрывов проверку DNS, TCP, TLS и HTTP раз в 30 секунд. WhyNet запрашивает только заголовки главной страницы по HTTPS. Путь и параметры ссылки не используются. Работа главной страницы не гарантирует, что звонки или загрузка картинок тоже работают.
 - **Журнал Windows** показывает сетевые события, в том числе за время, когда WhyNet был закрыт. В отчёт попадут время, тип события и его код. Имена сетей, устройств и текст сообщений остаются за пределами отчёта.
 - **Проверка сервера** заново устанавливает соединение и запрашивает заголовки корня сайта по HTTPS. В таблице видны этап, IP и длительность каждой попытки. Путь, параметры ссылки, файлы и cookies не передаются. Сервер видит обычные запросы с твоего IP.
 
@@ -95,9 +105,15 @@ WhyNet проверяет выход в интернет, поиск адрес�
 
 WhyNet проверяет адаптер, адрес и маршрут, DNS, прокси, файл `hosts`, TCP, IPv6, MTU, часы и программы, которые могут влиять на соединение. Перед подтверждением виден список изменений. После исправления WhyNet повторяет проверку. Если ты перешёл сюда из результата проверки сайта, можно сразу проверить исходный адрес ещё раз.
 
+Когда сеть работает нормально, после проверки нажми **«Запомнить исправное состояние»**. При следующей проверке WhyNet покажет изменения DNS, прокси, VPN, маршрутов, скорости подключения, MTU, TCP и `hosts`. Образец хранится на этом ПК под защитой Windows. Его можно обновить или удалить. Сравнение ничего не меняет в настройках.
+
 **«Вернуть как было»** восстанавливает только настройки, для которых сохранились прежние значения. Очистку кэшей, получение нового адреса по DHCP и корректировку времени отменить нельзя.
 
 ## Отчёт и приватность
+
+В разделе **«Отчёты»** открой один или два полных файла `.md` WhyNet размером до 16 МиБ каждый. Можно сравнить результаты и прочитать исходный текст. **«Подготовить повтор»** переносит доступные параметры в форму. Саму проверку запускаешь ты. Открытие файла не отправляет его в сеть.
+
+После замера в **«Играх»** или **«Поиска обрывов»** нажми **«Подготовить обращение в поддержку»**. Проверь текст, скопируй его или сохрани HTML с графиками. WhyNet не отправляет обращение провайдеру. [Как устроены отчёты и сравнение](docs/reports.md).
 
 В разделе **«Помощь»** видна версия правил диагностики. Обычно WhyNet использует встроенные правила. Если при сборке настроен [издатель правил](docs/rule-updates.md), можно отдельно скачать подписанное обновление, подтвердить установку или вернуть прежнюю версию. Издатель увидит IP-адрес. Проверяемый сайт и отчёт ему не передаются. Готовые отчёты и правила исправления Windows останутся прежними.
 
@@ -134,6 +150,7 @@ go run ./cmd/whynet-cli -app -steam-game 730 -for 20s steam
 go run ./cmd/whynet-cli -app -timeline -steam-game 730 -for 30s steam
 go run ./cmd/whynet-cli -app -download -for 60s steam
 go run ./cmd/whynet-cli -monitor 15
+go run ./cmd/whynet-cli -monitor 60 -correlate -traffic example.org
 go run ./cmd/whynet-cli -events 24
 go run ./cmd/whynet-cli -series 10 example.org
 go run ./cmd/whynet-cli -live -for 3m
@@ -164,7 +181,7 @@ go run ./cmd/whynet-cli -sites
 
 Run **whynet.exe** on Windows 10 or 11 without installing it. The default language is Russian. Select **English** to switch the interface and reports. The choice is saved on this PC. Dark mode is on by default. Click the sun next to the version number to switch to light mode. WhyNet remembers your choice.
 
-The executable is unsigned, so Windows may display an “unknown publisher” warning. Basic checks run without administrator rights. Windows asks for elevation when recording FPS, UDP or per-app receive rates and for some network repairs.
+The executable is unsigned, so Windows may display an “unknown publisher” warning. Basic checks run without administrator rights. Windows asks for elevation when recording FPS, UDP or per-app traffic and for some network repairs.
 
 ## Where to start
 
@@ -175,11 +192,15 @@ The executable is unsigned, so Windows may display an “unknown publisher” wa
 | Ping spikes or the game freezes | **Games** | Click “Start recording”, return to the game and press **Ctrl + Alt + L** when it lags. |
 | A Discord call, game or launcher fails | **App** | Open the app, select it, click “Start recording” and reproduce the issue. |
 | Several sites or apps are offline | **Windows** | Click “Check Windows”. The check itself changes nothing. |
+| Icons are missing while scrolling Steam | **App** | Select Steam and enable “Steam library scrolling”. Choose the game after recording. |
+| Ping rises while other apps transfer data | **Games** or **Tools** | Enable “Show traffic for all apps”. Check incoming and outgoing rates at the time of the spike. |
 | Steam library images appear late | **App** | Choose Steam, a game and “Delay timeline”. Mark opening its page and seeing the image. |
 | A download keeps pausing | **App** | Choose the launcher and “Slow download”. Record 30–60 seconds. |
 | Internet access drops briefly | **Tools** | Start connection monitoring for 15 minutes, one hour or three hours. |
 | The connection has already recovered | **Tools** | Check Windows events over the last hour or day. |
 | One server works intermittently | **Tools** | Enter a domain or public IP under “Server test”. Compare 10–30 attempts. |
+| A website or service sometimes stops responding | **Tools** | Enter a domain in “Connection monitoring” or choose Steam, Discord or YouTube. |
+| Compare an older check with a new one | **Reports** | Drop two `.md` files into the window, earlier check first. |
 
 WhyNet can identify more than 70 causes of connection problems. Start with the result and advice. Open **“Details”** for measurements and technical evidence. WhyNet flags incomplete checks and explains what it could not verify.
 
@@ -209,6 +230,10 @@ The game server address is optional. Without it, WhyNet checks the router, ISP a
 
 If ping spikes while FPS stays steady, check where the delay first appeared. If only FPS drops, check CPU load and frame stalls. **“Details”** includes lane and line views, packet loss, route and Wi-Fi data when available. Results may be inconclusive if a local VPN client answers the pings itself.
 
+**Show traffic for all apps** is available during a game measurement or connection monitoring. WhyNet counts downloads and uploads by app. The window shows process names and reports replace them with numbers. Simultaneous events can suggest what to test next.
+
+**Build a shared timeline** aligns measurements with Windows network events during the recording. In **App**, the same timeline includes your marks, connection waits and gaps in UDP if UDP recording is enabled.
+
 After changing your connection, click **“Repeat and compare”** to repeat the measurement and compare results, for example on Wi-Fi and Ethernet.
 
 If downloading a game interrupts a call, open **Games → Latency under load**. Pick a total budget of 16, 64 or 256 MiB and start the test when you can spare bandwidth. WhyNet compares idle, download and upload ping times to the router and two external addresses. It uses `speed.cloudflare.com` and uploads generated bytes. Protocol overhead is extra. The table flags transfers that ended too quickly for a comparison.
@@ -221,6 +246,7 @@ If Steam library icons or backgrounds appear late, select **Steam** under **App*
 
 Each mark compares window response, workload and network events over the preceding 10 seconds and the next second. For Steam, WhyNet also samples image cache headers and counts new WebHelper errors. The sample may cover other games. Reports include recognized add-on names and exclude window titles, log lines and image paths. WhyNet leaves all add-ons running.
 
+- **For scrolling the library**, turn on “Steam library scrolling” before recording. Scroll through the list, mark a delay and finish. Select a game from the changes, search by name or enter its AppID. You can inspect several games in succession. A cache file may change well before its image appears. WhyNet never records your screen or includes chosen game names or AppIDs in the report.
 - **For one game**, enable “Check artwork for a specific game” and enter a title or AppID. WhyNet checks the icon and background before and after recording, then measures read and decode times. The cache stays untouched. A separate checkbox lets WhyNet request up to two known images from Steam. The server sees the AppID and filenames. Reports omit both.
 - **To compare recordings**, capture normal activity, then choose “Record a slowdown and compare” and repeat a similar action in the same app. In Steam you can pick a different game. The table and report compare TCP wait times, WebHelper errors, processor load and window response.
 - **For occasional delays**, turn on “Catch a slowdown in the background”. WhyNet hides in the system tray. Press **Ctrl+Alt+L** during a delay to keep up to 60 seconds before the mark and another 10 seconds after it. Click the tray icon to return. Background mode keeps TCP and app measurements in memory without screenshots or automatic history. Use regular recording for UDP.
@@ -234,6 +260,7 @@ For **Slow download**, start the transfer in the app. Select a second on the cha
 ### Tools
 
 - **Connection monitoring** records interruptions, recoveries and recurring intervals. It compares two external addresses with the router and DNS. Keep WhyNet open. You can finish early.
+- **Website monitoring** adds a DNS, TCP, TLS and HTTP check every 30 seconds. Only the HTTPS homepage headers are requested. The path and query are discarded. The homepage may still work when calls or images fail.
 - **Windows events** includes network events from when WhyNet was closed. Reports contain times, event categories and codes. Network names, device names and message text are excluded.
 - **Server test** opens fresh connections and requests HTTPS headers at the site root. The table shows stages, IPs and times per attempt. It omits URL paths, parameters, files and cookies. The server sees regular requests from your IP.
 
@@ -243,9 +270,15 @@ When evidence is limited, WhyNet can suggest a [follow-up check](docs/tools.md) 
 
 WhyNet checks the adapter, address and route, DNS, proxy, `hosts` file, TCP, IPv6, MTU, clock and software that may affect the connection. Review the proposed changes before confirming. WhyNet checks again after repairs. If you arrived from a website result, you can retry the original address.
 
+When your connection is working, select **Save working settings** after a check. Future checks compare DNS, proxies, VPNs, routes, link speed, MTU, TCP and `hosts`. You can replace or delete the local Windows-protected reference. Comparing settings leaves them unchanged.
+
 **“Undo changes”** restores settings whose previous values were saved. It cannot reverse cache flushes, DHCP address renewal or clock adjustments.
 
 ## Reports and privacy
+
+Under **Reports**, open one or two complete WhyNet `.md` files up to 16 MiB each. Compare the results or read the original text. **Prepare to repeat** fills in the available settings. You start the check separately. Opening the report keeps its contents on this PC.
+
+After a game measurement or **Connection monitoring**, select **Prepare a support request**. Review the text and copy it or save an HTML file with charts. WhyNet never sends the request to your ISP. See [reports and comparison](docs/reports.md).
 
 **Help** shows the active diagnostic rules. The default build uses built-in rules. If the build has a [rules publisher](docs/rule-updates.md), you can download a signed update, confirm installation or roll back. The publisher sees the client's IP address. Site names and reports stay on the PC. Existing reports and Windows repair rules stay unchanged.
 
@@ -282,6 +315,7 @@ go run ./cmd/whynet-cli -app -steam-game 730 -for 20s steam
 go run ./cmd/whynet-cli -app -timeline -steam-game 730 -for 30s steam
 go run ./cmd/whynet-cli -app -download -for 60s steam
 go run ./cmd/whynet-cli -monitor 15
+go run ./cmd/whynet-cli -monitor 60 -correlate -traffic example.org
 go run ./cmd/whynet-cli -events 24
 go run ./cmd/whynet-cli -series 10 example.org
 go run ./cmd/whynet-cli -live -for 3m

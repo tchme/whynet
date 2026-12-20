@@ -22,10 +22,13 @@ func validToolArgs(o inspect.Options, set map[string]bool, args int) bool {
 		name = "events"
 	}
 	n := 0
-	if name == "series" {
+	if name == "series" || name == "monitor" && o.Host != "" {
 		n = 1
 	}
 	for flag := range set {
+		if name == "monitor" && (flag == "traffic" || flag == "correlate") {
+			continue
+		}
 		switch flag {
 		case name, "json", "save", "no-hide", "lang":
 		default:
@@ -35,7 +38,7 @@ func validToolArgs(o inspect.Options, set map[string]bool, args int) bool {
 	return args == n && o.Valid()
 }
 
-func runTool(o inspect.Options, asJSON, save, hide bool) error {
+func runTool(o inspect.Options, asJSON, save, hide bool, extra inspect.Extras) error {
 	t, err := locales.Load(*language)
 	if err != nil {
 		return err
@@ -59,7 +62,7 @@ func runTool(o inspect.Options, asJSON, save, hide bool) error {
 			fmt.Println(t.Tools["watching"])
 		}
 	}
-	r := inspect.Run(ctx, markers, o, done, func(p inspect.Progress) {
+	r := inspect.RunWith(ctx, markers, o, extra, done, func(p inspect.Progress) {
 		if asJSON {
 			return
 		}
@@ -68,6 +71,9 @@ func runTool(o inspect.Options, asJSON, save, hide bool) error {
 		}
 		if a := p.Attempt; a != nil {
 			fmt.Printf("%d/%d · %s\n", a.Number, o.Amount, t.Tools["stage_"+a.Stage])
+		}
+		if a := p.Service; a != nil {
+			fmt.Printf("%s · %s · %d %s\n", a.At.Format("15:04:05"), t.Tools["stage_"+a.Stage], a.TotalMs, t.Report["ms"])
 		}
 	})
 	if r == nil {
@@ -96,6 +102,22 @@ func runTool(o inspect.Options, asJSON, save, hide bool) error {
 			}
 		}
 		fmt.Println(view.Note)
+		for _, table := range view.Tables {
+			fmt.Println()
+			fmt.Println(table.Title)
+			for _, line := range table.Summary {
+				fmt.Println(line)
+			}
+			if len(table.Rows) > 0 {
+				fmt.Println(strings.Join(table.Columns, " | "))
+				for _, row := range table.Rows {
+					fmt.Println(strings.Join(row, " | "))
+				}
+			}
+			if table.Note != "" {
+				fmt.Println(table.Note)
+			}
+		}
 	}
 	if save {
 		return saveReport(report.ToolFileName(r), report.ToolMarkdown(r, v, t, hide))

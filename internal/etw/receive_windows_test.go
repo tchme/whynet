@@ -83,3 +83,43 @@ func TestReceiveStreamOnlyTotals(t *testing.T) {
 		t.Fatal("no totals")
 	}
 }
+
+func TestDuplexCountersKeepDirectionAndExcludeLoopback(t *testing.T) {
+	var sent, received []Traffic
+	h := Handlers{Receive: func(v Traffic) { received = append(received, v) }, Send: func(v Traffic) { sent = append(sent, v) }}
+	if jobs(h) != "receive,send" {
+		t.Fatal(jobs(h))
+	}
+	handlerMu.Lock()
+	old := handler
+	handler = h
+	handlerMu.Unlock()
+	defer func() { handlerMu.Lock(); handler = old; handlerMu.Unlock() }()
+	for _, id := range []uint16{10, 11, 26, 27, 42, 43, 58, 59} {
+		n := 4
+		if id == 26 || id == 27 || id >= 58 {
+			n = 16
+		}
+		data := make([]byte, 8+n*2+4)
+		data[0], data[4] = 99, byte(id)
+		data[8], data[8+n] = 8, 9
+		emit := func() {
+			onPacket(&eventRecord{ID: id, TimeStamp: 116444736000000000 + 1230000, UserData: &data[0], UserDataLength: uint16(len(data))})
+		}
+		emit()
+		if n == 4 {
+			data[8], data[8+n] = 127, 127
+		} else {
+			data[8], data[8+n] = 0, 0
+		}
+		emit()
+	}
+	if len(sent) != 4 || len(received) != 4 {
+		t.Fatal(sent, received)
+	}
+	for i, x := range sent {
+		if x.Bytes%2 != 0 || received[i].Bytes != x.Bytes+1 {
+			t.Fatal(sent, received)
+		}
+	}
+}

@@ -17,14 +17,15 @@ func (a *App) texts() *locales.Texts {
 
 // LanguageView contains only presentations of results already held by this window.
 type LanguageView struct {
-	Info    InfoView                    `json:"info"`
-	Site    *CheckView                  `json:"site,omitempty"`
-	Sites   *SitesView                  `json:"sites,omitempty"`
-	Live    *LiveView                   `json:"live,omitempty"`
-	Load    *report.LoadView            `json:"load,omitempty"`
-	Tools   map[string]*report.ToolView `json:"tools,omitempty"`
-	Program *AppView                    `json:"program,omitempty"`
-	Health  *HealthView                 `json:"health,omitempty"`
+	Info     InfoView                    `json:"info"`
+	Site     *CheckView                  `json:"site,omitempty"`
+	Sites    *SitesView                  `json:"sites,omitempty"`
+	Live     *LiveView                   `json:"live,omitempty"`
+	Load     *report.LoadView            `json:"load,omitempty"`
+	Tools    map[string]*report.ToolView `json:"tools,omitempty"`
+	Program  *AppView                    `json:"program,omitempty"`
+	Health   *HealthView                 `json:"health,omitempty"`
+	Archives *report.ArchiveView         `json:"archives,omitempty"`
 }
 
 // SetLanguage never repeats a check, writes history or changes a repair plan.
@@ -49,6 +50,9 @@ func (a *App) SetLanguage(lang string) (*LanguageView, error) {
 	defer a.mu.Unlock()
 	a.selected.Store(t)
 	v := &LanguageView{Info: a.info(a.historyView(d, err))}
+	if a.archives[0] != nil || a.archives[1] != nil {
+		v.Archives = report.ArchiveTable(a.archives, t)
+	}
 	if a.last != nil {
 		view := a.view(a.last, a.verdict)
 		summary := report.SummarizeSite(a.last, a.verdict)

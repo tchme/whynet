@@ -28,12 +28,16 @@ var Areas = []string{"health_adapter", "health_address", "health_dns", "health_p
 
 // Result is one health check.
 type Result struct {
-	Started         time.Time         `json:"started"`
-	Seconds         float64           `json:"seconds"`
-	Steps           []probe.Step      `json:"steps"`
-	Mask            map[string]string `json:"-"`
-	ActiveHostLines map[string]bool   `json:"-"` // exact active lines, for checking an applied hosts comment
-	adapters        []probe.Adapter
+	Comparison       *Comparison `json:"reference,omitempty"`
+	ReferenceError   bool        `json:"-"`
+	current          *reference
+	referenceVersion string
+	Started          time.Time         `json:"started"`
+	Seconds          float64           `json:"seconds"`
+	Steps            []probe.Step      `json:"steps"`
+	Mask             map[string]string `json:"-"`
+	ActiveHostLines  map[string]bool   `json:"-"` // exact active lines, for checking an applied hosts comment
+	adapters         []probe.Adapter
 }
 
 // Facts merges every area's facts.
@@ -135,6 +139,7 @@ func Run(ctx context.Context, m probe.Markers, onStep func(probe.Step)) *Result 
 		res.Steps = append(res.Steps, done[id])
 	}
 	maps.Copy(res.Mask, c.local().Mask)
+	res.current = captureReference(res, c.adapters, c.m, routing(ctx))
 	res.Seconds = time.Since(c.start).Seconds()
 	return res
 }

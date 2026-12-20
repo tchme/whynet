@@ -34,7 +34,7 @@ type Frame struct {
 	PID  uint32
 }
 
-// Traffic is a receive byte count. The helper sends only per-process totals
+// Traffic is a byte count in one direction. The helper sends only per-process totals
 // for short time buckets, without addresses, ports or payloads.
 type Traffic struct {
 	Time  time.Time
@@ -48,14 +48,17 @@ type Handlers struct {
 	Packet  func(Packet)
 	Frame   func(Frame)
 	Receive func(Traffic)
+	Send    func(Traffic)
 }
 
 // kernelNetwork is Microsoft-Windows-Kernel-Network.
 var kernelNetwork = windows.GUID{Data1: 0x7dd42a49, Data2: 0x5329, Data3: 0x4832, Data4: [8]byte{0x8d, 0xfd, 0x43, 0xd9, 0x79, 0x15, 0x3a, 0x88}}
 
-// The receive events share their PID, size and endpoint prefix.
+// The TCP/UDP send and receive events share their PID, size and endpoint prefix.
 const (
+	evTCPSend4 = 10
 	evTCPRecv4 = 11
+	evTCPSend6 = 26
 	evTCPRecv6 = 27
 	evUDPSend4 = 42
 	evUDPRecv4 = 43
@@ -209,7 +212,7 @@ func Start(name string, hs Handlers) (*Session, error) {
 		keywords uintptr
 	}
 	var on []provider
-	if hs.Packet != nil || hs.Receive != nil {
+	if hs.Packet != nil || hs.Receive != nil || hs.Send != nil {
 		on = append(on, provider{&kernelNetwork, 0x30}) // IPv4 | IPv6
 	}
 	if hs.Frame != nil {
@@ -318,18 +321,23 @@ func onPacket(rec *eventRecord) {
 	handlerMu.RLock()
 	h := handler
 	handlerMu.RUnlock()
-	tcp := rec.ID == evTCPRecv4 || rec.ID == evTCPRecv6
-	if tcp && h.Receive == nil {
+	tcp := rec.ID == evTCPRecv4 || rec.ID == evTCPRecv6 || rec.ID == evTCPSend4 || rec.ID == evTCPSend6
+	recv := rec.ID == evTCPRecv4 || rec.ID == evTCPRecv6 || rec.ID == evUDPRecv4 || rec.ID == evUDPRecv6
+	count := h.Send
+	if recv {
+		count = h.Receive
+	}
+	if count == nil && (tcp || h.Packet == nil) {
 		return
 	}
 	var p Packet
 	var ok bool
 	data := unsafe.Slice(rec.UserData, rec.UserDataLength)
 	switch rec.ID {
-	case evUDPSend4, evUDPRecv4, evTCPRecv4:
-		p, ok = parse(data, 4, rec.ID != evUDPSend4)
-	case evUDPSend6, evUDPRecv6, evTCPRecv6:
-		p, ok = parse(data, 16, rec.ID != evUDPSend6)
+	case evUDPSend4, evUDPRecv4, evTCPSend4, evTCPRecv4:
+		p, ok = parse(data, 4, recv)
+	case evUDPSend6, evUDPRecv6, evTCPSend6, evTCPRecv6:
+		p, ok = parse(data, 16, recv)
 	}
 	if !ok {
 		return
@@ -338,8 +346,8 @@ func onPacket(rec *eventRecord) {
 	if !tcp && h.Packet != nil {
 		h.Packet(p)
 	}
-	if h.Receive != nil && p.Recv && p.Size > 0 && p.PID != 0 && p.Remote.Addr().Unmap().IsGlobalUnicast() {
-		h.Receive(Traffic{Time: p.Time, PID: p.PID, Bytes: int64(p.Size)})
+	if count != nil && p.Size > 0 && p.PID != 0 && p.Remote.Addr().Unmap().IsGlobalUnicast() {
+		count(Traffic{Time: p.Time, PID: p.PID, Bytes: int64(p.Size)})
 	}
 }
 

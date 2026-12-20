@@ -47,6 +47,7 @@ type App struct {
 	last        *probe.Result
 	prevSite    *report.SiteSummary // only for an explicit repeat of the same address
 	history     history.Store
+	archives    [2]*report.Archive // in memory only, independent of check history and repair plans
 	statusFeed  *second.Source
 	remote      *second.Observation
 	ownRec      *probe.OwnRecord // read from the window, waiting for CompareHAR
@@ -72,8 +73,9 @@ type App struct {
 	prevApp     *report.AppSummary
 	appVerdict  rules.Verdict
 
-	healthRules []rules.Rule
-	health      *healthState // the last Windows network health check and the fixes since
+	healthRules   []rules.Rule
+	referencePath string
+	health        *healthState // the last Windows network health check and the fixes since
 
 	sitesCancel   context.CancelFunc // StopSites: end the popular sites check, keeping the finished sites
 	lastSites     *probe.SitesResult

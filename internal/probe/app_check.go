@@ -14,12 +14,14 @@ const maxAppServers = 20 // checked; the rest are listed
 
 // AppResult is one finished app check: the recording, then whynet's own look at each server.
 type AppResult struct {
-	Result                // the steps and their facts; Host is the program's name
-	Exe      string       `json:"exe"`
-	Seconds  float64      `json:"seconds"` // how long it was recorded
-	Servers  []*AppServer `json:"servers"` // in check order: troubled first, ads last
-	UDP      UDPRecording `json:"udp"`
-	Activity *AppActivity `json:"activity,omitempty"`
+	Library  *LibraryIndex `json:"-"`
+	Combined *Timeline     `json:"combined,omitempty"`
+	Result                 // the steps and their facts; Host is the program's name
+	Exe      string        `json:"exe"`
+	Seconds  float64       `json:"seconds"` // how long it was recorded
+	Servers  []*AppServer  `json:"servers"` // in check order: troubled first, ads last
+	UDP      UDPRecording  `json:"udp"`
+	Activity *AppActivity  `json:"activity,omitempty"`
 }
 
 // AppStepIDs is the order of the app check's steps.

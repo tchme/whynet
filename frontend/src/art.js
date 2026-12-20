@@ -1,4 +1,5 @@
 const paths={
+ reports:'M7 3h9l5 5v10H7zM16 3v5h5M3 7v15h13M10 11h7M10 14h5',
  tools:'M4 5h4m4 0h8M4 12h10m4 0h2M4 19h2m4 0h10M8 3h4v4H8zM14 10h4v4h-4zM6 17h4v4H6z',
  pulse:'M2 12h5l3-8 4 16 3-8h5',
  journal:'M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l4 2',

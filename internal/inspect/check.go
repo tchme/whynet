@@ -15,15 +15,19 @@ type Options struct {
 }
 
 type Result struct {
-	Kind    string            `json:"kind"`
-	Started time.Time         `json:"started"`
-	Monitor *live.Monitoring  `json:"monitor,omitempty"`
-	Journal *Journal          `json:"journal,omitempty"`
-	Series  *Series           `json:"series,omitempty"`
-	Facts   map[string]string `json:"facts"`
+	Combined *probe.Timeline      `json:"combined,omitempty"`
+	Service  *ServiceWatch        `json:"service,omitempty"`
+	Traffic  *live.TrafficSummary `json:"traffic,omitempty"`
+	Kind     string               `json:"kind"`
+	Started  time.Time            `json:"started"`
+	Monitor  *live.Monitoring     `json:"monitor,omitempty"`
+	Journal  *Journal             `json:"journal,omitempty"`
+	Series   *Series              `json:"series,omitempty"`
+	Facts    map[string]string    `json:"facts"`
 }
 
 type Progress struct {
+	Service *ServiceSample    `json:"service,omitempty"`
 	Pulse   *live.MonitorTick `json:"pulse,omitempty"`
 	Attempt *Attempt          `json:"attempt,omitempty"`
 }
@@ -31,7 +35,7 @@ type Progress struct {
 func (o Options) Valid() bool {
 	switch o.Kind {
 	case "monitor":
-		return live.ValidMonitorMinutes(o.Amount) && o.Host == ""
+		return live.ValidMonitorMinutes(o.Amount) && (o.Host == "" || ServerHost(o.Host) != "")
 	case "journal":
 		return (o.Amount == 1 || o.Amount == 24) && o.Host == ""
 	case "series":
@@ -43,6 +47,10 @@ func (o Options) Valid() bool {
 // A stop signal finishes a monitoring interval. Cancellation discards the
 // in-flight test and never changes the last completed result.
 func Run(parent context.Context, markers probe.Markers, o Options, stop <-chan struct{}, progress func(Progress)) (result *Result) {
+	return RunWith(parent, markers, o, Extras{}, stop, progress)
+}
+
+func RunWith(parent context.Context, markers probe.Markers, o Options, extra Extras, stop <-chan struct{}, progress func(Progress)) (result *Result) {
 	if !o.Valid() || parent.Err() != nil {
 		return nil
 	}
@@ -57,18 +65,9 @@ func Run(parent context.Context, markers probe.Markers, o Options, stop <-chan s
 	}()
 	switch o.Kind {
 	case "monitor":
-		ctx, cancel := context.WithTimeout(parent, time.Duration(o.Amount)*time.Minute+10*time.Second)
-		defer cancel()
-		r.Monitor = live.Monitor(ctx, live.DefaultEnv(markers), o.Amount, stop, func(p live.MonitorTick) {
-			if progress != nil {
-				progress(Progress{Pulse: &p})
-			}
-		})
-		if r.Monitor == nil {
+		if !runMonitor(parent, markers, o, extra, stop, progress, r) {
 			return nil
 		}
-		r.Started = r.Monitor.Started
-		r.Facts = r.Monitor.Facts()
 	case "journal":
 		ctx, cancel := context.WithTimeout(parent, 6*time.Second)
 		defer cancel()

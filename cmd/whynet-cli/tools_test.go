@@ -30,3 +30,24 @@ func TestToolFlags(t *testing.T) {
 		}
 	}
 }
+
+func TestMonitorOptionalHostAndRecordingFlags(t *testing.T) {
+	flags := map[string]bool{"monitor": true, "traffic": true, "correlate": true}
+	o := inspect.Options{Kind: "monitor", Amount: 15}
+	if !validToolArgs(o, flags, 0) || validToolArgs(o, flags, 1) {
+		t.Fatal("host count")
+	}
+	o.Host = "https://example.com/a?query"
+	if !validToolArgs(o, flags, 1) || validToolArgs(o, flags, 2) {
+		t.Fatal("optional target")
+	}
+	o.Host = "127.0.0.1"
+	if validToolArgs(o, flags, 1) {
+		t.Fatal("nonpublic target")
+	}
+	for _, name := range []string{"traffic", "correlate"} {
+		if validToolArgs(inspect.Options{Kind: "journal", Amount: 1}, map[string]bool{"events": true, name: true}, 0) || validToolArgs(inspect.Options{Kind: "series", Amount: 10, Host: "example.com"}, map[string]bool{"series": true, name: true}, 1) {
+			t.Fatal(name)
+		}
+	}
+}

@@ -2,12 +2,12 @@ const choices = { monitor: [15, 60, 180], journal: [1, 24], series: [10, 15, 20,
 
 export function freshTools() {
   return { kind: 'monitor', phase: 'idle', amount: {monitor:15, journal:1, series:10},
-    host: '', views: {}, progress: null, error: '', cancelled: false };
+    host: '', service: '', events: false, traffic: false, views: {}, progress: null, error: '', cancelled: false };
 }
 
 export function toolOptions(tools) {
   const {kind, amount, host} = tools;
-  return {kind, amount: amount[kind], host: kind === 'series' ? host.trim() : ''};
+  return {kind, amount: amount[kind], host: kind === 'series' ? host.trim() : kind === 'monitor' ? tools.service.trim() : ''};
 }
 
 // Suggestions only prepare the requested check. None of these targets issues
@@ -75,10 +75,52 @@ export function updateReading(input, v) {
 export function appTable(v, t, esc) {
   if (!v) return '';
   return `<section class="app-measure"><h3>${esc(v.title)}</h3>
-    <div class="measure-summary">${summary(v,esc)}</div>
+    ${v.summary?.length ? `<div class="measure-summary">${summary(v,esc)}</div>` : ''}
     ${downloadChart(v,t,esc)}
     ${v.rows?.length > 12 ? `<details><summary>${esc(t.more)}</summary>${table(v,esc)}</details>` : table(v,esc)}
-    <p class="measure-note">${esc(v.note)}</p></section>`;
+    ${v.note ? `<p class="measure-note">${esc(v.note)}</p>` : ''}</section>`;
+}
+
+export function evidenceTables(view,t,esc) {
+  return (view?.tables || []).map(x=>appTable(x,t,esc)).join('');
+}
+
+export function captureOptions(prefix, opts, t, esc) {
+  const option = (key,title,desc) => `<label class="udpopt">
+    <input type="checkbox" id="${prefix}-${key}"${opts[key] ? ' checked' : ''}>
+    <span><b>${esc(title)}</b>${esc(desc)}</span></label>`;
+  return option('events',t.capture_events,t.capture_detail) + option('traffic',t.capture_traffic,t.capture_privacy);
+}
+
+export function currentRates(p,t,esc) {
+  const state=p?.traffic_state, rows=p?.traffic;
+  if (!state || state!=='recorded' || !rows?.length) {
+    const note=!state ? t.meter_wait : state==='recorded' ? (p.seconds<4?t.meter_wait:t.meter_none) : t['meter_'+state];
+    return `<p class="measure-note">${esc(note)}</p>`;
+  }
+  const format=new Intl.NumberFormat(t.language || 'en',{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:false});
+  const rate=n=>{
+    const mbps=Number(n || 0)*8/1e6;
+    return mbps>0 && mbps<.01 ? '<'+format.format(.01) : format.format(mbps);
+  };
+  return `<div class="meter-now"><b>${esc(t.meter_live)}</b>${table({
+    title:t.meter_live,columns:[t.traffic_app,t.receive,t.send],
+    rows:rows.map(x=>[x.name || t.unnamed,rate(x.down),rate(x.up)])
+  },esc)}</div>`;
+}
+
+export function letterButton(t,esc) {
+  return `<button type="button" class="btn" data-act="support">${esc(t.letter_prepare)}</button>`;
+}
+
+function serviceField(tools,t,esc) {
+  const shortcuts=[['Steam','store.steampowered.com'],['Discord','discord.com'],['YouTube','www.youtube.com'],[t.service_clear,'']];
+  return `<div class="watch-site"><label for="tool-service">${esc(t.service_field)}</label>
+    <input id="tool-service" type="text" spellcheck="false" maxlength="2048" autocomplete="off" placeholder="${esc(t.service_placeholder)}"
+      aria-describedby="service-help" value="${esc(tools.service)}">
+    <div class="site-shortcuts" role="group" aria-label="${esc(t.service_presets)}">
+      ${shortcuts.map(([name,host])=>`<button type="button" class="btn" data-act="service" data-host="${host}">${esc(name)}</button>`).join('')}
+    </div><p id="service-help" class="measure-note">${esc(t.service_hint)}</p></div>`;
 }
 
 function duration(seconds) {
@@ -92,11 +134,15 @@ export function progressHTML(tools, t, esc, fill) {
   if (kind === 'monitor') {
     const p = progress?.pulse || {}, total = amount.monitor * 60;
     const label = fill(t.monitor_running,{time:duration(p.seconds || 0),total:duration(total),n:p.count || 0});
+    const a=progress?.service;
+    const latest=a ? [t.service_running, t['stage_'+a.stage], a.status, a.timeout && t.timed_out, a.total_ms+' '+t.ms].filter(Boolean).join(' · ') : t.service_pending;
     return `<b>${esc(label)}</b><progress value="${Number(p.seconds)||0}" max="${total}" aria-label="${esc(t.monitor)}"></progress>
       <dl class="pulse">${['router','ru','world','dns'].map((k,i) => {
         const val = p[k] || 'unknown';
         return `<div><dt>${esc(t[['gateway','ru','world','last_dns'][i]])}</dt><dd class="pulse-${esc(val)}">${esc(t['reply_'+val])}</dd></div>`;
-      }).join('')}</dl>`;
+      }).join('')}</dl>
+      ${tools.service.trim()?`<p class="measure-note">${esc(latest)}</p>`:''}
+      ${tools.traffic?currentRates(p,t,esc):''}`;
   }
   const a = progress?.attempt;
   const txt = a ? [t['stage_'+a.stage],a.status,a.timeout && t.timed_out,a.ip].filter(Boolean).join(' · ') : '';
@@ -118,9 +164,11 @@ export function toolsHTML(tools, t, ui, esc, fill, icon) {
       <button class="btn" data-act="tool-cancel">${esc(t.cancel)}</button></div></section>`;
   const host = kind === 'series' ? `<label class="tool-host" for="tool-host">${esc(t.host)}
     <input type="text" id="tool-host" autocomplete="off" spellcheck="false" maxlength="2048" placeholder="${esc(t.placeholder)}" value="${esc(tools.host)}"></label>` : '';
-  const options = choices[kind].map(n=>`<option value="${n}"${amount[kind]===n?' selected':''}>${esc(t[kind+'_'+n] || n)}</option>`).join('');
+  const amounts = [...new Set([...choices[kind],amount[kind]])].sort((a,b)=>a-b);
+  const options = amounts.map(n=>`<option value="${n}"${amount[kind]===n?' selected':''}>${esc(t[kind+'_'+n] || n)}</option>`).join('');
   return `<section class="tool-panel">${head}
     <h2>${esc(t[kind+'_title'])}</h2><p class="tool-intro">${esc(t[kind+'_intro'])}</p>
+    ${kind==='monitor' ? serviceField(tools,t,esc)+captureOptions('monitor',tools,t,esc) : ''}
     <div class="tool-config">${host}<label for="tool-amount">${esc(t[kind+'_amount'])}<select id="tool-amount">${options}</select></label>
       <button type="button" class="btn primary" data-act="tool-start" id="tool-start">${esc(t[kind+'_start'])}</button>
     </div>
@@ -131,6 +179,8 @@ export function toolsHTML(tools, t, ui, esc, fill, icon) {
       <h2 aria-live="polite">${esc(v.title)}</h2><p>${esc(v.explain)}</p>
       <div class="measure-summary">${summary(v,esc)}</div>${table(v,esc)}
       <p class="measure-note">${esc(v.note)}</p><p>${esc(v.advice)}</p>
-      <span class="split"><button class="btn" data-act="open">${esc(ui.save_report)}</button><button class="btn" data-act="copy">${esc(ui.copy)}</button></span>
+      <div class="actions"><button class="btn" data-act="open">${esc(ui.save_report)}</button><button class="btn" data-act="copy">${esc(ui.copy)}</button>
+      ${kind==='monitor'?letterButton(t,esc):''}</div>
+      ${evidenceTables(v,t,esc)}
       ${suggestion(nextStep(v.id),t,esc)}</article>`:`<p class="measure-note">${esc(t[kind+'_before'])}</p>`}</section>`;
 }

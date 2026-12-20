@@ -11,11 +11,14 @@ import { Info, Check, RepeatSiteCheck, CheckInBrowser, FinishBrowser, Report, Sa
   RuleStatus, CheckRuleUpdates, InstallRules, RollbackRules,
   StartLive, FinishLive, CancelLive, MarkLag, ReadHAR, PasteHAR, ReadHARFile, PickHAR, CompareHAR,
   ListPrograms, RecordApp, MarkAppDelay, FinishApp, CancelApp, FitWindow, CheckHealth, FixHealth, UndoHealth, CheckSites, StopSites,
-  CheckLoad, CancelLoad, SteamGames, CheckTool, CancelTool, FinishMonitor } from '../wailsjs/go/main/App';
-import { freshTools, toolOptions, toolsHTML, progressHTML as toolProgress, appTable, suggestion, nextStep, updateReading, seriesButton } from './tools.mjs';
+  CheckLoad, CancelLoad, SteamGames, CheckTool, CancelTool, FinishMonitor, CheckMonitor, SelectLibraryGame, ChangeNetworkReference,
+  PickReport, OpenReports, ClearReport, SwapReports, SupportLetter, SaveSupport } from '../wailsjs/go/main/App';
+import { freshTools, toolOptions, toolsHTML, progressHTML as toolProgress, appTable, suggestion, nextStep, updateReading, seriesButton,
+  captureOptions, currentRates, evidenceTables, letterButton } from './tools.mjs';
+import { archivesHTML, dropSlot, referenceHTML, letterHTML } from './reports.mjs';
 import { appActivityHTML, profileHint } from './appActivity.mjs';
-import { appComparisonHTML, artworkHTML, appOptions, gameID, gameListHTML, loadHTML, pickerOptionsHTML } from './diagnostics.mjs';
-import { EventsOn, OnFileDrop, WindowGetSize, WindowSetDarkTheme, WindowSetLightTheme } from '../wailsjs/runtime/runtime';
+import { appComparisonHTML, artworkHTML, appOptions, gameID, gameListHTML, loadHTML, pickerOptionsHTML, libraryHTML } from './diagnostics.mjs';
+import { ClipboardSetText, EventsOn, OnFileDrop, WindowGetSize, WindowSetDarkTheme, WindowSetLightTheme } from '../wailsjs/runtime/runtime';
 
 const GLYPH = { ok: '✓', fail: '✗', error: '✗', warn: '!', skip: '—', wait: '', run: '' };
 const TONE = { ok: '✓', warn: '!', bad: '✗' };
@@ -35,7 +38,7 @@ const freshApp = () => ({
   phase: 'idle', // idle (the picker) | recording | checking | done
   list: [], selected: '', name: '', tick: null, steps: [], view: null, error: '',
   compare: false, watch: false, gameEnabled: false, gameQuery: '', games: [], game: null, online: false, loadingGames: false,
-  timeline: false, download: false,
+  timeline: false, download: false, events: false, library: false, libraryBusy: false, libraryChoice: null,
   udp: (() => { try { return localStorage.getItem('app-udp') === '1'; } catch { return false; } })(),
 });
 
@@ -52,8 +55,9 @@ const state = {
   own: null, // the person's own browser record, once compared
   ownModal: null, // { tab: chromium | firefox, status: '' | reading | warn, msg }
   browser: 'chromium', // the default browser: which instructions to show first
-  mode: 'site', // site | live | app | health | tools
+  mode: 'site', // site | live | app | health | tools | archives
   T: {}, tools: freshTools(),
+  archives: {phase:'idle',view:null,error:'',busy:false}, extraBusy:false, capture:{traffic:false,events:false},
   phase: 'idle', // idle | running | done
   host: '', verdict: null, comparison: null, repeating: false, error: '',
   details: false, modal: false, reveal: false,
@@ -76,7 +80,7 @@ const reportKind = () => state.mode === 'live' && state.load.shown ? 'load'
   : state.mode === 'site' && state.sites.shown ? 'sites' : state.mode;
 
 function checkBusy() {
-  if (state.tools.phase === 'running') return true;
+  if (state.tools.phase === 'running' || state.archives.busy || state.app.libraryBusy || state.extraBusy) return true;
   return state.rulesBusy || state.translating || state.remoteBusy || state.historyBusy || state.phase === 'running' || state.sites.phase === 'running' || liveBusy() || ['recording', 'checking'].includes(state.app.phase) || healthBusy() || !!state.ownModal;
 }
 
@@ -652,6 +656,7 @@ function liveRecHTML() {
       <div class="legend">${legendHTML('lines')}<span>· ${esc(L.chart_live)}</span></div>
       ${lv.framesState === 'recorded' ? `<div id="live-fps" class="muted"></div>` : ''}
       <p class="muted" id="live-hint"></p>
+      ${state.capture.traffic?`<div id="live-traffic">${currentRates(lv.meter,state.T,esc)}</div>`:''}
       ${lv.framesState === 'declined' || lv.framesState === 'failed' ? `<p class="muted">${esc(L['frames_' + lv.framesState])}</p>` : ''}
       <div class="actions"><button class="btn primary" data-act="live-done" id="live-done"></button>
         <button class="btn" data-act="live-mark">${esc(L.mark)}</button>
@@ -669,6 +674,7 @@ function updateLiveRec() {
   if (prog.dataset.k !== key) { prog.innerHTML = progressHTML(sec); prog.dataset.k = key; }
   else prog.querySelector('.fill').style.width = `${Math.min(100, sec / ENOUGH * 100)}%`;
   patchLiveChain();
+  if ($('live-traffic')) $('live-traffic').innerHTML=currentRates(lv.meter,state.T,esc);
   const early = sec < MIN_SECONDS, done = $('live-done');
   done.disabled = early;
   done.textContent = early ? fill(L.done_in, { n: MIN_SECONDS - sec }) : L.done;
@@ -721,9 +727,11 @@ function liveDoneHTML() {
       <div class="actions">
         <button class="btn primary" data-act="open">${esc(ui.save_report)}</button>
         <button class="btn" data-act="live-again">${esc(L.again)}</button>
+        ${letterButton(state.T,esc)}
         <button class="btn" data-act="copy">${esc(ui.copy)}</button>
         <button class="btn link" data-act="live-settings">${esc(ui.settings)}</button>
       </div>${suggestion(nextStep(d.id),state.T,esc)}</section>
+    ${evidenceTables(v,state.T,esc)}
     ${moreBarHTML(L.chart_more)}
     ${state.details ? liveDetailsHTML(v) : ''}`;
 }
@@ -814,12 +822,13 @@ function liveHTML() {
   const lv = state.live, L = state.L;
   if (state.load.shown) return loadHTML(state.load, L, state.ui, esc, fill);
   switch (lv.phase) {
-    case 'starting': return `<p class="hint">${esc(lv.frames ? L.frames_wait_uac : L.starting)}</p>`;
+    case 'starting': return `<p class="hint">${esc(state.capture.traffic ? state.T.meter_uac : lv.frames ? L.frames_wait_uac : L.starting)}</p>`;
     case 'stopping': return '<p class="hint" role="status">' + esc(L.stopping) + '</p>';
     case 'recording': return liveRecHTML();
     case 'done': return liveDoneHTML();
   }
   return `<label class="udpopt"><input type="checkbox" id="live-frames"${state.liveFrames ? ' checked' : ''}><span><b>${esc(L.frames_opt_title)}</b>${esc(L.frames_opt_text)}</span></label>
+    ${captureOptions('live',state.capture,state.T,esc)}
     <p class="hint">${esc(L.idle_text)}</p><p class="hint">${esc(L.idle_lag)}</p>${lv.error ? `<p class="hint error-text" role="alert">${esc(lv.error)}</p>` : ''}`;
 }
 
@@ -831,7 +840,7 @@ async function startLive(target, compare) {
   state.details = false;
   render();
   try {
-    const s = await StartLive(target, compare, state.liveFrames);
+    const s = await StartLive(target, compare, state.liveFrames, state.capture.traffic, state.capture.events);
     Object.assign(state.live, { phase: 'recording', links: s.links, framesState: s.frames });
     render();
   } catch (err) {
@@ -851,6 +860,7 @@ EventsOn('live-tick', p => {
   lv.seconds = p.seconds;
   lv.lags = p.lags;
   lv.game = p.game;
+  lv.meter = p;
   if (lv.framesState === 'recorded') {
     // Live estimates arrive once a second. Settled network samples arrive later.
     lv.fps.push(p.game?.fps > 0 ? p.game.fps : -1);
@@ -946,7 +956,7 @@ function appPickerHTML() {
   const progs = ap.list.filter(p => !p.browser && match(p)), browsers = ap.list.filter(p => p.browser && match(p));
   const candidate = progs.find(p => p.exe === ap.selected) || (q && progs.length === 1 && progs[0]);
   const hint = profileHint(A, candidate?.profile);
-  const options = pickerOptionsHTML(ap, (ap.compare ? ap.view?.exe : candidate?.exe)?.toLowerCase() === 'steam.exe', A, esc);
+  const options = pickerOptionsHTML(ap, (ap.compare ? ap.view?.exe : candidate?.exe)?.toLowerCase() === 'steam.exe', A, esc, state.T);
   if (ap.compare) return `<div class="app-reference">
     <span>${esc(fill(A.compare_ready, {name:ap.name}))}</span><button class="btn" data-act="app-back">${esc(A.compare_back)}</button></div>
     ${ap.error ? `<p class="hint error-text" role="alert">${esc(ap.error)}</p>` : ''}${options}`;
@@ -974,7 +984,7 @@ function appRecHTML() {
       <span class="muted">${esc(fill(A.rec_title, { name: ap.name }))}</span>
       <span class="actions push"><button class="btn link" data-act="app-cancel">${esc(A.cancel)}</button>
         <button class="btn primary" data-act="app-done" id="app-finish"${ap.ready ? '' : ' disabled'}>${esc(A.done)}</button></span></div>
-    <p class="muted">${esc(ap.timeline ? A.timeline_hint : ap.download ? A.download_rec : ap.watch ? A.watch_active : fill(A.rec_hint, { name: ap.name }))}</p>
+    <p class="muted">${esc(ap.library ? A.library_hint : ap.timeline ? A.timeline_hint : ap.download ? A.download_rec : ap.watch ? A.watch_active : fill(A.rec_hint, { name: ap.name }))}</p>
     <div class="app-mark">
       <button class="btn" data-act="app-mark" id="app-mark" aria-keyshortcuts="Control+Alt+L"${ap.ready ? '' : ' disabled'}><span id="app-mark-label">${esc(appMarkLabel(ap,A))}</span> <kbd>Ctrl+Alt+L</kbd></button>
       <span role="status" id="app-marks">${esc(appMarkHelp(ap,A))}</span>
@@ -1002,9 +1012,11 @@ function appDoneHTML() {
   const next = nextStep(v.verdict.id, { steam:v.exe?.toLowerCase()==='steam.exe', timeline:!!v.activity?.timeline });
   const note = [v.activity?.modules, v.udp_note].filter(Boolean).map(line => `<p class="app-note">${esc(line)}</p>`).join('');
   return `<div class="grid"><div><ol class="steps">${stepsHTML(v.steps)}</ol></div>${verdictCard(v.verdict, note)}</div>`
+    + libraryHTML(state.app,state.A,esc)
     + appTable(v.activity?.timeline, state.T, esc)
     + appTable(v.activity?.download, state.T, esc)
     + artworkHTML(state.A, v.activity?.artwork, esc)
+    + evidenceTables(v,state.T,esc)
     + suggestion(next,state.T,esc)
     + appComparisonHTML(v, state.A, state.ui, esc)
     + moreBarHTML(fill(state.A.details_hint, { name: v.program })) + (state.details ? appDetailsHTML(v) : '');
@@ -1042,6 +1054,10 @@ async function startApp() {
   if (state.phase === 'running' || ['recording', 'checking'].includes(ap.phase)) return;
   const q = input.value.trim().toLowerCase();
   let p = ap.compare ? {exe:ap.view.exe, name:ap.name} : ap.list.find(x => x.exe === ap.selected);
+  if (!p && ap.selected && q===ap.selected.toLowerCase()) {
+    p=ap.list.find(x=>x.exe.toLowerCase()===q);
+    if (!p) {toast(state.T.archive_app_missing);return;}
+  }
   if (!p && q) p = ap.list.find(x => !x.browser && (x.name.toLowerCase().includes(q) || x.exe.toLowerCase().includes(q)));
   if (!p) { toast(A.pick_first); return; }
   if (p.browser) { toast(fill(A.browser, { name: p.name })); return; }
@@ -1051,13 +1067,21 @@ async function startApp() {
     $('steam-game')?.focus();
     return;
   }
-  Object.assign(ap, { phase: 'recording', selected: p.exe, name: p.name, timeline:options.timeline, ready: false, marks: 0, tick: null, error: '', steps: [] });
+  Object.assign(ap, { phase: 'recording', selected: p.exe, name: p.name, timeline:options.timeline, library:options.library, ready: false, marks: 0, tick: null, error: '', steps: [] });
   input.value = p.name;
   state.details = false;
   render();
   try {
     const view = await RecordApp(p.exe, options);
-    if (view) Object.assign(ap, { phase: 'done', view, compare: false, watch: false });
+    if (view) {
+      Object.assign(ap, { phase: 'done', view, compare: false, watch: false, libraryChoice:null });
+      if (view.activity?.library_ready) {
+        Object.assign(ap,{game:null,gameQuery:'',loadingGames:true});
+        render();
+        try { ap.games=await SteamGames() || []; } catch { ap.games=[]; }
+        ap.loadingGames=false;
+      }
+    }
     else { ap.phase = 'idle'; loadPrograms(); } // cancelled
   } catch (err) {
     Object.assign(ap, { phase: 'idle', error: err?.message ?? String(err) });
@@ -1180,7 +1204,7 @@ function healthHTML() {
   return `<div class="hbody">${head}${v.tone === 'ok' && !v.after && !v.finds?.length ? `<p class="muted">${esc(H.ok_text)}</p>` : ''}
     ${incomplete.length ? healthAreasHTML(incomplete) : ''}
     ${v.finds?.length ? `<div class="finds">${v.finds.map(findHTML).join('')}</div>` : ''}${infos}${oks}
-    <div class="go">${go}</div>${err}<p class="muted small">${esc(H.heavy_note)}</p>${areas}</div>`;
+    <div class="go">${go}</div>${err}<p class="muted small">${esc(H.heavy_note)}</p>${referenceHTML(v,H,state.T,esc)}${areas}</div>`;
 }
 
 const healthBusy = () => ['checking', 'fixing'].includes(state.health.phase);
@@ -1266,10 +1290,10 @@ function setupWindow() {
     applyTheme(light);
     try { localStorage.setItem('theme', light ? 'light' : 'dark'); } catch { /* session only */ }
   };
-  const labels = [L.mode_site, L.mode_live, A.mode, H.mode, state.T.mode];
-  const hints = [ui.idle_text, ui.guide_games, ui.guide_app, ui.health_intro, state.T.intro];
+  const labels = [L.mode_site, L.mode_live, A.mode, H.mode, state.T.mode, state.T.archive_title];
+  const hints = [ui.idle_text, ui.guide_games, ui.guide_app, ui.health_intro, state.T.intro, state.T.archive_intro];
   modeEl.querySelectorAll('button').forEach((button, i) => {
-    button.innerHTML = icon(['globe', 'game', 'app', 'pc','tools'][i]) + esc(labels[i]);
+    button.innerHTML = icon(['globe', 'game', 'app', 'pc','tools','reports'][i]) + esc(labels[i]);
     button.title = hints[i];
   });
   modeEl.hidden = false;
@@ -1346,8 +1370,8 @@ function updateHeader() {
     $(id).disabled = checkBusy() || !!state.modal;
     $(id).setAttribute('aria-pressed', String((id === 'game-load') === load));
   }
-  form.hidden = load || mode === 'tools';
-  hero.hidden = phase !== 'idle' || mode === 'tools';
+  form.hidden = load || mode === 'tools' || mode === 'archives';
+  hero.hidden = phase !== 'idle' || mode === 'tools' || mode === 'archives';
   if (!hero.hidden) {
     hero.querySelector('h1').textContent = load ? state.L.load_title : ui[mode + '_title'];
     hero.querySelector('p').textContent = load ? state.L.load_intro : mode === 'site' ? ui.idle_text : ui[mode + '_intro'];
@@ -1399,12 +1423,13 @@ function render() {
       + (state.phase === 'done' ? moreBarHTML() : '') + (state.details && state.phase === 'done' ? detailsHTML() : '');
   const restore = keepPlace();
   const content = state.mode === 'tools' ? toolsHTML(state.tools,state.T,state.ui,esc,fill,icon)
+    : state.mode === 'archives' ? archivesHTML(state.archives,state.T,esc,icon)
     : live ? liveHTML() : app ? appHTML() : hm ? healthHTML() : site;
   out.innerHTML = `<div class="content" id="content">${updateHTML()}${content}</div>`
     + (state.modal ? modalHTML() : '') + (state.ownModal ? ownModalHTML() : '');
   restore();
   const busy = state.updating || checkBusy();
-  if (state.rulesBusy || state.remoteBusy || state.translating) for (const button of out.querySelectorAll('button')) button.disabled = true;
+  if (state.rulesBusy || state.remoteBusy || state.translating || state.extraBusy || state.archives.busy || state.app.libraryBusy) for (const button of out.querySelectorAll('button')) button.disabled = true;
   $('language').disabled = busy || !!state.modal;
   $('settings').disabled = busy;
   checkBtn.disabled = busy;
@@ -1526,6 +1551,147 @@ function confirmAction(id, title, description, label) {
   });
 }
 
+async function changeReference(save) {
+  if (checkBusy()) return;
+  const h=state.H, hs=state.health;
+  const label=save ? hs.view.can_delete?h.ref_replace:h.ref_save : h.ref_delete;
+  if (!await confirmAction('reference-consent',save?h.ref_confirm:h.ref_confirm_delete,save?h.ref_confirm_body:h.ref_delete_body,label)) return;
+  state.extraBusy=true;
+  render();
+  try {
+    hs.view=await ChangeNetworkReference(save);
+    toast(save?h.ref_done:h.ref_deleted);
+  } catch(err) { failed(err); }
+  finally {
+    state.extraBusy=false;
+    render();
+    out.querySelector('.reference button')?.focus({preventScroll:true});
+  }
+}
+
+async function inspectGame(id) {
+  const ap=state.app;
+  if (checkBusy() || !ap.view?.activity?.library_ready || ap.phase!=='done') return;
+  if (!id) {toast(state.A.game_invalid); $('steam-game')?.focus();return;}
+  ap.libraryBusy=true;
+  ap.error='';
+  render();
+  try {
+    const view=await SelectLibraryGame(id);
+    const choice=ap.games.find(g=>g.id===id) || {id,name:id};
+    Object.assign(ap,{view,game:choice,gameQuery:choice.name || id,libraryChoice:choice});
+  } catch(err) {ap.error=err?.message ?? String(err);}
+  finally {
+    ap.libraryBusy=false;
+    render();
+    $('steam-game')?.focus({preventScroll:true});
+    out.querySelector('.library-result')?.scrollIntoView({block:'start'});
+  }
+}
+
+async function openLetter(kind) {
+  if (checkBusy() || !['live','monitor'].includes(kind)) return;
+  const w=state.T;
+  state.extraBusy=true;
+  render();
+  try {
+    const letter=await SupportLetter(kind);
+    const dialog=document.createElement('dialog');
+    dialog.className='m support-letter';
+    dialog.setAttribute('aria-labelledby','letter-heading');
+    dialog.innerHTML=letterHTML(letter,w,esc);
+    document.body.append(dialog);
+    const status=$('letter-status');
+    $('letter-close').onclick=()=>dialog.close();
+    $('letter-copy').onclick=async()=>{
+      try {status.textContent=await ClipboardSetText(letter.text)===false?w.letter_copy_failed:state.ui.copied;}
+      catch {status.textContent=w.letter_copy_failed;}
+    };
+    $('letter-save').onclick=async e=>{
+      const button=e.currentTarget;
+      button.disabled=true;
+      try {
+        const path=await SaveSupport(kind);
+        if (path) status.textContent=fill(state.ui.saved,{path});
+      } catch(err) {status.textContent=err?.message ?? String(err);}
+      finally {button.disabled=false;}
+    };
+    dialog.addEventListener('close',()=>{
+      dialog.remove();
+      out.querySelector('[data-act="support"]')?.focus({preventScroll:true});
+    },{once:true});
+    dialog.showModal();
+  } catch(err){failed(err);}
+  finally {
+    state.extraBusy=false;
+    render();
+    if (!document.querySelector('.support-letter[open]')) out.querySelector('[data-act="support"]')?.focus({preventScroll:true});
+  }
+}
+
+async function loadReports(read) {
+  if (checkBusy()) return;
+  const ar=state.archives;
+  ar.busy=true;
+  ar.error='';
+  if (state.mode!=='archives') setMode('archives');
+  else render();
+  try {
+    const view=await read();
+    if (view) ar.view=view;
+  } catch(err){ar.error=err?.message ?? String(err);}
+  finally {
+    ar.busy=false;
+    render();
+    out.querySelector('.archive-card.empty button, .archive-card [data-act="archive-repeat"]')?.focus({preventScroll:true});
+  }
+}
+
+// Restore only ordinary form controls. A report never starts a check or
+// selects a privileged option, even when it came from this computer.
+function prepareRepeat(r) {
+  if (!r || checkBusy()) return;
+  switch (r.kind) {
+    case 'monitor': case 'series': case 'journal': {
+      const tools=state.tools;
+      tools.amount[r.kind]=r.amount;
+      if (r.kind==='series') tools.host=r.target;
+      if (r.kind==='monitor') Object.assign(tools,{service:r.target,traffic:false,events:r.events});
+      chooseTool(r.kind);
+      break;
+    }
+    case 'load':
+      Object.assign(state.load,{shown:true,budget:r.amount,error:'',phase:'idle'});
+      setMode('live');
+      $('load-budget')?.focus();
+      break;
+    case 'live':
+      state.load.shown=false;
+      state.live.phase='idle';
+      state.liveFrames=false;
+      state.capture={traffic:false,events:r.events};
+      typed.live=r.target;
+      setMode('live');
+      break;
+    case 'site': case 'sites':
+      Object.assign(state,{phase:'idle',openBrowser:false,error:''});
+      state.sites.shown=false;
+      typed.site=r.target;
+      setMode('site');
+      if(r.kind==='sites') out.querySelector('[data-act="sites-start"]')?.focus();
+      break;
+    case 'health':setMode('health');break;
+    case 'app':
+      Object.assign(state.app,{phase:'idle',error:'',compare:false,watch:r.watch,udp:false,online:false,
+        gameEnabled:false,game:null,gameQuery:'',timeline:false,library:r.library,events:r.events,download:false,selected:r.target});
+      typed.app=r.target;
+      setMode('app');
+      break;
+    default:return;
+  }
+  toast(r.download?state.T.archive_download_hint:state.T.archive_prepared);
+}
+
 async function startCheck(site, visible, repeat = false) {
   if (!site || state.remoteBusy || state.historyBusy || state.phase === 'running' || state.sites.phase === 'running' || $('browser-consent')) return;
   const ui = state.ui;
@@ -1612,7 +1778,7 @@ function prepareNext(target,host) {
   if (target === 'timeline') {
     const ap=state.app;
     if (ap.view?.exe?.toLowerCase() !== 'steam.exe') return;
-    Object.assign(ap,{selected:ap.view.exe,phase:'idle',compare:false,watch:false,download:false,timeline:true,online:false});
+    Object.assign(ap,{selected:ap.view.exe,phase:'idle',compare:false,watch:false,download:false,library:false,timeline:true,online:false});
     state.details=false;
     input.value=ap.name;
     loadPrograms();
@@ -1635,25 +1801,26 @@ async function startTool() {
   Object.assign(tools,{phase:'running',progress:null,error:'',cancelled:false});
   render();
   try {
-    const view=await CheckTool(opts);
+    const view=opts.kind==='monitor' && (tools.traffic || tools.events)
+      ? await CheckMonitor(opts,tools.traffic,tools.events) : await CheckTool(opts);
     if (view) tools.views[opts.kind]=view;
     else tools.cancelled=true;
   } catch (err) { tools.error=err?.message ?? String(err); }
   tools.phase=tools.views[opts.kind]?'done':'idle';
   render();
-  if (tools.error) $('tool-host')?.focus();
+  if (tools.error) ($('tool-host') || $('tool-service'))?.focus();
 }
 
 EventsOn('tool-progress', p => {
   const tools=state.tools;
   if (tools.phase !== 'running' || (p.pulse ? 'monitor':'series')!==tools.kind) return;
-  tools.progress=p;
+  tools.progress={...p,service:p.service || tools.progress?.service};
   const el=$('tool-progress');
   if (el) el.innerHTML=toolProgress(tools,state.T,esc,fill);
 });
 
 // Each mode keeps what was typed in it.
-const typed = { site: '', live: '', app: '', health: '', tools: '' };
+const typed = { site: '', live: '', app: '', health: '', tools: '', archives: '' };
 function setMode(mode) {
   typed[state.mode] = input.value;
   state.health.fromSite = false;
@@ -1662,7 +1829,8 @@ function setMode(mode) {
   state.details = false;
   watchPrograms(state.mode === 'app');
   render();
-  (mode === 'tools' ? $('tool-host') || $('tool-amount') : form.hidden ? $('game-load') : mode === 'health' || input.disabled ? checkBtn : input).focus({ preventScroll: true });
+  (mode === 'archives' ? out.querySelector('[data-act="archive-pick"]') :
+    mode === 'tools' ? $('tool-host') || $('tool-amount') : form.hidden ? $('game-load') : mode === 'health' || input.disabled ? checkBtn : input)?.focus({ preventScroll: true });
 }
 modeEl.addEventListener('click', e => {
   const b = e.target.closest('button[data-mode]');
@@ -1672,7 +1840,7 @@ modeEl.addEventListener('click', e => {
 
 form.addEventListener('submit', e => {
   e.preventDefault();
-  if (state.mode === 'tools') return;
+  if (state.mode === 'tools' || state.mode === 'archives' || checkBusy()) return;
   if (state.mode === 'live' && !state.load.shown) startLive(input.value.trim(), false);
   else if (state.mode === 'live') return;
   else if (state.mode === 'app') startApp();
@@ -1697,6 +1865,7 @@ input.addEventListener('input', () => {
 function selectProgram(exe) {
   const ap = state.app;
   if (ap.selected !== exe) ap.online = false;
+  if (exe.toLowerCase()!=='steam.exe') ap.library=false;
   ap.selected = exe;
 }
 
@@ -1716,24 +1885,26 @@ async function showGames(enabled) {
 
 out.addEventListener('input', e => {
   if (e.target.id === 'tool-host') { state.tools.host=e.target.value; return; }
+  if (e.target.id === 'tool-service') { state.tools.service=e.target.value; return; }
   if (e.target.id === 'transfer-index') {updateReading(e.target,state.app.view?.activity?.download);return;}
   if (e.target.id !== 'steam-game') return;
   const ap = state.app;
   ap.game = null;
   ap.gameQuery = e.target.value;
   ap.online = false;
-  $('game-online').checked = false;
+  if ($('game-online')) $('game-online').checked = false;
   $('game-list').innerHTML = gameListHTML(ap, state.A, esc);
   fitWindow();
 });
 out.addEventListener('keydown', e => {
-  if (e.target.id === 'tool-host' && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); startTool(); return; }
+  if (['tool-host','tool-service'].includes(e.target.id) && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); startTool(); return; }
   if (e.target.id !== 'steam-game') return;
   const first = $('game-list').querySelector('button');
   if (e.key === 'ArrowDown') first?.focus();
   if (e.key === 'Enter' && !e.isComposing) {
     e.preventDefault();
     if (first) first.click();
+    else if (state.app.phase==='done') inspectGame(gameID(state.app));
     else if (gameID(state.app)) checkBtn.focus();
     else toast(state.A.game_invalid);
   }
@@ -1782,6 +1953,19 @@ out.addEventListener('click', async e => {
     else if (p) { selectProgram(p.exe); render(); }
   }
   else if (act === 'tool') chooseTool(el.dataset.kind);
+  else if (act === 'service') {
+    state.tools.service=el.dataset.host;
+    $('tool-service').value=state.tools.service;
+    $('tool-service').focus({preventScroll:true});
+  }
+  else if (act === 'archive-pick') loadReports(()=>PickReport(Number(el.dataset.slot)));
+  else if (act === 'archive-clear') loadReports(()=>ClearReport(Number(el.dataset.slot)));
+  else if (act === 'archive-swap') loadReports(SwapReports);
+  else if (act === 'archive-repeat') prepareRepeat(state.archives.view?.cards[Number(el.dataset.slot)]?.repeat);
+  else if (act === 'ref-save' || act === 'ref-delete') changeReference(act==='ref-save');
+  else if (act === 'support') openLetter(reportKind());
+  else if (act === 'library-pick') inspectGame(el.dataset.id);
+  else if (act === 'library-apply') inspectGame(gameID(state.app));
   else if (act === 'tool-start') startTool();
   else if (act === 'tool-finish') { el.disabled=true; FinishMonitor(); }
   else if (act === 'tool-cancel') { el.disabled=true; CancelTool(); }
@@ -1794,6 +1978,7 @@ out.addEventListener('click', async e => {
   else if (act === 'load-cancel') { el.disabled = true; CancelLoad(); }
   else if (act === 'game-pick') {
     const ap = state.app;
+    if (ap.phase==='done') { inspectGame(el.dataset.id); return; }
     const game = ap.games.find(g => g.id === el.dataset.id);
     if (game) {
       ap.game = game;
@@ -1853,7 +2038,18 @@ out.addEventListener('mouseout', e => {
 });
 
 out.addEventListener('change', e => {
+  const capture=/^(live|monitor|app)-(traffic|events)$/.exec(e.target.id);
+  if (capture) {
+    const target=capture[1]==='live' ? state.capture : capture[1]==='monitor' ? state.tools : state.app;
+    target[capture[2]]=e.target.checked;
+    return;
+  }
   if (e.target.id === 'tool-amount') { state.tools.amount[state.tools.kind]=Number(e.target.value); return; }
+  if (e.target.id === 'app-library') {
+    state.app.library=e.target.checked;
+    if (e.target.checked) Object.assign(state.app,{gameEnabled:false,online:false,timeline:false,watch:false,download:false});
+    render();return;
+  }
   if (e.target.id === 'app-download') {
     state.app.download=e.target.checked;
     if (e.target.checked) Object.assign(state.app,{watch:false,gameEnabled:false,timeline:false,online:false});
@@ -1895,11 +2091,18 @@ document.addEventListener('paste', e => {
   readOwn(() => ReadHAR(text));
 });
 
-// A .har file dropped on the window while the record dialog is open.
-OnFileDrop((x, y, paths) => { if (state.ownModal && paths?.length) readOwn(() => ReadHARFile(paths[0])); }, false);
+OnFileDrop((x, y, paths) => {
+  if (!paths?.length) return;
+  if (state.ownModal) { readOwn(() => ReadHARFile(paths[0])); return; }
+  if (checkBusy() || state.modal || state.updating || document.querySelector('dialog[open]')) return;
+  if (state.mode!=='archives' && !paths.some(p=>/\.md$/i.test(p))) return;
+  const hover=document.elementFromPoint(x,y)?.closest('[data-report-slot]')?.dataset.reportSlot;
+  const slot=dropSlot(paths,hover,state.archives.view?.cards);
+  loadReports(()=>OpenReports(slot,paths));
+}, false);
 
 function applyInfo(info, lang) {
-  state.T = info.tools || {};
+  state.T = {...info.tools,language:lang};
   Object.assign(state, { lang, ui: info.ui, history: info.history || {}, L: info.live || {}, A: info.app || {}, H: info.health || {}, S: info.sites || {}, siteRows: info.site_rows || [], version: info.version, blank: info.steps, steps: info.steps,
     appBlank: info.app_steps || [], healthAreas: info.health_areas || [], browser: info.browser || 'chromium' });
   setupWindow();
@@ -1917,6 +2120,8 @@ async function changeLanguage(lang) {
     if (state.live.view && result.live) Object.assign(state.live, {view: result.live, links: result.live.links});
     if (state.load.view && result.load) state.load.view = result.load;
     if (result.tools) state.tools.views = result.tools;
+    if (result.archives) state.archives.view = result.archives;
+    state.archives.error='';
     if (state.app.view && result.program) state.app.view = result.program;
     if (state.health.view && result.health) state.health.view = result.health;
     try { localStorage.setItem('language', lang); } catch { /* session only */ }

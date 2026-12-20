@@ -149,6 +149,24 @@ func ExeName(pid uint32) string {
 	return strings.ToLower(filepath.Base(p))
 }
 
+// ExeAt attributes delayed ETW totals only if the current owner of the PID
+// already existed in the sampled 100 ms interval.
+func ExeAt(pid uint32, at time.Time) string {
+	if pid <= 4 {
+		return ""
+	}
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(h)
+	var born, exit, kernel, user windows.Filetime
+	if windows.GetProcessTimes(h, &born, &exit, &kernel, &user) != nil || born.Nanoseconds() >= at.Add(100*time.Millisecond).UnixNano() {
+		return ""
+	}
+	return processPath(h)
+}
+
 // internetConns counts each process's live connections to the internet.
 func internetConns(rows []tcpRow) map[uint32]int {
 	out := map[uint32]int{}
@@ -224,6 +242,7 @@ func StartUDP() (rec *UDPRecorder, stop func() UDPRecording) {
 var ErrTCPTable = errors.New("could not read TCP connections")
 
 type CaptureOptions struct {
+	Library  bool
 	Download *DownloadRecorder
 	UDP      *UDPRecorder
 	Timeline bool
@@ -250,6 +269,7 @@ func RecordApp(ctx context.Context, exe string, browsers []string, opts *Capture
 		udp.mu.Unlock()
 	}
 	r := newRecorder()
+	r.trace = opts.Library
 	r.start = start
 	opts.Download.set(start, pids)
 	var stopTrace func(time.Time) *SteamTimeline
@@ -283,6 +303,10 @@ func RecordApp(ctx context.Context, exe string, browsers []string, opts *Capture
 			timeline.Partial = timeline.Partial || r.tcpPartial
 		}
 		activity := worker.finish(end)
+		if opts.Library {
+			activity.LibraryTCP = r.tcpAt
+			activity.Partial = activity.Partial || r.tcpPartial
+		}
 		activity.Timeline = timeline
 		if opts.Download != nil {
 			activity.Download = opts.Download.result(end.Sub(start), activity)

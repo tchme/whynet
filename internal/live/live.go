@@ -74,24 +74,27 @@ func band(ch int) string {
 
 // Result is a whole stability check: facts for the rules, everything else for the window and the report.
 type Result struct {
-	Input   string            `json:"input"`
-	Server  *probe.Server     `json:"server,omitempty"`
-	Started time.Time         `json:"started"`
-	Seconds int               `json:"seconds"`
-	Facts   map[string]string `json:"facts"`
-	Links   []LinkStats       `json:"links"`
-	Trace   []Hop             `json:"trace"`
-	WiFi    *WiFiSummary      `json:"wifi,omitempty"`
-	CPU     *CPUSummary       `json:"cpu,omitempty"`
-	Frames  *FramesSummary    `json:"frames,omitempty"` // the game's frames (admin rights; nil when not recorded or no game)
-	Lags    []LagMark         `json:"lag_marks,omitempty"`
-	Spikes  []Episode         `json:"spikes,omitempty"`   // every spell of trouble a link caused, up to maxEpisodes
-	Total   int               `json:"spikes_total"`       // all of them
-	Buckets []Bucket          `json:"buckets,omitempty"`  // the session in slices of time
-	Chart   Chart             `json:"-"`                  // for the window only
-	Local   map[string]any    `json:"computer,omitempty"` // OS, public address, adapters (the local step's evidence)
-	Errors  map[string]string `json:"errors,omitempty"`   // what failed on the way (Wi-Fi API, a panic...)
-	Mask    map[string]string `json:"-"`                  // private value -> what the report shows
+	Combined *probe.Timeline    `json:"combined,omitempty"`
+	Signals  []probe.TimedEvent `json:"-"`
+	Input    string             `json:"input"`
+	Server   *probe.Server      `json:"server,omitempty"`
+	Started  time.Time          `json:"started"`
+	Seconds  int                `json:"seconds"`
+	Facts    map[string]string  `json:"facts"`
+	Links    []LinkStats        `json:"links"`
+	Trace    []Hop              `json:"trace"`
+	WiFi     *WiFiSummary       `json:"wifi,omitempty"`
+	CPU      *CPUSummary        `json:"cpu,omitempty"`
+	Frames   *FramesSummary     `json:"frames,omitempty"` // the game's frames (admin rights; nil when not recorded or no game)
+	Lags     []LagMark          `json:"lag_marks,omitempty"`
+	Spikes   []Episode          `json:"spikes,omitempty"` // every spell of trouble a link caused, up to maxEpisodes
+	Traffic  *TrafficSummary    `json:"traffic,omitempty"`
+	Total    int                `json:"spikes_total"`       // all of them
+	Buckets  []Bucket           `json:"buckets,omitempty"`  // the session in slices of time
+	Chart    Chart              `json:"-"`                  // for the window only
+	Local    map[string]any     `json:"computer,omitempty"` // OS, public address, adapters (the local step's evidence)
+	Errors   map[string]string  `json:"errors,omitempty"`   // what failed on the way (Wi-Fi API, a panic...)
+	Mask     map[string]string  `json:"-"`                  // private value -> what the report shows
 }
 
 // LinkStats sums up one link over the session. Times are milliseconds.

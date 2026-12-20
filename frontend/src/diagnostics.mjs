@@ -14,9 +14,11 @@ export function gameID(ap) {
 
 export function appOptions(ap, exe) {
   const download = !!ap.download;
-  const game = !download && exe.toLowerCase() === 'steam.exe' && ap.gameEnabled;
-  const watch = !download && ap.watch;
-  return { udp: !download && ap.udp && !watch, watch, compare: ap.compare, download,
+  const steam = exe.toLowerCase() === 'steam.exe';
+  const library = !!(!download && steam && ap.library);
+  const game = !download && !library && steam && ap.gameEnabled;
+  const watch = !download && !library && ap.watch;
+  return { udp: !download && ap.udp && !watch, watch, compare: ap.compare, download, library, events: !!ap.events && !watch,
     timeline: !!(game && gameID(ap) && ap.timeline && !watch),
     gameId: game ? gameID(ap) : '', online: !!(game && gameID(ap) && ap.online) };
 }
@@ -35,11 +37,13 @@ export function gameListHTML(ap, a, esc) {
     <span>${esc(g.name || g.id)}</span><small>${esc(g.id)}</small></button>`).join('');
 }
 
-export function pickerOptionsHTML(ap, steam, a, esc) {
+export function pickerOptionsHTML(ap, steam, a, esc, t={}) {
   const option = (id, on, title, note, disabled = false) => `<label class="udpopt">
     <input type="checkbox" id="${id}"${on ? ' checked' : ''}${disabled ? ' disabled' : ''}>
     <span><b>${esc(title)}</b>${esc(note)}</span></label>`;
-  const game = steam ? option('game-enable', ap.gameEnabled, a.game_enable, '', ap.download) + (ap.gameEnabled ? `
+  const library=steam && ap.library;
+  const game = steam ? option('app-library',library,a.library,library?a.library_hint:a.library_short,ap.download)
+    + option('game-enable', ap.gameEnabled, a.game_enable, '', ap.download || library) + (ap.gameEnabled && !library ? `
     <div class="game-picker">
       <label for="steam-game">${esc(a.game_label)}</label>
       <input id="steam-game" autocomplete="off" spellcheck="false" maxlength="256" type="search"
@@ -49,10 +53,34 @@ export function pickerOptionsHTML(ap, steam, a, esc) {
       ${option('game-online', ap.online, a.game_online, a.game_privacy)}
     </div>` : '') : '';
   return `<div class="capture-options">${game}
-    ${option('app-download',ap.download,a.download,ap.download ? a.download_hint : a.download_short_hint)}
-    ${option('app-watch', ap.watch, a.watch, ap.watch ? a.watch_hint : a.watch_short,ap.download || (steam && ap.gameEnabled && ap.timeline))}
+    ${option('app-download',ap.download,a.download,ap.download ? a.download_hint : a.download_short_hint,library)}
+    ${option('app-watch', ap.watch, a.watch, ap.watch ? a.watch_hint : a.watch_short,library || ap.download || (steam && ap.gameEnabled && ap.timeline))}
+    ${option('app-events',ap.events && !ap.watch,t.capture_events,t.capture_app,ap.watch)}
     ${option('app-udp', ap.udp && !ap.watch && !ap.download, a.udp_opt_title, ap.watch ? a.watch_tcp : a.udp_opt_text, ap.watch || ap.download)}
   </div>`;
+}
+
+export function libraryHTML(ap,a,esc) {
+  const view=ap.view;
+  if (!view?.activity?.library || !view.activity.library_ready) return '';
+  const games=new Map(ap.games.map(g=>[g.id,g.name]));
+  const changed=(view.changed_games || []).map(id=>`<button type="button" class="btn" data-act="library-pick"
+    aria-pressed="${ap.libraryChoice?.id===id}" data-id="${esc(id)}">${esc(games.get(id) || id)}</button>`);
+  return `<section class="library-result"><h3>${esc(a.library_label)}</h3>
+    ${changed.length?`<div class="changed-list"><b>${esc(a.library_changed)}</b>${changed.slice(0,6).join('')}
+      ${changed.length>6?`<details><summary>${esc(a.library_more)} (${changed.length-6})</summary>${changed.slice(6).join('')}</details>`:''}</div>`:''}
+    <div class="game-picker">
+      <label for="steam-game">${esc(a.library_others)}</label>
+      <div class="query-row">
+        <input id="steam-game" autocomplete="off" spellcheck="false" maxlength="256" type="search" aria-controls="game-list"
+          placeholder="${esc(a.game_placeholder)}" value="${esc(ap.gameQuery)}">
+        <button type="button" class="btn primary" data-act="library-apply">${esc(a.library_apply)}</button>
+      </div>
+      <div id="game-list">${gameListHTML(ap,a,esc)}</div>
+    </div>
+    <p role="status">${esc(ap.libraryBusy?a.library_loading:ap.libraryChoice?a.library_current+' · '+ap.libraryChoice.name:a.library_choose)}</p>
+    ${ap.error?`<p role="alert" class="error-text">${esc(ap.error)}</p>`:''}
+  </section>`;
 }
 
 export function artworkHTML(a, images, esc) {

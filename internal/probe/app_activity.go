@@ -116,6 +116,8 @@ func contentHost(profile, name string) bool {
 // AppActivity contains only selected counters, known product labels and relative times.
 // Process numbers are local to the recording. No paths, window titles, log lines or game IDs.
 type AppActivity struct {
+	LibraryTCP []float64       `json:"library_tcp_at_s,omitempty"`
+	Library    *LibrarySummary `json:"library,omitempty"`
 	Download   *DownloadResult `json:"download,omitempty"`
 	Timeline   *SteamTimeline  `json:"timeline,omitempty"`
 	Artwork    *SteamArtwork   `json:"artwork,omitempty"`

@@ -15,6 +15,15 @@
 - id: watch_dns
   confidence: likely
   when: {tool: monitor, watch.dns: true}
+- id: watch_service_problem
+  confidence: likely
+  when: {tool: monitor, watch.service_alone: true}
+- id: watch_service_error
+  confidence: likely
+  when: {tool: monitor, watch.service_errors: true}
+- id: watch_service_partial
+  confidence: likely
+  when: {tool: monitor, watch.service_partial: true}
 - id: watch_incomplete
   confidence: likely
   when: {tool: monitor, watch.partial: true}

@@ -42,6 +42,8 @@ func main() {
 	app := flag.Bool("app", false, "app check: record a running program's TCP connections and check its servers (no name: list programs)")
 	load := flag.Int("load", 0, "latency under load: total test data in MiB (16, 64 or 256), downloads and uploads via speed.cloudflare.com")
 	monitor := flag.Int("monitor", 0, "watch for connection drops for 15, 60 or 180 minutes (Ctrl+C finishes early)")
+	traffic := flag.Bool("traffic", false, "with -monitor: measure per-app TCP and UDP byte totals (asks for admin rights)")
+	correlate := flag.Bool("correlate", false, "with -monitor: include Windows network events during this check")
 	events := flag.Int("events", 0, "network events in Windows over the last 1 or 24 hours")
 	series := flag.Int("series", 0, "repeat an HTTPS HEAD request for one public server (10 to 30 attempts)")
 	watch := flag.Bool("watch", false, "with -app: retain the last minute until Ctrl+Alt+L, then ten seconds more (TCP only)")
@@ -60,7 +62,7 @@ func main() {
 usage: whynet-cli [flags] <site>
        whynet-cli -live [-frames] [-for 2m] [game server]
        whynet-cli -load 16|64|256
-       whynet-cli -monitor 15|60|180
+       whynet-cli -monitor 15|60|180 [-traffic] [-correlate] [public host]
        whynet-cli -events 1|24
        whynet-cli -series 10..30 <host>
        whynet-cli -app [-udp] [-for 30s] [program or PID]
@@ -83,13 +85,13 @@ usage: whynet-cli [flags] <site>
 	var tool inspect.Options
 	switch {
 	case set["monitor"]:
-		tool = inspect.Options{Kind: "monitor", Amount: *monitor}
+		tool = inspect.Options{Kind: "monitor", Amount: *monitor, Host: flag.Arg(0)}
 	case set["events"]:
 		tool = inspect.Options{Kind: "journal", Amount: *events}
 	case set["series"]:
 		tool = inspect.Options{Kind: "series", Amount: *series, Host: flag.Arg(0)}
 	}
-	if tool.Kind != "" && !validToolArgs(tool, set, flag.NArg()) {
+	if (tool.Kind != "" && !validToolArgs(tool, set, flag.NArg())) || ((set["traffic"] || set["correlate"]) && !set["monitor"]) {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -105,7 +107,7 @@ usage: whynet-cli [flags] <site>
 	var err error
 	switch {
 	case tool.Kind != "":
-		err = runTool(tool, *asJSON, *save, !*noHide)
+		err = runTool(tool, *asJSON, *save, !*noHide, inspect.Extras{Traffic: *traffic, Events: *correlate})
 	case set["load"]:
 		err = runLoad(*load, *asJSON, *save, !*noHide)
 	case *sites && flag.NArg() == 0:

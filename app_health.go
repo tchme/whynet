@@ -41,22 +41,26 @@ type HealthOutcomeView struct {
 
 // HealthView is a finished health check (or the re-check after a fix) as the window shows it.
 type HealthView struct {
-	Head     string              `json:"head"`
-	Tone     string              `json:"tone"` // bad, warn, ok
-	Areas    []StepView          `json:"areas"`
-	Finds    []HealthFindingView `json:"finds"` // problems and advice
-	Infos    []HealthFindingView `json:"infos"`
-	OKAreas  []string            `json:"ok_areas"` // names of the areas with nothing found
-	Plan     []HealthOutcomeView `json:"plan"`     // what "Починить" will do
-	Admin    bool                `json:"admin"`    // the plan asks for administrator rights
-	FixLabel string              `json:"fix_label"`
-	FixNote  string              `json:"fix_note"`
-	Fixable  bool                `json:"fixable"` // something besides the cache cleanup
-	After    bool                `json:"after"`   // the re-check after a fix or an undo
-	Done     []HealthOutcomeView `json:"done,omitempty"`
-	Declined bool                `json:"declined,omitempty"`
-	Undo     bool                `json:"undo"`      // "Вернуть как было" has something to take back
-	UndoList []HealthOutcomeView `json:"undo_list"` // what it would run
+	Reference      *report.AppTable    `json:"reference,omitempty"`
+	CanSave        bool                `json:"can_save"`
+	CanDelete      bool                `json:"can_delete"`
+	ReferenceError bool                `json:"reference_error"`
+	Head           string              `json:"head"`
+	Tone           string              `json:"tone"` // bad, warn, ok
+	Areas          []StepView          `json:"areas"`
+	Finds          []HealthFindingView `json:"finds"` // problems and advice
+	Infos          []HealthFindingView `json:"infos"`
+	OKAreas        []string            `json:"ok_areas"` // names of the areas with nothing found
+	Plan           []HealthOutcomeView `json:"plan"`     // what "Починить" will do
+	Admin          bool                `json:"admin"`    // the plan asks for administrator rights
+	FixLabel       string              `json:"fix_label"`
+	FixNote        string              `json:"fix_note"`
+	Fixable        bool                `json:"fixable"` // something besides the cache cleanup
+	After          bool                `json:"after"`   // the re-check after a fix or an undo
+	Done           []HealthOutcomeView `json:"done,omitempty"`
+	Declined       bool                `json:"declined,omitempty"`
+	Undo           bool                `json:"undo"`      // "Вернуть как было" has something to take back
+	UndoList       []HealthOutcomeView `json:"undo_list"` // what it would run
 }
 
 // healthState is the last health check and what was done since.
@@ -165,7 +169,39 @@ func (a *App) runHealth() (*health.Result, []rules.Rule) {
 	res := health.Run(ctx, a.markers, report.HealthProgress(a.healthRules, func(s probe.Step, finds []rules.Rule) {
 		runtime.EventsEmit(a.ctx, "health-step", a.healthStepView(s, finds))
 	}))
+	res.CompareReference(a.referencePath)
 	return res, rules.MatchAll(a.healthRules, res.Facts())
+}
+
+// Keep the verified repair plan, rollback context and measurement immutable.
+// Only the comparison in this view is replaced.
+func (a *App) ChangeNetworkReference(save bool) (*HealthView, error) {
+	tx := a.texts()
+	if !a.begin() {
+		return nil, errors.New(tx.UI["busy"])
+	}
+	defer a.end()
+	a.mu.Lock()
+	h := a.health
+	if h == nil || h.res == nil {
+		a.mu.Unlock()
+		return nil, errors.New(tx.UI["no_report"])
+	}
+	cur, _ := h.latest()
+	next := *cur
+	a.mu.Unlock()
+	if err := next.ChangeReference(a.referencePath, save); err != nil {
+		return nil, errors.New(tx.Health["ref_failed"])
+	}
+	next.CompareReference(a.referencePath)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if h.after != nil {
+		h.after = &next
+	} else {
+		h.res = &next
+	}
+	return a.renderHealth(h), nil
 }
 
 func (a *App) healthStepView(s probe.Step, finds []rules.Rule) StepView {
@@ -257,6 +293,8 @@ func (a *App) renderHealth(h *healthState) *HealthView {
 	cur, finds := h.latest()
 	facts := cur.Facts()
 	v := &HealthView{After: after, Declined: bt.Declined}
+	v.CanSave, v.CanDelete, v.ReferenceError = cur.CanSaveReference(), cur.CanDeleteReference(), cur.ReferenceError
+	v.Reference = report.ReferenceTable(tx, cur.Comparison, true)
 	for _, act := range actions {
 		v.UndoList = append(v.UndoList, HealthOutcomeView{Text: report.HealthAction(tx, act, facts, false),
 			DoneText: report.HealthAction(tx, act, facts, true), Admin: act.Admin()})

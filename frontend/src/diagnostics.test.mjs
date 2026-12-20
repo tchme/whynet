@@ -12,7 +12,7 @@ test('a specific game needs a selected ID and explicit network consent', () => {
   const selection = {...steam,game:steam.games[0],gameQuery:steam.games[0].name};
   assert.match(gameListHTML(selection,{game_id:'AppID'},esc),/AppID 42/);
   assert.match(gameListHTML({...steam, gameQuery:'42'},{game_id:'AppID'},esc),/42 · Хорошая &lt;игра&gt;/);
-  assert.deepEqual(appOptions(selection,'Steam.exe'),{udp:false,watch:true,compare:false,gameId:'42',online:true,timeline:false,download:false});
+  assert.deepEqual(appOptions(selection,'Steam.exe'),{udp:false,watch:true,compare:false,gameId:'42',online:true,timeline:false,download:false,library:false,events:false});
   assert.equal(appOptions(selection,'Discord.exe').gameId,'');
   assert.equal(appOptions({...selection, gameEnabled:false},'steam.exe').online,false);
   assert.equal(appOptions({...selection, watch:false, online:false},'steam.exe').udp,true);

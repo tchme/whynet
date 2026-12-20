@@ -14,6 +14,8 @@ export function CancelLoad():Promise<void>;
 
 export function CancelTool():Promise<void>;
 
+export function ChangeNetworkReference(arg1:boolean):Promise<main.HealthView>;
+
 export function Check(arg1:string):Promise<main.CheckView>;
 
 export function CheckHealth():Promise<main.HealthView>;
@@ -22,6 +24,8 @@ export function CheckInBrowser(arg1:string):Promise<main.CheckView>;
 
 export function CheckLoad(arg1:number):Promise<report.LoadView>;
 
+export function CheckMonitor(arg1:inspect.Options,arg2:boolean,arg3:boolean):Promise<report.ToolView>;
+
 export function CheckRuleUpdates():Promise<main.RuleView>;
 
 export function CheckSites():Promise<main.SitesView>;
@@ -29,6 +33,8 @@ export function CheckSites():Promise<main.SitesView>;
 export function CheckTool(arg1:inspect.Options):Promise<report.ToolView>;
 
 export function CheckUpdate():Promise<update.Release>;
+
+export function ClearReport(arg1:number):Promise<report.ArchiveView>;
 
 export function ClearSiteHistory():Promise<main.HistoryView>;
 
@@ -60,9 +66,13 @@ export function MarkAppDelay():Promise<void>;
 
 export function MarkLag():Promise<void>;
 
+export function OpenReports(arg1:number,arg2:Array<string>):Promise<report.ArchiveView>;
+
 export function PasteHAR():Promise<main.HARInfo>;
 
 export function PickHAR():Promise<main.HARInfo>;
+
+export function PickReport(arg1:number):Promise<report.ArchiveView>;
 
 export function ReadHAR(arg1:string):Promise<main.HARInfo>;
 
@@ -80,7 +90,11 @@ export function RuleStatus():Promise<main.RuleView>;
 
 export function SaveReport(arg1:string,arg2:boolean):Promise<string>;
 
+export function SaveSupport(arg1:string):Promise<string>;
+
 export function SecondNetwork(arg1:string,arg2:string):Promise<string>;
+
+export function SelectLibraryGame(arg1:string):Promise<main.AppView>;
 
 export function SetFavorite(arg1:string,arg2:boolean):Promise<main.HistoryView>;
 
@@ -88,11 +102,15 @@ export function SetLanguage(arg1:string):Promise<main.LanguageView>;
 
 export function SetSiteHistory(arg1:boolean):Promise<main.HistoryView>;
 
-export function StartLive(arg1:string,arg2:boolean,arg3:boolean):Promise<main.LiveStartView>;
+export function StartLive(arg1:string,arg2:boolean,arg3:boolean,arg4:boolean,arg5:boolean):Promise<main.LiveStartView>;
 
 export function SteamGames():Promise<Array<probe.SteamGame>>;
 
 export function StopSites():Promise<void>;
+
+export function SupportLetter(arg1:string):Promise<report.Letter>;
+
+export function SwapReports():Promise<report.ArchiveView>;
 
 export function UndoHealth():Promise<main.HealthView>;
 

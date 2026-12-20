@@ -152,6 +152,7 @@ func AppWithComparison(res *probe.AppResult, v rules.Verdict, t *locales.Texts, 
 		}
 	}
 	writeUDP(w, t, res.UDP)
+	writeEvidence(&b, t, res.Combined, nil, nil)
 
 	return finishReport(b.String(), r, data, hide, res.Mask)
 }

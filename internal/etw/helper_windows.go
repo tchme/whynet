@@ -37,6 +37,7 @@ type line struct {
 	U *Packet  `json:",omitempty"`
 	F *Frame   `json:",omitempty"`
 	R *Traffic `json:",omitempty"`
+	S *Traffic `json:",omitempty"`
 }
 
 func jobs(h Handlers) string {
@@ -50,6 +51,9 @@ func jobs(h Handlers) string {
 	if h.Receive != nil {
 		j = append(j, "receive")
 	}
+	if h.Send != nil {
+		j = append(j, "send")
+	}
 	return strings.Join(j, ",")
 }
 
@@ -59,7 +63,7 @@ func jobs(h Handlers) string {
 // connection breaks, however this process died, so a kill cannot leave a session behind.
 // h's funcs are called from one goroutine at a time.
 func Stream(h Handlers, limit time.Duration) (stop func() error, err error) {
-	if h.Packet == nil && h.Frame == nil && h.Receive == nil {
+	if h.Packet == nil && h.Frame == nil && h.Receive == nil && h.Send == nil {
 		return nil, errors.New("etw: nothing to record")
 	}
 	conn, rd, err := Elevate(jobs(h), limit)
@@ -98,6 +102,9 @@ func receiveStream(conn net.Conn, rd *bufio.Reader, h Handlers) (func() error, e
 			}
 			if l.R != nil && h.Receive != nil {
 				h.Receive(*l.R)
+			}
+			if l.S != nil && h.Send != nil {
+				h.Send(*l.S)
 			}
 		}
 	}()
@@ -219,7 +226,8 @@ func runJob(addr, key string, job Job, limit time.Duration) error {
 func runHelper(addr, key string, jobs []string, limit time.Duration) error {
 	udp, frames := slices.Contains(jobs, "udp"), slices.Contains(jobs, "frames")
 	receive := slices.Contains(jobs, "receive")
-	if !udp && !frames && !receive {
+	outgoing := slices.Contains(jobs, "send")
+	if !udp && !frames && !receive && !outgoing {
 		return errors.New("etw: the helper was given nothing to record")
 	}
 	conn, err := dialWindow(addr, key)
@@ -227,7 +235,11 @@ func runHelper(addr, key string, jobs []string, limit time.Duration) error {
 		return err
 	}
 	defer conn.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), min(limit, helperCap))
+	cap := helperCap
+	if outgoing && !frames && !udp {
+		cap = 181 * time.Minute // The three-hour monitor only requests byte counters.
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), min(limit, cap))
 	defer cancel()
 	go func() { // the window never writes again: a read returns when it closes the connection or dies
 		conn.Read(make([]byte, 1))
@@ -254,10 +266,14 @@ func runHelper(addr, key string, jobs []string, limit time.Duration) error {
 	if frames {
 		h.Frame = func(f Frame) { send(line{F: &f}) }
 	}
-	var totals receiveTotals
+	var totals, sent receiveTotals
 	if receive {
 		totals = make(receiveTotals)
 		h.Receive = func(r Traffic) { mu.Lock(); totals.add(r); mu.Unlock() }
+	}
+	if outgoing {
+		sent = make(receiveTotals)
+		h.Send = func(r Traffic) { mu.Lock(); sent.add(r); mu.Unlock() }
 	}
 	s, err := Start(sessionName(), h)
 	if err != nil {
@@ -285,6 +301,11 @@ func runHelper(addr, key string, jobs []string, limit time.Duration) error {
 				enc.Encode(line{R: &r})
 			}
 			clear(totals)
+			for bucket, n := range sent {
+				r := Traffic{Time: bucket.time, PID: bucket.pid, Bytes: n}
+				enc.Encode(line{S: &r})
+			}
+			clear(sent)
 			err := w.Flush()
 			mu.Unlock()
 			if err != nil {

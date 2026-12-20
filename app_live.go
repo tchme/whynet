@@ -10,6 +10,7 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"whynet/internal/inspect"
 	"whynet/internal/live"
 	"whynet/internal/probe"
 	"whynet/internal/report"
@@ -83,6 +84,7 @@ type ChartView struct {
 }
 
 type LiveView struct {
+	Tables     []*report.AppTable  `json:"tables,omitempty"`
 	Verdict    VerdictView         `json:"verdict"`
 	Extras     []string            `json:"extras"`
 	Seconds    int                 `json:"seconds"`
@@ -106,13 +108,14 @@ type LiveStartView struct {
 // StartLive starts a stability check; target may be empty, an IP or a name. With compare, the
 // previous stability check is kept to show before / after. With frames, the game's frames are
 // recorded too: Windows asks for admin rights first (UAC), and StartLive returns after the answer.
-func (a *App) StartLive(target string, compare, frames bool) (*LiveStartView, error) {
+func (a *App) StartLive(target string, compare, frames, traffic, events bool) (*LiveStartView, error) {
 	tx := a.texts()
 	if !a.begin() {
 		return nil, errors.New(tx.UI["busy"])
 	}
 
 	env := live.DefaultEnv(a.markers)
+	env.Traffic, env.Correlate = traffic, events
 	if frames {
 		env.Frames = live.SystemFrames
 	}
@@ -181,6 +184,9 @@ func (a *App) FinishLive() (*LiveView, error) {
 	}
 	defer a.end()
 	res := s.Finish(a.ctx)
+	if s.Correlate() {
+		res.Combined = inspect.GameTimeline(a.ctx, &res)
+	}
 	v := rules.Match(a.diagnoses.Live, res.Facts)
 	a.mu.Lock()
 	a.lastLive, a.liveVerdict = &res, v
@@ -215,6 +221,7 @@ func (a *App) liveView(res *live.Result, v rules.Verdict, prev *live.Result) *Li
 		tone = "bad"
 	}
 	view := &LiveView{
+		Tables: report.EvidenceTables(tx, res.Combined, res.Traffic, nil, true),
 		Verdict: VerdictView{ID: v.ID, Title: d.Title, Tone: tone, Confidence: tx.Confidence[v.Confidence],
 			Explain: locales.Fill(d.Explain, res.Facts), Advice: locales.Fill(d.Advice, res.Facts)},
 		Extras:  report.LiveExtras(tx, res, v.ID),

@@ -286,6 +286,11 @@ func HealthMarkdown(res *health.Result, finds []rules.Rule, batches []HealthBatc
 		writeFindings(h["after_title"], after, afterFinds)
 	}
 
+	current := res
+	if after != nil {
+		current = after
+	}
+	writeAppTable(w, ReferenceTable(t, current.Comparison, false))
 	w("\n## %s\n", h["facts_title"])
 	for i, s := range res.Steps {
 		st := t.Steps[s.ID]

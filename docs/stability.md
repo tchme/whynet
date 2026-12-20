@@ -243,6 +243,15 @@ Only successful phases with five or more active intervals contribute comparisons
 
 The [diagnostic table](diagnoses.md#latency-under-load-verdicts) lists the outcomes. `TestLoadTrafficBudget` uses a local HTTP server to verify both directions and cancellation. `TestLoadFailure`, `TestLoadFacts` and `TestLoadRules` cover unavailable endpoints, missing pings, contradictory results and rule priority.
 
+## Traffic at the time of a delay (2.5.0)
+
+**Show traffic for all apps** enables a Windows ETW helper for TCP and UDP over IPv4 and IPv6. FPS and traffic share a single prompt when both are selected. Declining the prompt leaves the ping session available. An interrupted or overflowing counter stream cannot support a comparison.
+
+The helper groups bytes per PID and direction into 100 ms buckets, flushes every 200 ms and sends no packet bodies or destinations for this job. The window checks process creation times before grouping executable basenames. Unattributed traffic stays in a separate group. A local transfer or a VPN can affect totals. Counts are observed bytes, not a measured ISP speed.
+
+The display uses complete seconds with two seconds of buffering. It lists up to four current programs, the busiest eight at each mark, delay, service failure or outage, and up to 256 session averages. Measurements exclude the first and final two seconds. Reports replace executable names with per-recording ranks. The optional [shared timeline](tools.md#optional-observations-250) shows chronological observations. A simultaneous rise in traffic and latency is a reason for another test.
+
+
 ## Left to the builder
 
 Threshold tuning after real runs (the numbers above are a start, recorded as facts so they can be re-read), the chart drawn on a plain canvas (no chart library), the exact ETW event IDs and field layout, the pipe protocol, how the second mode sits in the window (after the mockup).

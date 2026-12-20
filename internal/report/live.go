@@ -291,6 +291,7 @@ func LiveMarkdown(res *live.Result, v rules.Verdict, t *locales.Texts, hide bool
 		}
 	}
 
+	writeEvidence(&b, t, res.Combined, res.Traffic, nil)
 	return finishReport(b.String(), r, map[string]any{"verdict": v, "check": res}, hide, res.Mask)
 }
 

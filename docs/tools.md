@@ -1,6 +1,6 @@
 # Connection monitoring, Windows events and server tests
 
-The Tools tab and `whynet-cli` use `internal/inspect.Run`. Only one check can run at a time. The window retains the last complete result of each tool in memory. Selecting another tool, changing language or editing a parameter leaves the previous report intact. Finish returns the observed interval. Cancel discards the active test.
+The Tools tab and `whynet-cli` use `internal/inspect.RunWith`. Only one check can run at a time. The window retains the last complete result of each tool in memory. Selecting another tool, changing language or editing a parameter leaves the previous report intact. Finish returns the observed interval. Cancel discards the active test.
 
 ## Connection monitoring
 
@@ -13,6 +13,18 @@ Choose 15, 60 or 180 minutes, or run `whynet-cli -monitor 15`. Ctrl+C ends the C
 - A sampling gap over two seconds separates observations. Elapsed sleep does not extend an incident. The report retains 512 incident rows at most and counts all replies and misses. A pattern needs at least three closed episodes of the same kind at least ten seconds apart. Intervals may vary by the greater of two seconds or ten percent. Sampling gaps and truncation suppress pattern claims.
 
 The result includes start and recovery times, approximate duration, per-target replies and attempts, unknown counts, evidence of very fast local replies and any recurring interval. An isolated failed echo can reflect ICMP filtering.
+
+## Optional observations (2.5.0)
+
+The default monitor still uses only the original controls. `whynet-cli -monitor 60 -correlate -traffic example.org` illustrates the three independent options.
+
+- A public hostname or IP adds a fresh series-style HTTPS request at the start and every 30 seconds, up to 360 attempts. Only the server name survives URL parsing. Each attempt resolves addresses again, selects a public address, connects over TCP, verifies TLS and requests `HEAD /`. There is no request body, redirect following, cookie or page download. A 429, 405, 501, unavailable address or stuck resolver ends the service observations while the other probes continue. Finishing during a request leaves its outcome unknown.
+- The service table records the four durations, response status and whether **both** external addresses replied immediately before the request. This is a point in time. A working endpoint says nothing about a specific voice call, signed-in page, CDN object or game session.
+- `-traffic` requests a separate Windows permission for [inbound and outbound process totals](stability.md#traffic-at-the-time-of-a-delay-250). Live counters appear in the window. Anonymized ranks remain in JSON and Markdown, including with `-no-hide`. Declining the prompt leaves the network check running.
+- `-correlate` reads the eight event sources below, keeps events inside this recording and merges them by timestamp with outage boundaries, large signal changes, simultaneous latency spikes, service failures and recoveries, and traffic peaks when enabled. The same option is available for normal app recordings and game checks in the window. Partial reads and caps are reported. This timeline cannot establish causation.
+
+For a simultaneous spike both external latencies must increase by at least 30 ms over their respective recent medians. Keep up to 60 successful pairs, require 10, reset after a sampling gap and group peaks at most two seconds apart. Preserve the strongest sample in each of the first 128 groups. One-minute reply and miss counts feed the [support charts](reports.md#support-requests).
+
 
 ## Windows events
 
@@ -44,7 +56,7 @@ The report shows the stage of failure, status code, timeout count, median succes
 
 | Family | Priority |
 | --- | --- |
-| `watch_*` | Suspect local replies, concurrent router loss, periodicity, paired external misses, DNS failure, incomplete data, quiet interval |
+| `watch_*` | Suspect local replies, concurrent router loss, periodicity, paired external misses, DNS failure, service failure with replies, other service errors, incomplete service or network data, quiet interval |
 | `log_*` | Reset, startup failure, DHCP problem, failure after resume, disconnection, DNS timeout, incomplete data, quiet interval |
 | `series_*` | Rate limit, unsupported HEAD, incomplete series, split by IP, mixed results, failed series, successful series |
 

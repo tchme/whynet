@@ -172,6 +172,16 @@ One CPU core counts as 100%. PDH counters cover all physical disks across the PC
 
 See `TestTimelineChangeDetection`, `TestTimelineEvidence`, `TestDownloadIntervalsAndCounters`, `TestReceiveOnlyNetworkEvents` and `TestTimelineAndDownloadReport`. Other follow-up checks live in [Tools](tools.md).
 
+## Steam library scrolling (2.5.0)
+
+Select Steam in the window, enable **Steam library scrolling**, record for up to two minutes and scroll normally. Mark a visible delay with Ctrl+Alt+L. After recording, choose any game that changed, search the local catalog or type an AppID. Repeat the selection without recording again. No Steam restart, screen capture, network artwork request, cache write or elevated access is required for the library watcher.
+
+- `steam_library_windows.go` opens the local `appcache/librarycache` subtree and listens with [ReadDirectoryChangesW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-readdirectorychangesw). The overlapped handle must match the directory opened under the confined Steam root. Filtering retains only supported icon and background filenames under a numeric AppID.
+- At most 8,192 notifications and 1,500 game groups can enter the index. Adjacent duplicate events within 100 ms are folded. Queue overflow, partial reads and unavailable directories remain explicit. [CancelIoEx](https://learn.microsoft.com/en-us/windows/win32/api/ioapiset/nf-ioapiset-cancelioex) is followed by completion before the pinned buffers are released.
+- The index exists only with the most recent app recording. Apply catalog filename checks where metadata is available. The finished report contains counts and the selected game's relative asset changes, marks and Steam activity. It omits AppIDs, game titles, paths and hashes. The local artwork check runs at selection time. File notifications cannot establish when pixels appeared.
+- Library scrolling is separate from selecting a game in advance, background mode and download measurement. The optional [shared timeline](tools.md#optional-observations-250) measures the network alongside the app, stops the controls before server rechecks and adds matching Windows events. Changing the selected game replaces only its image rows.
+
+
 ## Constraints
 
 - Windows 10 and 11, no admin rights for TCP (UDP asks for them), no new dependencies: `GetExtendedTcpTable` (`iphlpapi`), `DnsGetCacheDataTable` (`dnsapi`), process names through the snapshot `dpi_windows.go` already uses.

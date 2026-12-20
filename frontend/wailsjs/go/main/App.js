@@ -18,6 +18,10 @@ export function CancelTool() {
   return window['go']['main']['App']['CancelTool']();
 }
 
+export function ChangeNetworkReference(arg1) {
+  return window['go']['main']['App']['ChangeNetworkReference'](arg1);
+}
+
 export function Check(arg1) {
   return window['go']['main']['App']['Check'](arg1);
 }
@@ -34,6 +38,10 @@ export function CheckLoad(arg1) {
   return window['go']['main']['App']['CheckLoad'](arg1);
 }
 
+export function CheckMonitor(arg1, arg2, arg3) {
+  return window['go']['main']['App']['CheckMonitor'](arg1, arg2, arg3);
+}
+
 export function CheckRuleUpdates() {
   return window['go']['main']['App']['CheckRuleUpdates']();
 }
@@ -48,6 +56,10 @@ export function CheckTool(arg1) {
 
 export function CheckUpdate() {
   return window['go']['main']['App']['CheckUpdate']();
+}
+
+export function ClearReport(arg1) {
+  return window['go']['main']['App']['ClearReport'](arg1);
 }
 
 export function ClearSiteHistory() {
@@ -110,12 +122,20 @@ export function MarkLag() {
   return window['go']['main']['App']['MarkLag']();
 }
 
+export function OpenReports(arg1, arg2) {
+  return window['go']['main']['App']['OpenReports'](arg1, arg2);
+}
+
 export function PasteHAR() {
   return window['go']['main']['App']['PasteHAR']();
 }
 
 export function PickHAR() {
   return window['go']['main']['App']['PickHAR']();
+}
+
+export function PickReport(arg1) {
+  return window['go']['main']['App']['PickReport'](arg1);
 }
 
 export function ReadHAR(arg1) {
@@ -150,8 +170,16 @@ export function SaveReport(arg1, arg2) {
   return window['go']['main']['App']['SaveReport'](arg1, arg2);
 }
 
+export function SaveSupport(arg1) {
+  return window['go']['main']['App']['SaveSupport'](arg1);
+}
+
 export function SecondNetwork(arg1, arg2) {
   return window['go']['main']['App']['SecondNetwork'](arg1, arg2);
+}
+
+export function SelectLibraryGame(arg1) {
+  return window['go']['main']['App']['SelectLibraryGame'](arg1);
 }
 
 export function SetFavorite(arg1, arg2) {
@@ -166,8 +194,8 @@ export function SetSiteHistory(arg1) {
   return window['go']['main']['App']['SetSiteHistory'](arg1);
 }
 
-export function StartLive(arg1, arg2, arg3) {
-  return window['go']['main']['App']['StartLive'](arg1, arg2, arg3);
+export function StartLive(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['StartLive'](arg1, arg2, arg3, arg4, arg5);
 }
 
 export function SteamGames() {
@@ -176,6 +204,14 @@ export function SteamGames() {
 
 export function StopSites() {
   return window['go']['main']['App']['StopSites']();
+}
+
+export function SupportLetter(arg1) {
+  return window['go']['main']['App']['SupportLetter'](arg1);
+}
+
+export function SwapReports() {
+  return window['go']['main']['App']['SwapReports']();
 }
 
 export function UndoHealth() {

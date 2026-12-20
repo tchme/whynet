@@ -54,7 +54,7 @@ func main() {
 		OnShutdown:       app.shutdown,
 		Bind:             []interface{}{app},
 		Windows:          &windows.Options{Theme: windows.Dark},      // the frontend restores the saved theme
-		DragAndDrop:      &options.DragAndDrop{EnableFileDrop: true}, // a browser record (.har) dropped on the window
+		DragAndDrop:      &options.DragAndDrop{EnableFileDrop: true}, // a browser record (.har) or saved WhyNet reports (.md)
 	})
 	if err != nil {
 		println("Error:", err.Error())

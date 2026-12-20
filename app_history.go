@@ -28,6 +28,7 @@ type VisitView struct {
 func (a *App) setupHistory() {
 	if dir, err := os.UserCacheDir(); err == nil {
 		a.history.Path = filepath.Join(dir, "whynet", "sites.json")
+		a.referencePath = filepath.Join(dir, "whynet", "network-baseline.dat")
 	}
 }
 

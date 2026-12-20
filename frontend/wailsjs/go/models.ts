@@ -213,6 +213,8 @@ export namespace live {
 export namespace main {
 	
 	export class AppOptions {
+	    library: boolean;
+	    events: boolean;
 	    udp: boolean;
 	    compare: boolean;
 	    watch: boolean;
@@ -227,6 +229,8 @@ export namespace main {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.library = source["library"];
+	        this.events = source["events"];
 	        this.udp = source["udp"];
 	        this.compare = source["compare"];
 	        this.watch = source["watch"];
@@ -325,6 +329,8 @@ export namespace main {
 	    }
 	}
 	export class AppView {
+	    changed_games?: string[];
+	    tables?: report.AppTable[];
 	    exe: string;
 	    comparison?: report.SiteComparison;
 	    program: string;
@@ -342,6 +348,8 @@ export namespace main {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.changed_games = source["changed_games"];
+	        this.tables = this.convertValues(source["tables"], report.AppTable);
 	        this.exe = source["exe"];
 	        this.comparison = this.convertValues(source["comparison"], report.SiteComparison);
 	        this.program = source["program"];
@@ -761,6 +769,10 @@ export namespace main {
 	    }
 	}
 	export class HealthView {
+	    reference?: report.AppTable;
+	    can_save: boolean;
+	    can_delete: boolean;
+	    reference_error: boolean;
 	    head: string;
 	    tone: string;
 	    areas: StepView[];
@@ -784,6 +796,10 @@ export namespace main {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.reference = this.convertValues(source["reference"], report.AppTable);
+	        this.can_save = source["can_save"];
+	        this.can_delete = source["can_delete"];
+	        this.reference_error = source["reference_error"];
 	        this.head = source["head"];
 	        this.tone = source["tone"];
 	        this.areas = this.convertValues(source["areas"], StepView);
@@ -975,6 +991,7 @@ export namespace main {
 	    }
 	}
 	export class LiveView {
+	    tables?: report.AppTable[];
 	    verdict: VerdictView;
 	    extras: string[];
 	    seconds: number;
@@ -995,6 +1012,7 @@ export namespace main {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.tables = this.convertValues(source["tables"], report.AppTable);
 	        this.verdict = this.convertValues(source["verdict"], VerdictView);
 	        this.extras = source["extras"];
 	        this.seconds = source["seconds"];
@@ -1071,6 +1089,7 @@ export namespace main {
 	    tools?: Record<string, report.ToolView>;
 	    program?: AppView;
 	    health?: HealthView;
+	    archives?: report.ArchiveView;
 	
 	    static createFrom(source: any = {}) {
 	        return new LanguageView(source);
@@ -1086,6 +1105,7 @@ export namespace main {
 	        this.tools = this.convertValues(source["tools"], report.ToolView, true);
 	        this.program = this.convertValues(source["program"], AppView);
 	        this.health = this.convertValues(source["health"], HealthView);
+	        this.archives = this.convertValues(source["archives"], report.ArchiveView);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1294,6 +1314,9 @@ export namespace report {
 	    }
 	}
 	export class AppObservations {
+	    library?: boolean;
+	    library_ready?: boolean;
+	    library_selected?: boolean;
 	    download?: AppTable;
 	    timeline?: AppTable;
 	    artwork?: SteamImageRow[];
@@ -1308,6 +1331,9 @@ export namespace report {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.library = source["library"];
+	        this.library_ready = source["library_ready"];
+	        this.library_selected = source["library_selected"];
 	        this.download = this.convertValues(source["download"], AppTable);
 	        this.timeline = this.convertValues(source["timeline"], AppTable);
 	        this.artwork = this.convertValues(source["artwork"], SteamImageRow);
@@ -1335,6 +1361,210 @@ export namespace report {
 		    return a;
 		}
 	}
+	
+	export class Repeat {
+	    kind: string;
+	    target: string;
+	    amount: number;
+	    events: boolean;
+	    library: boolean;
+	    download: boolean;
+	    watch: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Repeat(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.target = source["target"];
+	        this.amount = source["amount"];
+	        this.events = source["events"];
+	        this.library = source["library"];
+	        this.download = source["download"];
+	        this.watch = source["watch"];
+	    }
+	}
+	export class ArchiveCard {
+	    title: string;
+	    at: string;
+	    version: string;
+	    target: string;
+	    verdict: string;
+	    issues: string[];
+	    preview: string;
+	    truncated: boolean;
+	    repeat?: Repeat;
+	
+	    static createFrom(source: any = {}) {
+	        return new ArchiveCard(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.title = source["title"];
+	        this.at = source["at"];
+	        this.version = source["version"];
+	        this.target = source["target"];
+	        this.verdict = source["verdict"];
+	        this.issues = source["issues"];
+	        this.preview = source["preview"];
+	        this.truncated = source["truncated"];
+	        this.repeat = this.convertValues(source["repeat"], Repeat);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ArchiveView {
+	    cards: ArchiveCard[];
+	    table?: AppTable;
+	    added?: string[];
+	    missing?: string[];
+	    note?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ArchiveView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.cards = this.convertValues(source["cards"], ArchiveCard);
+	        this.table = this.convertValues(source["table"], AppTable);
+	        this.added = source["added"];
+	        this.missing = source["missing"];
+	        this.note = source["note"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class LetterPoint {
+	    caption: string;
+	    value: number;
+	    height: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new LetterPoint(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.caption = source["caption"];
+	        this.value = source["value"];
+	        this.height = source["height"];
+	    }
+	}
+	export class LetterChart {
+	    label: string;
+	    from: string;
+	    to: string;
+	    peak: number;
+	    samples: LetterPoint[];
+	
+	    static createFrom(source: any = {}) {
+	        return new LetterChart(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.label = source["label"];
+	        this.from = source["from"];
+	        this.to = source["to"];
+	        this.peak = source["peak"];
+	        this.samples = this.convertValues(source["samples"], LetterPoint);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Letter {
+	    title: string;
+	    text: string;
+	    note: string;
+	    charts: LetterChart[];
+	    filename: string;
+	    language: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Letter(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.title = source["title"];
+	        this.text = source["text"];
+	        this.note = source["note"];
+	        this.charts = this.convertValues(source["charts"], LetterChart);
+	        this.filename = source["filename"];
+	        this.language = source["language"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	
 	export class LoadRow {
 	    name: string;
@@ -1397,6 +1627,7 @@ export namespace report {
 		}
 	}
 	
+	
 	export class SiteRow {
 	    label: string;
 	    before: string;
@@ -1448,6 +1679,7 @@ export namespace report {
 	
 	
 	export class ToolView {
+	    tables?: AppTable[];
 	    id: string;
 	    title: string;
 	    explain: string;
@@ -1463,6 +1695,7 @@ export namespace report {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.tables = this.convertValues(source["tables"], AppTable);
 	        this.id = source["id"];
 	        this.title = source["title"];
 	        this.explain = source["explain"];
@@ -1472,6 +1705,24 @@ export namespace report {
 	        this.rows = source["rows"];
 	        this.note = source["note"];
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }

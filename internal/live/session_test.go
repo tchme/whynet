@@ -199,7 +199,8 @@ func TestSessionBrokenFrames(t *testing.T) {
 			t.Fatal(err)
 		}
 		waitTicks(s, 20)
-		onFrame(1, time.Now())
+		// Pin the frame to the sample clock. A busy scheduler can skip ticks and push time.Now() past the recording.
+		onFrame(1, s.started.Add(19*env.Tick))
 		waitTicks(s, 40) // the recording goes on after the last frame: an end within the last tick is no break
 		res := s.Finish(context.Background())
 		if stopped != 1 {

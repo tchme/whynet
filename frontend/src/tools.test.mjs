@@ -65,7 +65,7 @@ test('Steam timing makes two bookmarks possible and cannot accidentally enable t
   assert.equal(appOptions({...x,watch:true},'steam.exe').timeline,false);
   assert.match(pickerOptionsHTML(x,true,{},esc),/id="app-watch" disabled/);
   assert.deepEqual(appOptions({...x,download:true,watch:true,udp:true,online:true},'steam.exe'),{
-    udp:false,watch:false,compare:false,download:true,timeline:false,gameId:'',online:false});
+    udp:false,watch:false,compare:false,download:true,timeline:false,gameId:'',online:false,library:false,events:false});
 });
 
 test('the download chart keeps gaps and has a keyboard slider with an equivalent table',()=>{

@@ -11,6 +11,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"whynet/internal/domain"
+	"whynet/internal/inspect"
 	"whynet/internal/live"
 	"whynet/internal/probe"
 	"whynet/internal/report"
@@ -58,16 +59,18 @@ type AppTick struct {
 
 // AppView is a finished app check as the window shows it.
 type AppView struct {
-	Exe        string                  `json:"exe"`
-	Comparison *report.SiteComparison  `json:"comparison,omitempty"`
-	Program    string                  `json:"program"`
-	Summary    string                  `json:"summary"`
-	Verdict    VerdictView             `json:"verdict"`
-	Steps      []StepView              `json:"steps"`
-	Servers    []AppServerView         `json:"servers"`
-	Zapret     bool                    `json:"zapret"`             // a zapret column is worth showing
-	UDPNote    string                  `json:"udp_note,omitempty"` // why UDP was not recorded when it was asked for
-	Activity   *report.AppObservations `json:"activity,omitempty"`
+	ChangedGames []string                `json:"changed_games,omitempty"`
+	Tables       []*report.AppTable      `json:"tables,omitempty"`
+	Exe          string                  `json:"exe"`
+	Comparison   *report.SiteComparison  `json:"comparison,omitempty"`
+	Program      string                  `json:"program"`
+	Summary      string                  `json:"summary"`
+	Verdict      VerdictView             `json:"verdict"`
+	Steps        []StepView              `json:"steps"`
+	Servers      []AppServerView         `json:"servers"`
+	Zapret       bool                    `json:"zapret"`             // a zapret column is worth showing
+	UDPNote      string                  `json:"udp_note,omitempty"` // why UDP was not recorded when it was asked for
+	Activity     *report.AppObservations `json:"activity,omitempty"`
 }
 
 // appTones colour the app verdicts; anything not listed is "bad".
@@ -87,6 +90,8 @@ func (a *App) ListPrograms() ([]probe.Program, error) {
 }
 
 type AppOptions struct {
+	Library  bool   `json:"library"`
+	Events   bool   `json:"events"`
 	UDP      bool   `json:"udp"`
 	Compare  bool   `json:"compare"`
 	Watch    bool   `json:"watch"`
@@ -122,6 +127,12 @@ func (a *App) RecordApp(exe string, opts AppOptions) (*AppView, error) {
 
 	if opts.UDP && opts.Watch {
 		return nil, errors.New(tx.App["watch_tcp"])
+	}
+	if opts.Library && (!strings.EqualFold(exe, "steam.exe") || opts.GameID != "" || opts.Watch || opts.Download || opts.Online || opts.Timeline) {
+		return nil, errors.New(tx.App["library_invalid"])
+	}
+	if opts.Events && opts.Watch {
+		return nil, errors.New(tx.Tools["invalid"])
 	}
 	if opts.Timeline && (opts.Watch || opts.GameID == "") {
 		return nil, errors.New(tx.App["timeline_invalid"])
@@ -160,6 +171,11 @@ func (a *App) RecordApp(exe string, opts AppOptions) (*AppView, error) {
 		return nil, nil
 	}
 	var selection *probe.SteamSelection
+	var library *probe.LibraryCapture
+	if opts.Library {
+		library = probe.WatchLibrary(ctx)
+		defer library.Close()
+	}
 	if opts.GameID != "" {
 		selection = probe.BeginSteamGame(ctx, opts.GameID)
 	}
@@ -177,6 +193,10 @@ func (a *App) RecordApp(exe string, opts AppOptions) (*AppView, error) {
 		defer stopRec()
 	}
 	start := time.Now()
+	var stopControls func() *live.Monitoring
+	if opts.Events {
+		stopControls = inspect.Sidecar(ctx, a.markers)
+	}
 	a.mu.Lock()
 	a.appMarks = marks
 	a.mu.Unlock()
@@ -186,7 +206,7 @@ func (a *App) RecordApp(exe string, opts AppOptions) (*AppView, error) {
 	if opts.Watch {
 		show = a.recordInTray(tx.App["watch_tip"])
 	}
-	capture := &probe.CaptureOptions{UDP: udpRec, Game: selection, Timeline: opts.Timeline, Download: down}
+	capture := &probe.CaptureOptions{UDP: udpRec, Game: selection, Timeline: opts.Timeline, Download: down, Library: opts.Library}
 	recording, err := probe.RecordApp(recCtx, exe, a.markers.Browsers, capture, marks, done, func(s []probe.AppServer) {
 		t := a.appTick(s, time.Since(start))
 		if down != nil {
@@ -210,6 +230,15 @@ func (a *App) RecordApp(exe string, opts AppOptions) (*AppView, error) {
 		runtime.EventsEmit(a.ctx, "app-tick", t)
 	})
 	hot.Close()
+	var index *probe.LibraryIndex
+	if opts.Library && err == nil && recording.Activity != nil {
+		index = library.Finish(recording.Started, recording.Started.Add(recording.Duration))
+		recording.Activity.Library = index.Summary()
+	}
+	var controls *live.Monitoring
+	if stopControls != nil {
+		controls = stopControls()
+	}
 	show()
 	a.mu.Lock()
 	a.appMarks = nil
@@ -244,6 +273,13 @@ func (a *App) RecordApp(exe string, opts AppOptions) (*AppView, error) {
 		return nil, nil
 	}
 	v := rules.Match(a.diagnoses.App, res.Facts())
+	res.Library = index
+	if opts.Events {
+		res.Combined = inspect.AppTimeline(ctx, res, controls)
+	}
+	if ctx.Err() != nil {
+		return nil, nil
+	}
 	a.mu.Lock()
 	a.lastApp, a.appVerdict, a.prevApp = res, v, previous
 	a.mu.Unlock()
@@ -307,6 +343,8 @@ func (a *App) appView(res *probe.AppResult, v rules.Verdict, previous *report.Ap
 		Explain: locales.Fill(d.Explain, facts), Advice: locales.Fill(d.Advice, facts),
 	}}
 	view.Exe = res.Exe
+	view.ChangedGames = res.Library.ChangedIDs()
+	view.Tables = report.EvidenceTables(tx, res.Combined, nil, nil, true)
 	if previous != nil {
 		view.Comparison = report.CompareApp(*previous, report.SummarizeApp(res), tx)
 	}

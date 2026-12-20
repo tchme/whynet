@@ -3,9 +3,11 @@ package live
 import (
 	"context"
 	"net/netip"
+	"slices"
 	"time"
 
 	"golang.org/x/sys/windows"
+	"whynet/internal/probe"
 )
 
 // A missed reply is an observation about a single control. A gap in sampling
@@ -26,32 +28,45 @@ type Incident struct {
 	World    Reach  `json:"world"`
 	DNS      Reach  `json:"dns"`
 }
+type Minute struct {
+	Router Reach `json:"router"`
+	RU     Reach `json:"ru"`
+	World  Reach `json:"world"`
+}
 type Monitoring struct {
-	Started    time.Time  `json:"started"`
-	Minutes    int        `json:"requested_minutes"`
-	Seconds    int        `json:"elapsed_s"`
-	Samples    int        `json:"samples"`
-	RouterKind string     `json:"router_kind,omitempty"`
-	VPN        bool       `json:"vpn,omitempty"`
-	Router     Reach      `json:"router"`
-	RU         Reach      `json:"ru"`
-	World      Reach      `json:"world"`
-	DNS        Reach      `json:"dns"`
-	Local      int        `json:"sub_ms_pairs"`
-	Gaps       int        `json:"sampling_gaps"`
-	Truncated  bool       `json:"truncated,omitempty"`
-	Incidents  []Incident `json:"incidents,omitempty"`
-	Period     int        `json:"interval_s,omitempty"`
-	Repeated   int        `json:"repeated_incidents,omitempty"`
-	PeriodKind string     `json:"period_kind,omitempty"`
+	MinutesSeen []Minute           `json:"per_minute,omitempty"`
+	Signals     []probe.TimedEvent `json:"-"`
+	Slower      []SlowPair         `json:"slower,omitempty"`
+	SlowCount   int                `json:"slow_count,omitempty"`
+	Started     time.Time          `json:"started"`
+	Minutes     int                `json:"requested_minutes"`
+	Seconds     int                `json:"elapsed_s"`
+	Samples     int                `json:"samples"`
+	RouterKind  string             `json:"router_kind,omitempty"`
+	VPN         bool               `json:"vpn,omitempty"`
+	Router      Reach              `json:"router"`
+	RU          Reach              `json:"ru"`
+	World       Reach              `json:"world"`
+	DNS         Reach              `json:"dns"`
+	Local       int                `json:"sub_ms_pairs"`
+	Gaps        int                `json:"sampling_gaps"`
+	Truncated   bool               `json:"truncated,omitempty"`
+	Incidents   []Incident         `json:"incidents,omitempty"`
+	Period      int                `json:"interval_s,omitempty"`
+	Repeated    int                `json:"repeated_incidents,omitempty"`
+	PeriodKind  string             `json:"period_kind,omitempty"`
 }
 type MonitorTick struct {
-	Seconds int    `json:"seconds"`
-	Count   int    `json:"count"`
-	Router  string `json:"router"`
-	RU      string `json:"ru"`
-	World   string `json:"world"`
-	DNS     string `json:"dns"`
+	RUMs         int          `json:"ru_ms,omitempty"`
+	WorldMs      int          `json:"world_ms,omitempty"`
+	TrafficState string       `json:"traffic_state,omitempty"`
+	Traffic      []TrafficNow `json:"traffic,omitempty"`
+	Seconds      int          `json:"seconds"`
+	Count        int          `json:"count"`
+	Router       string       `json:"router"`
+	RU           string       `json:"ru"`
+	World        string       `json:"world"`
+	DNS          string       `json:"dns"`
 }
 
 func (r *Reach) add(x string) {
@@ -70,6 +85,53 @@ type monitorTracker struct {
 	open     int
 	previous int
 	lastDNS  string
+	recent   []SlowPair
+	lastSlow int
+}
+
+// Each external target is compared with its own recent median. Keep only
+// concurrent rises, with the highest pair within a burst, as timing evidence.
+type SlowPair struct {
+	Second    int `json:"second"`
+	RU        int `json:"ru_ms"`
+	World     int `json:"world_ms"`
+	BaseRU    int `json:"usual_ru_ms"`
+	BaseWorld int `json:"usual_world_ms"`
+}
+
+func (m *monitorTracker) latency(x MonitorTick) {
+	if x.RU != "ok" || x.World != "ok" || x.RUMs < 1 || x.WorldMs < 1 {
+		return
+	}
+	row := SlowPair{Second: x.Seconds, RU: x.RUMs, World: x.WorldMs}
+	if len(m.recent) >= 10 {
+		var ru, world []int
+		for _, p := range m.recent {
+			ru = append(ru, p.RU)
+			world = append(world, p.World)
+		}
+		slices.Sort(ru)
+		slices.Sort(world)
+		row.BaseRU, row.BaseWorld = ru[len(ru)/2], world[len(world)/2]
+		if row.RU >= row.BaseRU+30 && row.World >= row.BaseWorld+30 {
+			if m.SlowCount == 0 || x.Seconds-m.lastSlow > 2 {
+				m.SlowCount++
+				if len(m.Slower) < 128 {
+					m.Slower = append(m.Slower, row)
+				}
+			} else if m.SlowCount <= len(m.Slower) {
+				last := &m.Slower[len(m.Slower)-1]
+				if row.RU+row.World > last.RU+last.World {
+					*last = row
+				}
+			}
+			m.lastSlow = x.Seconds
+		}
+	}
+	m.recent = append(m.recent, row)
+	if len(m.recent) > 60 {
+		m.recent = m.recent[1:]
+	}
 }
 
 func (m *monitorTracker) observe(x MonitorTick, local bool) {
@@ -77,9 +139,20 @@ func (m *monitorTracker) observe(x MonitorTick, local bool) {
 		m.Gaps++
 		m.open = 0
 		m.lastDNS = ""
+		m.recent = nil
 	}
+	m.latency(x)
 	m.previous = x.Seconds
 	m.Samples++
+	if minute := x.Seconds / 60; minute >= 0 && minute < 180 {
+		for len(m.MinutesSeen) <= minute {
+			m.MinutesSeen = append(m.MinutesSeen, Minute{})
+		}
+		row := &m.MinutesSeen[minute]
+		row.Router.add(x.Router)
+		row.RU.add(x.RU)
+		row.World.add(x.World)
+	}
 	if local {
 		m.Local++
 	}
@@ -214,6 +287,7 @@ type monitorProbe struct {
 	dns    func() string
 }
 type pulseAnswer struct {
+	ms    int
 	index int
 	state string
 	local bool
@@ -224,6 +298,7 @@ func (p *monitorProbe) pulse(ctx context.Context, second int, dns bool) (Monitor
 	answers := make(chan pulseAnswer, 4)
 	pending := 0
 	var result [4]string
+	var delays [4]int
 	var local int
 	dnsPending := false
 	launch := func(index int, ip netip.Addr) {
@@ -258,6 +333,7 @@ func (p *monitorProbe) pulse(ctx context.Context, second int, dns bool) (Monitor
 			a.state = "miss"
 			if ok && r.Kind == "reply" {
 				a.state = "ok"
+				a.ms = int(r.RTT.Round(time.Millisecond).Milliseconds())
 				a.local = index != 0 && r.RTT < time.Millisecond
 			}
 		}()
@@ -284,6 +360,7 @@ func (p *monitorProbe) pulse(ctx context.Context, second int, dns bool) (Monitor
 			pending = 0
 		case a := <-answers:
 			result[a.index] = a.state
+			delays[a.index] = a.ms
 			pending--
 			if a.index == 3 {
 				dnsPending = false
@@ -297,7 +374,7 @@ func (p *monitorProbe) pulse(ctx context.Context, second int, dns bool) (Monitor
 		}
 	}
 	p.down = result[1] == "miss" && result[2] == "miss"
-	return MonitorTick{Seconds: second, Router: result[0], RU: result[1], World: result[2], DNS: result[3]}, local == 2
+	return MonitorTick{Seconds: second, Router: result[0], RU: result[1], World: result[2], DNS: result[3], RUMs: delays[1], WorldMs: delays[2]}, local == 2
 }
 
 func Monitor(ctx context.Context, env Env, minutes int, done <-chan struct{}, progress func(MonitorTick)) *Monitoring {
@@ -309,6 +386,10 @@ func Monitor(ctx context.Context, env Env, minutes int, done <-chan struct{}, pr
 	route := monitorRoute(ctx, env)
 	p.router, m.RouterKind, m.VPN = route.ip, route.kind, route.vpn
 	m.Started = time.Now()
+	if env.Correlate && m.RouterKind == "wifi" && env.WiFi != nil {
+		stop := watchSignal(ctx, env, p.router)
+		defer func() { m.Signals = stop() }()
+	}
 	// On systems whose monotonic clock pauses in sleep, count the wall
 	// gap too. The tracker explicitly breaks episodes spanning that gap.
 	elapsed := func() time.Duration {

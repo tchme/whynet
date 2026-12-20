@@ -13,13 +13,16 @@ import (
 // AppObservations is shared by the window, console and report. Keep only the
 // measurements in the JSON so a language change never needs another recording.
 type AppObservations struct {
-	Download  *AppTable       `json:"download,omitempty"`
-	Timeline  *AppTable       `json:"timeline,omitempty"`
-	Artwork   []SteamImageRow `json:"artwork,omitempty"`
-	Modules   string          `json:"modules"`
-	Details   []string        `json:"details"`
-	Marks     []AppDelay      `json:"marks"`
-	Processes []ProcessRow    `json:"processes"`
+	Library         bool            `json:"library,omitempty"`
+	LibraryReady    bool            `json:"library_ready,omitempty"`
+	LibrarySelected bool            `json:"library_selected,omitempty"`
+	Download        *AppTable       `json:"download,omitempty"`
+	Timeline        *AppTable       `json:"timeline,omitempty"`
+	Artwork         []SteamImageRow `json:"artwork,omitempty"`
+	Modules         string          `json:"modules"`
+	Details         []string        `json:"details"`
+	Marks           []AppDelay      `json:"marks"`
+	Processes       []ProcessRow    `json:"processes"`
 }
 
 type AppDelay struct {
@@ -112,6 +115,11 @@ func AppActivity(t *locales.Texts, res *probe.AppResult) *AppObservations {
 		return nil
 	}
 	v := &AppObservations{Timeline: steamTimeline(t, a), Download: downloadTable(t, a.Download)}
+	if a.Library != nil {
+		v.Library = true
+		v.LibraryReady = a.Library.Status != "failed"
+		v.LibrarySelected = a.Library.Selected
+	}
 	v.Artwork = artworkRows(t, a.Artwork)
 	w, n := t.App, strconv.Itoa
 	add := func(s string) { v.Details = append(v.Details, s) }

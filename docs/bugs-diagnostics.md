@@ -1,5 +1,26 @@
 # Diagnostics after 1.1
 
+## The hosts selection test could miss valid fixture responses
+
+- **Symptom** With concurrent race tests, `TestRefusingServerIsNotInTheCommonFix` offered only 19 of the 30 expected lines.
+- **Cause** The fixture allowed one second per connection during a burst of 60 local TLS handshakes. On a busy machine some handshakes expired. The checker correctly left unverified lines alone.
+- **Fix** Give only this selection test five seconds per connection. Keep the production deadlines, timeout tests and exact assertions about all 30 lines and the refusing server.
+- **Verification** Delaying 11 fixture handshakes by 1.1 seconds reproduced the 19-line result. The same overlay now passes, as do eight consecutive runs under `-race`.
+
+## The broken FPS stream test depended on scheduler speed
+
+- **Symptom** Under load, `TestSessionBrokenFrames` occasionally reported `no_game` for a stream that broke halfway through the recording.
+- **Cause** The fixture timestamped a frame using elapsed wall time. A delayed sampling loop could skip enough two-millisecond ticks to place that timestamp beyond the forty recorded samples.
+- **Fix** Timestamp the synthetic frame at the twentieth sample using the session start and tick interval. The test still runs the actual stop and analysis paths.
+- **Verification** A test overlay that delayed the first foreground sample by 100 ms reproduced the failure. The delayed case now passes for both a broken and a clean stream.
+
+## Steam library watcher could not start on an ordinary local folder
+
+- **Symptom** The first overlapped watcher returned access denied in a writable Windows temporary library before any changes were delivered.
+- **Cause** Reopening the confined `os.Root` subdirectory handle with `ReOpenFile` failed with the requested asynchronous directory access.
+- **Fix** Open a dedicated overlapped directory handle with sharing enabled, reject reparse points, and compare its volume and file ID with the confined handle before subscribing. Drain pending I/O on cancellation.
+- **Verification** `TestLibraryRealWindowsNotifications` writes icons and backgrounds for two temporary games, rejects unrelated files and tests selection after recording. `TestLibraryTimelineReplacesOnlyTheSelectedGame` verifies that earlier game rows disappear while Windows events remain intact.
+
 ## A blocked DNS call could hide an interruption
 
 - **Symptom** The first monitoring implementation reported an unavailable sample when a scheduled DNS lookup was still waiting after 900 ms. Fast failures produced a DNS incident while a silent resolver could leave none.
