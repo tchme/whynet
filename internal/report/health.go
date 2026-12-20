@@ -29,6 +29,12 @@ type HealthBatch struct {
 	UndoIssues  []health.UndoIssue `json:"undo_issues,omitempty"`
 }
 
+// The IPv6 setting and the dual-stack table are two views of the same
+// connections. A failed IPv6 comparison must not leave the table green.
+func appliesToArea(area, step string) bool {
+	return area == step || area == "health_ipv6" && step == "health_families"
+}
+
 // AreaStatus combines the check's own status with the findings for that area.
 func AreaStatus(s probe.Step, finds []rules.Rule) string {
 	st := s.Status
@@ -39,7 +45,7 @@ func AreaStatus(s probe.Step, finds []rules.Rule) string {
 		st = "ok"
 	}
 	for _, f := range finds {
-		if f.Area == s.ID {
+		if appliesToArea(f.Area, s.ID) {
 			switch f.Kind {
 			case "problem":
 				return "fail"
@@ -58,6 +64,33 @@ func HealthAreaIssue(t *locales.Texts, s probe.Step) string {
 	}
 	if n, _ := strconv.Atoi(s.Facts["health.hosts_unchecked"]); n > 0 && s.Status == "warn" {
 		return locales.Fill(t.Health["area_hosts_unchecked"], map[string]string{"n": strconv.Itoa(n)})
+	}
+	if s.Status == "warn" {
+		switch s.ID {
+		case "health_dns_series":
+			if n, _ := strconv.Atoi(s.Facts["health.dns_series_silent"]); n > 0 {
+				return t.Health["n_query_failed"]
+			}
+		case "health_cdn":
+			if n, _ := strconv.Atoi(s.Facts["health.cdn_standins"]); n > 0 {
+				return t.Health["n_standin"]
+			}
+			if n, _ := strconv.Atoi(s.Facts["health.cdn_response"]); n > 0 {
+				return t.Health["n_unexpected"]
+			}
+		case "health_loss", "health_ping":
+			if s.Facts["health.echo_local"] == "true" || s.Facts["health.ping_local"] == "true" {
+				return t.Health["n_fast"]
+			}
+			return t.Health["n_icmp_gap"]
+		case "health_traffic":
+			if state := s.Facts["health.app_meter"]; state != "recorded" && state != "empty" && t.Tools["meter_"+state] != "" {
+				return t.Tools["meter_"+state]
+			}
+		}
+	}
+	if s.ID == "health_dns_series" && s.Facts["health.dns_series_servers"] == "0" {
+		return t.Health["n_dns_none"]
 	}
 	return t.Health["area_incomplete"]
 }
@@ -253,7 +286,20 @@ func HealthMarkdown(res *health.Result, finds []rules.Rule, batches []HealthBatc
 			w("\n")
 		}
 	}
+	writeNetwork := func(title string, check *health.Result, matches []rules.Rule) {
+		areas := HealthNetwork(check, matches, t, false)
+		if len(areas) == 0 {
+			return
+		}
+		w("\n## %s\n", title)
+		for _, area := range areas {
+			for _, table := range area.Tables {
+				writeAppTable(w, table)
+			}
+		}
+	}
 	writeFindings(h["findings_title"], res, finds)
+	writeNetwork(h["n_title"], res, finds)
 
 	for _, bt := range batches {
 		title := h["fixes_title"]
@@ -284,6 +330,7 @@ func HealthMarkdown(res *health.Result, finds []rules.Rule, batches []HealthBatc
 	}
 	if after != nil {
 		writeFindings(h["after_title"], after, afterFinds)
+		writeNetwork(h["n_after"], after, afterFinds)
 	}
 
 	current := res

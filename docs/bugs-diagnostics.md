@@ -1,5 +1,12 @@
 # Diagnostics after 1.1
 
+## Short Windows ICMP waits could look like simultaneous loss
+
+- **Symptom** The first Windows measurement run showed three missed rounds on both external paths. Some mid-sized packets also timed out even though larger packets passed.
+- **Cause** An isolated series reproduced `IP_REQ_TIMED_OUT` after 27–51 ms with a requested 650 ms wait. A normal reply from one target took about 61 ms. The early returns happened even without parallel packet-size tests.
+- **Fix** Give each short Windows echo and DF probe a 1.5 s budget. Classify timeout returns before 650 ms separately as `early` and exclude them from loss calculations. Keep round starts independent and put DF samples halfway between them.
+- **Verification** Repeated checks took about eight seconds for all 18 areas and received 36/36 ordinary replies. Both paths confirmed 1500 bytes. The echo tests cover early returns, missed replies, spikes, partial samples and explicit size errors.
+
 ## The hosts selection test could miss valid fixture responses
 
 - **Symptom** With concurrent race tests, `TestRefusingServerIsNotInTheCommonFix` offered only 19 of the 30 expected lines.

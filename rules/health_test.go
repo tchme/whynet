@@ -75,6 +75,49 @@ func TestHealthMatch(t *testing.T) {
 	}
 }
 
+func TestNetworkFindingsAreAdvisoryAndDoNotOverlap(t *testing.T) {
+	rs, err := rules.LoadHealth()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		id    string
+		facts map[string]string
+	}{
+		{"health_echo_local", map[string]string{"echo_local": "true", "echo_mixed": "true", "echo_both": "true"}},
+		{"health_loss_pair", map[string]string{"echo_local": "false", "echo_both": "true", "echo_mixed": "true"}},
+		{"health_loss_single", map[string]string{"echo_local": "false", "echo_both": "false", "echo_mixed": "true"}},
+		{"health_ping_varied", map[string]string{"ping_varied": "true"}},
+		{"health_dns_mixed", map[string]string{"dns_intermittent": "true"}},
+		{"health_link_busy", map[string]string{"link_busy": "true"}},
+		{"health_event_history", map[string]string{"journal_repeated": "true"}},
+		{"health_packet_size", map[string]string{"df_rejected": "true"}},
+		{"health_ipv4_failed", map[string]string{"tcp4_only_failed": "true"}},
+		{"health_family_partial", map[string]string{"tcp_partial": "true"}},
+		{"health_cdn_mixed", map[string]string{"cdn_partial": "true"}},
+		{"health_cdn_failed", map[string]string{"cdn_all_failed": "true"}},
+		{"", map[string]string{"cdn_standins": "2", "cdn_unavailable": "2", "cdn_response": "1", "dns_series_silent": "1", "df_rejected": "false", "ping_varied": "false", "echo_both": "false"}},
+		{"", map[string]string{}},
+	} {
+		facts := maps.Clone(healthyPC)
+		for k, v := range tt.facts {
+			facts["health."+k] = v
+		}
+		var got []string
+		for _, f := range rules.MatchAll(rs, facts) {
+			if slices.Contains(health.NetworkAreas, f.Area) {
+				if f.Fix != "" || f.Kind == "problem" {
+					t.Errorf("sample offered a repair: %v", f)
+				}
+				got = append(got, f.ID)
+			}
+		}
+		if tt.id == "" && len(got) != 0 || tt.id != "" && !slices.Equal(got, []string{tt.id}) {
+			t.Errorf("%v: want %q got %v", tt.facts, tt.id, got)
+		}
+	}
+}
+
 func TestHealthRulesAndTextsAgree(t *testing.T) {
 	rs, err := rules.LoadHealth()
 	if err != nil {

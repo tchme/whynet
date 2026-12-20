@@ -10,12 +10,13 @@ import { Info, Check, RepeatSiteCheck, CheckInBrowser, FinishBrowser, Report, Sa
   SetSiteHistory, SetFavorite, ClearSiteHistory, CompareSuccessful, SecondNetwork, SetLanguage,
   RuleStatus, CheckRuleUpdates, InstallRules, RollbackRules,
   StartLive, FinishLive, CancelLive, MarkLag, ReadHAR, PasteHAR, ReadHARFile, PickHAR, CompareHAR,
-  ListPrograms, RecordApp, MarkAppDelay, FinishApp, CancelApp, FitWindow, CheckHealth, FixHealth, UndoHealth, CheckSites, StopSites,
+  ListPrograms, RecordApp, MarkAppDelay, FinishApp, CancelApp, FitWindow, CheckHealth, CheckHealthWithTraffic, FixHealth, UndoHealth, CheckSites, StopSites,
   CheckLoad, CancelLoad, SteamGames, CheckTool, CancelTool, FinishMonitor, CheckMonitor, SelectLibraryGame, ChangeNetworkReference,
   PickReport, OpenReports, ClearReport, SwapReports, SupportLetter, SaveSupport } from '../wailsjs/go/main/App';
 import { freshTools, toolOptions, toolsHTML, progressHTML as toolProgress, appTable, suggestion, nextStep, updateReading, seriesButton,
   captureOptions, currentRates, evidenceTables, letterButton } from './tools.mjs';
 import { archivesHTML, dropSlot, referenceHTML, letterHTML } from './reports.mjs';
+import { healthAreasHTML, healthProgress, networkHTML, takeTrafficChoice, trafficOption } from './health.mjs';
 import { appActivityHTML, profileHint } from './appActivity.mjs';
 import { appComparisonHTML, artworkHTML, appOptions, gameID, gameListHTML, loadHTML, pickerOptionsHTML, libraryHTML } from './diagnostics.mjs';
 import { ClipboardSetText, EventsOn, OnFileDrop, WindowGetSize, WindowSetDarkTheme, WindowSetLightTheme } from '../wailsjs/runtime/runtime';
@@ -44,7 +45,7 @@ const freshApp = () => ({
 
 const freshHealth = () => ({
   phase: 'idle', // idle | checking | done | fixing
-  areas: [], view: null, error: '', run: [], undoing: false,
+  areas: [], view: null, error: '', run: [], undoing: false, traffic: false, requested: false,
 });
 
 // The popular sites check: the list sits on the "Сайт" screen; shown is whether the list or a site's result is on screen.
@@ -1140,13 +1141,6 @@ EventsOn('app-step', s => {
 
 /* ---------- Windows network health ---------- */
 
-const healthMark = st => ({ fail: '✗', error: '✗', warn: '!', skip: '—', ok: '✓' })[st];
-const healthTone = st => ({ fail: 'bad', error: 'bad', warn: 'warn', skip: 'warn', ok: 'ok' })[st] || 'wait';
-
-function healthAreasHTML(areas) {
-  return `<ul class="areas">${areas.map(a => `<li><span class="ico ${healthTone(a.status)}">${healthMark(a.status) ?? '<span class="spin"></span>'}</span><span>${esc(a.name)}${a.note ? `<br><small class="muted">${esc(a.note)}</small>` : ''}</span></li>`).join('')}</ul>`;
-}
-
 function findHTML(f) {
   const cls = f.state || f.kind, mark = { fixed: '✓', left: '✗', problem: '✗', advice: '!', unconfirmed: '!', gone: '!' }[cls] ?? 'i';
   return `<div class="find ${cls}"><span class="ico">${mark}</span><h3>${esc(f.title)}</h3><span class="ftag">${esc(f.tag)}</span><p>${esc(f.text)}</p></div>`;
@@ -1163,9 +1157,9 @@ function runListHTML(items, run) {
 function healthHTML() {
   const H = state.H, hs = state.health, v = hs.view;
   const err = hs.error ? `<p class="hint error-text" role="alert">${esc(hs.error)}</p>` : '';
-  if (hs.phase === 'idle') return `<p class="hint">${esc(H.idle)}</p>${checksHTML(true)}${err}`;
+  if (hs.phase === 'idle') return `<p class="hint">${esc(H.idle)}</p>${trafficOption(hs.traffic,H,esc)}${checksHTML(true)}${err}`;
   if (hs.phase === 'checking') {
-    return `<div class="hbody"><div class="hhead"><span class="spin"></span><strong>${esc(H.checking)}</strong></div>${healthAreasHTML(hs.areas)}</div>`;
+    return `<div class="hbody">${healthProgress(hs,H,state.T,esc)}</div>`;
   }
   if (hs.phase === 'fixing') {
     const items = hs.undoing ? v.undo_list : v.plan;
@@ -1174,7 +1168,7 @@ function healthHTML() {
     return `<div class="hbody"><div class="hhead"><span class="spin"></span><strong>${esc(hs.undoing ? H.undoing : H.fixing)}</strong></div>
       ${runListHTML(items, hs.run)}
       ${waitAdmin ? `<p class="muted">${esc(H.wait_uac)}</p>` : ''}${all || hs.areas.length ? `<p class="muted"><span class="spin"></span>${esc(H.rechecking)}</p>` : ''}
-      ${hs.areas.length ? healthAreasHTML(hs.areas) : ''}</div>`;
+      ${hs.areas.length ? healthProgress(hs,H,state.T,esc) : ''}</div>`;
   }
   const head = `<div class="hhead"><span class="ico big ${v.tone}">${{ bad: '✗', warn: '!', ok: '✓' }[v.tone]}</span><h2>${esc(v.head)}</h2></div>`;
   const infos = v.infos?.length ? `<details class="fold"><summary><b>${esc(H.info_title)}</b> ${esc(v.infos.map(f => f.title).join('; '))}</summary>
@@ -1202,20 +1196,22 @@ function healthHTML() {
       <ol>${v.plan.map(x => `<li>${esc(x.text)}</li>`).join('')}</ol><p class="small health-note">${esc(v.fix_note)}</p>`;
   }
   return `<div class="hbody">${head}${v.tone === 'ok' && !v.after && !v.finds?.length ? `<p class="muted">${esc(H.ok_text)}</p>` : ''}
-    ${incomplete.length ? healthAreasHTML(incomplete) : ''}
+    ${incomplete.length ? healthAreasHTML(incomplete,esc) : ''}
     ${v.finds?.length ? `<div class="finds">${v.finds.map(findHTML).join('')}</div>` : ''}${infos}${oks}
+    ${networkHTML(v.network,H,state.T,esc)}${trafficOption(hs.traffic,H,esc,true)}
     <div class="go">${go}</div>${err}<p class="muted small">${esc(H.heavy_note)}</p>${referenceHTML(v,H,state.T,esc)}${areas}</div>`;
 }
 
 const healthBusy = () => ['checking', 'fixing'].includes(state.health.phase);
 
-async function startHealth() {
+async function startHealth(automatic = false) {
   const hs = state.health;
   if (state.phase === 'running' || healthBusy()) return;
-  Object.assign(hs, { phase: 'checking', areas: state.healthAreas.map(a => ({ ...a, status: 'run' })), error: '' });
+  const requested = takeTrafficChoice(hs, automatic);
+  Object.assign(hs, { phase: 'checking', requested, areas: state.healthAreas.map(a => ({ ...a, status: 'run' })), error: '' });
   state.details = false;
   render();
-  try { Object.assign(hs, { phase: 'done', view: await CheckHealth() }); }
+  try { Object.assign(hs, { phase: 'done', view: await (requested ? CheckHealthWithTraffic() : CheckHealth()) }); }
   catch (err) { Object.assign(hs, { phase: hs.view ? 'done' : 'idle', error: err?.message ?? String(err) }); }
   render();
 }
@@ -1229,7 +1225,7 @@ async function runHealthBatch(undo) {
   if (!await confirmAction('health-consent', undo ? H.confirm_undo : H.confirm_fix, description, undo ? H.undo : view.fix_label)) return;
   if (healthBusy() || hs.view !== view) return;
   state.details = false;
-  Object.assign(hs, { phase: 'fixing', run: [], areas: [], undoing: undo, error: '' });
+  Object.assign(hs, { phase: 'fixing', run: [], areas: [], undoing: undo, error: '', traffic: false, requested: false });
   render();
   try { Object.assign(hs, { phase: 'done', view: await (undo ? UndoHealth() : FixHealth()) }); }
   catch (err) { Object.assign(hs, { phase: 'done', error: err?.message ?? String(err) }); }
@@ -1389,7 +1385,7 @@ function updateHeader() {
 
 function checksHTML(health = false) {
   const ui = state.ui;
-  const checks = health ? [['wifi', 'adapter'], ['globe', 'access'], ['pc', 'clock']]
+  const checks = health ? [['pc', 'adapter'], ['wifi', 'quality'], ['globe', 'access'], ['page', 'net_events']]
     : [['wifi', 'network'], ['shield', 'connection'], ['page', 'content']];
   return `<section class="checks"><h2>${esc(ui.checks)}</h2>${checks.map(([glyph, key]) =>
     `<div><span>${icon(glyph)}</span><div><b>${esc(ui[key])}</b><small>${esc(ui[key + '_hint'])}</small></div></div>`).join('')}</section>`;
@@ -1400,9 +1396,11 @@ function keepPlace() {
   const mode = out.dataset.mode, top = out.querySelector('.plist')?.scrollTop ?? 0, el = document.activeElement;
   const focused = !out.contains(el) ? '' : el.id ? '#'+CSS.escape(el.id) : el.dataset.exe ? `[data-exe="${CSS.escape(el.dataset.exe)}"]` : '';
   const cursor = el.id === 'steam-game' ? [el.selectionStart,el.selectionEnd] : null;
+  const readings = mode === 'health' ? [...out.querySelectorAll('.health-reading[open]')].map(e => e.dataset.area) : [];
   return () => {
     out.dataset.mode = state.mode;
     if (mode !== state.mode) return;
+    if (readings.length) for (const item of out.querySelectorAll('.health-reading')) item.open = readings.includes(item.dataset.area);
     const list = out.querySelector('.plist');
     if (list) list.scrollTop = top;
     if (focused) out.querySelector(focused)?.focus({ preventScroll: true });
@@ -1824,6 +1822,7 @@ const typed = { site: '', live: '', app: '', health: '', tools: '', archives: ''
 function setMode(mode) {
   typed[state.mode] = input.value;
   state.health.fromSite = false;
+  state.health.traffic = false;
   state.mode = mode;
   input.value = typed[state.mode];
   state.details = false;
@@ -2002,7 +2001,7 @@ out.addEventListener('click', async e => {
   else if (act === 'app-done') { el.disabled = true; $('app-mark').disabled = true; FinishApp(); }
   else if (act === 'health-fix') runHealthBatch(false);
   else if (act === 'health-undo') runHealthBatch(true);
-  else if (act === 'site-health') { setMode('health'); state.health.fromSite = true; startHealth(); }
+  else if (act === 'site-health') { setMode('health'); state.health.fromSite = true; startHealth(true); }
   else if (act === 'health-repeat-site') { const host = state.host; setMode('site'); if (state.sites.shown) startSites(); else startCheck(host, false, true); }
   else if (act === 'sites-start') startSites();
   else if (act === 'sites-stop') { el.disabled = true; StopSites(); }
@@ -2038,6 +2037,7 @@ out.addEventListener('mouseout', e => {
 });
 
 out.addEventListener('change', e => {
+  if (e.target.id === 'health-traffic') { state.health.traffic = e.target.checked; return; }
   const capture=/^(live|monitor|app)-(traffic|events)$/.exec(e.target.id);
   if (capture) {
     const target=capture[1]==='live' ? state.capture : capture[1]==='monitor' ? state.tools : state.app;

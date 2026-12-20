@@ -20,6 +20,8 @@ export function Check(arg1:string):Promise<main.CheckView>;
 
 export function CheckHealth():Promise<main.HealthView>;
 
+export function CheckHealthWithTraffic():Promise<main.HealthView>;
+
 export function CheckInBrowser(arg1:string):Promise<main.CheckView>;
 
 export function CheckLoad(arg1:number):Promise<report.LoadView>;

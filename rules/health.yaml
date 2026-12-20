@@ -188,3 +188,76 @@
   kind: info
   area: health_soft
   when: {local.dpi_tool: [zapret, goodbyedpi, several]}
+
+# Short network samples are observations only. None authorizes a repair.
+- id: health_echo_local
+  confidence: likely
+  kind: advice
+  area: health_loss
+  when: {health.echo_local: true}
+
+- id: health_loss_pair
+  confidence: high
+  kind: advice
+  area: health_loss
+  when: {health.echo_local: false, health.echo_both: true}
+
+- id: health_loss_single
+  confidence: high
+  kind: info
+  area: health_loss
+  when: {health.echo_local: false, health.echo_both: false, health.echo_mixed: true}
+
+- id: health_ping_varied
+  confidence: high
+  kind: advice
+  area: health_ping
+  when: {health.ping_varied: true}
+
+- id: health_dns_mixed
+  confidence: high
+  kind: advice
+  area: health_dns_series
+  when: {health.dns_intermittent: true}
+
+- id: health_link_busy
+  confidence: high
+  kind: advice
+  area: health_traffic
+  when: {health.link_busy: true}
+
+- id: health_event_history
+  confidence: high
+  kind: info
+  area: health_events
+  when: {health.journal_repeated: true}
+
+- id: health_packet_size
+  confidence: likely
+  kind: advice
+  area: health_path_mtu
+  when: {health.df_rejected: true}
+
+- id: health_ipv4_failed
+  confidence: high
+  kind: advice
+  area: health_families
+  when: {health.tcp4_only_failed: true}
+
+- id: health_family_partial
+  confidence: high
+  kind: info
+  area: health_families
+  when: {health.tcp_partial: true}
+
+- id: health_cdn_mixed
+  confidence: high
+  kind: advice
+  area: health_cdn
+  when: {health.cdn_partial: true}
+
+- id: health_cdn_failed
+  confidence: high
+  kind: advice
+  area: health_cdn
+  when: {health.cdn_all_failed: true}

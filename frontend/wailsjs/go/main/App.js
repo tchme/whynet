@@ -30,6 +30,10 @@ export function CheckHealth() {
   return window['go']['main']['App']['CheckHealth']();
 }
 
+export function CheckHealthWithTraffic() {
+  return window['go']['main']['App']['CheckHealthWithTraffic']();
+}
+
 export function CheckInBrowser(arg1) {
   return window['go']['main']['App']['CheckInBrowser'](arg1);
 }

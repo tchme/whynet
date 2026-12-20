@@ -22,6 +22,34 @@ func TestSystemEchoLoopback(t *testing.T) {
 	}
 }
 
+func TestEchoTimeoutBudget(t *testing.T) {
+	for _, d := range []int{27, 51, 640} {
+		if got := echoTimeout(time.Duration(d)*time.Millisecond, 1500*time.Millisecond); got != "early" {
+			t.Errorf("%d ms: %s", d, got)
+		}
+	}
+	if echoTimeout(time.Second, 1500*time.Millisecond) != "timeout" {
+		t.Fatal("missed full sample")
+	}
+}
+
+func TestMeasureEchoSizes(t *testing.T) {
+	lo := netip.MustParseAddr("127.0.0.1")
+	for _, size := range []int{60, 576, 1280, 1492, 1500} {
+		if d, state := MeasureEcho(lo, size, size != 60, time.Second); state != "ok" || d < 0 {
+			t.Errorf("%d-byte packet: %s (%v)", size, state, d)
+		}
+	}
+	for _, size := range []int{-1, 0, 28, 1501, 65536} {
+		if _, state := MeasureEcho(lo, size, true, time.Second); state != "unknown" {
+			t.Error(size, state)
+		}
+	}
+	if _, state := MeasureEcho(netip.IPv6Loopback(), 1280, true, time.Second); state != "unknown" {
+		t.Fatal(state)
+	}
+}
+
 // The hotkey registers and lets go; pressing it is left to a person (no synthetic keys).
 func TestHotkeyRegisters(t *testing.T) {
 	ListenHotkey(func() {}).Close()

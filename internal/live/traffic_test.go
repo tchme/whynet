@@ -9,7 +9,7 @@ import (
 )
 
 func TestMeterRanksAndWindows(t *testing.T) {
-	m := NewMeter()
+	m := NewBackgroundMeter(42)
 	m.state = "recorded"
 	m.name = func(pid uint32, at time.Time) string {
 		if pid == 1 {
@@ -22,6 +22,8 @@ func TestMeterRanksAndWindows(t *testing.T) {
 	}
 	start := time.Unix(1000, 0)
 	at := start.Add(3 * time.Second)
+	m.add(etw.Traffic{Time: at, PID: 42, Bytes: 100000000}, true)
+	m.add(etw.Traffic{Time: at, PID: 42, Bytes: 100000000}, false)
 	m.add(etw.Traffic{Time: at, PID: 1, Bytes: 7500000}, true)
 	m.add(etw.Traffic{Time: at, PID: 2, Bytes: 400000}, false)
 	m.add(etw.Traffic{Time: at, PID: 3, Bytes: 600000}, false)

@@ -297,11 +297,31 @@ func (a *Archive) card(t *locales.Texts) *ArchiveCard {
 	}
 	for _, step := range c.Steps {
 		name := cmp.Or(t.Steps[step.ID].Name, w["archive_legacy_step"]+" · "+step.ID)
-		status := cmp.Or(w["archive_"+step.Status], step.Status)
+		mark := step.Status
+		if a.kind == "health" && mark == "ok" {
+			// The saved step describes collection. Show the verdict made
+			// at the time, without applying today's rules to an old report.
+			for _, f := range d.health {
+				if !appliesToArea(f.Area, step.ID) {
+					continue
+				}
+				if f.Kind == "problem" {
+					mark = "fail"
+					break
+				}
+				if f.Kind == "advice" {
+					mark = "warn"
+				}
+			}
+		}
+		status := cmp.Or(w["archive_"+mark], mark)
 		if step.Status != "skip" && step.Ms > 0 {
 			status += " · " + strconv.FormatInt(step.Ms, 10) + " " + t.Report["ms"]
 		}
 		v.metric("step."+step.ID, name, status)
+		if a.kind == "health" {
+			v.windowsMetrics(t, step)
+		}
 		if step.Status == "fail" || step.Status == "warn" {
 			v.issue("step."+step.ID+"."+step.Status, name+" · "+w["archive_"+step.Status])
 		}

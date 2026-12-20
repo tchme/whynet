@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"whynet/internal/health"
@@ -15,9 +16,20 @@ import (
 	"whynet/rules"
 )
 
+func validHealthArgs(set map[string]bool, args int) bool {
+	for flag := range set {
+		switch flag {
+		case "health", "traffic", "json", "save", "no-hide", "lang":
+		default:
+			return false
+		}
+	}
+	return set["health"] && args == 0
+}
+
 // runHealth is the Windows network health check from the console. It only checks: fixing is in the
 // window, where the batch is seen before it runs (docs/health.md).
-func runHealth(asJSON, save, hide bool) error {
+func runHealth(asJSON, save, hide, traffic bool) error {
 	rs, err := rules.LoadHealth()
 	if err != nil {
 		return err
@@ -42,7 +54,7 @@ func runHealth(asJSON, save, hide bool) error {
 			fmt.Println()
 		})
 	}
-	res := health.Run(ctx, markers, onStep)
+	res := health.RunWith(ctx, markers, health.Options{Traffic: traffic}, onStep)
 	facts := res.Facts()
 	finds := rules.MatchAll(rs, facts)
 	if asJSON {
@@ -81,6 +93,23 @@ func writeHealthText(w io.Writer, t *locales.Texts, res *health.Result, finds []
 		fmt.Fprintf(w, "[%s] %s\n  %s\n", t.Health["kind_"+f.Kind], locales.Fill(d.Title, facts), locales.Fill(d.Explain, facts))
 		if d.Advice != "" {
 			fmt.Fprintf(w, "  → %s\n", locales.Fill(d.Advice, facts))
+		}
+	}
+	for _, area := range report.HealthNetwork(res, finds, t, true) {
+		for _, v := range area.Tables {
+			fmt.Fprintln(w, "\n"+v.Title)
+			for _, line := range v.Summary {
+				fmt.Fprintln(w, "  "+line)
+			}
+			if len(v.Rows) > 0 {
+				fmt.Fprintln(w, "  "+strings.Join(v.Columns, " | "))
+				for _, row := range v.Rows {
+					fmt.Fprintln(w, "  "+strings.Join(row, " | "))
+				}
+			}
+			if v.Note != "" {
+				fmt.Fprintln(w, "  "+v.Note)
+			}
 		}
 	}
 }

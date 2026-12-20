@@ -103,7 +103,7 @@ type archiveData struct {
 			Worst                        int64 `json:"worst_ms"`
 		}
 	} `json:"check"`
-	health archiveList[struct{ ID, Kind string }]
+	health archiveList[struct{ ID, Kind, Area string }]
 }
 
 type archiveStep struct {

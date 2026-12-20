@@ -41,26 +41,27 @@ type HealthOutcomeView struct {
 
 // HealthView is a finished health check (or the re-check after a fix) as the window shows it.
 type HealthView struct {
-	Reference      *report.AppTable    `json:"reference,omitempty"`
-	CanSave        bool                `json:"can_save"`
-	CanDelete      bool                `json:"can_delete"`
-	ReferenceError bool                `json:"reference_error"`
-	Head           string              `json:"head"`
-	Tone           string              `json:"tone"` // bad, warn, ok
-	Areas          []StepView          `json:"areas"`
-	Finds          []HealthFindingView `json:"finds"` // problems and advice
-	Infos          []HealthFindingView `json:"infos"`
-	OKAreas        []string            `json:"ok_areas"` // names of the areas with nothing found
-	Plan           []HealthOutcomeView `json:"plan"`     // what "Починить" will do
-	Admin          bool                `json:"admin"`    // the plan asks for administrator rights
-	FixLabel       string              `json:"fix_label"`
-	FixNote        string              `json:"fix_note"`
-	Fixable        bool                `json:"fixable"` // something besides the cache cleanup
-	After          bool                `json:"after"`   // the re-check after a fix or an undo
-	Done           []HealthOutcomeView `json:"done,omitempty"`
-	Declined       bool                `json:"declined,omitempty"`
-	Undo           bool                `json:"undo"`      // "Вернуть как было" has something to take back
-	UndoList       []HealthOutcomeView `json:"undo_list"` // what it would run
+	Reference      *report.AppTable     `json:"reference,omitempty"`
+	CanSave        bool                 `json:"can_save"`
+	CanDelete      bool                 `json:"can_delete"`
+	ReferenceError bool                 `json:"reference_error"`
+	Head           string               `json:"head"`
+	Tone           string               `json:"tone"` // bad, warn, ok
+	Areas          []StepView           `json:"areas"`
+	Network        []report.NetworkArea `json:"network,omitempty"`
+	Finds          []HealthFindingView  `json:"finds"` // problems and advice
+	Infos          []HealthFindingView  `json:"infos"`
+	OKAreas        []string             `json:"ok_areas"` // names of the areas with nothing found
+	Plan           []HealthOutcomeView  `json:"plan"`     // what "Починить" will do
+	Admin          bool                 `json:"admin"`    // the plan asks for administrator rights
+	FixLabel       string               `json:"fix_label"`
+	FixNote        string               `json:"fix_note"`
+	Fixable        bool                 `json:"fixable"` // something besides the cache cleanup
+	After          bool                 `json:"after"`   // the re-check after a fix or an undo
+	Done           []HealthOutcomeView  `json:"done,omitempty"`
+	Declined       bool                 `json:"declined,omitempty"`
+	Undo           bool                 `json:"undo"`      // "Вернуть как было" has something to take back
+	UndoList       []HealthOutcomeView  `json:"undo_list"` // what it would run
 }
 
 // healthState is the last health check and what was done since.
@@ -120,11 +121,21 @@ func (a *App) healthAreas() []StepView {
 
 // CheckHealth checks the PC, sending each area as a "health-step" event as it finishes.
 func (a *App) CheckHealth() (*HealthView, error) {
+	return a.checkHealth(false)
+}
+
+// CheckHealthWithTraffic is an explicit choice for just this manual check.
+// Fixes, undo and checks started from other tabs never request ETW access.
+func (a *App) CheckHealthWithTraffic() (*HealthView, error) {
+	return a.checkHealth(true)
+}
+
+func (a *App) checkHealth(traffic bool) (*HealthView, error) {
 	if !a.begin() {
 		return nil, errors.New(a.texts().UI["busy"])
 	}
 	defer a.end()
-	res, finds := a.runHealth()
+	res, finds := a.runHealth(traffic)
 	a.mu.Lock()
 	a.health = &healthState{res: res, finds: finds, plan: a.healthPlan(res, finds)}
 	h := a.health
@@ -163,10 +174,10 @@ func (a *App) end() {
 }
 
 // runHealth runs the check; each area goes out with the status its findings give it so far.
-func (a *App) runHealth() (*health.Result, []rules.Rule) {
+func (a *App) runHealth(traffic bool) (*health.Result, []rules.Rule) {
 	ctx, cancel := context.WithTimeout(a.ctx, time.Minute)
 	defer cancel()
-	res := health.Run(ctx, a.markers, report.HealthProgress(a.healthRules, func(s probe.Step, finds []rules.Rule) {
+	res := health.RunWith(ctx, a.markers, health.Options{Traffic: traffic}, report.HealthProgress(a.healthRules, func(s probe.Step, finds []rules.Rule) {
 		runtime.EventsEmit(a.ctx, "health-step", a.healthStepView(s, finds))
 	}))
 	res.CompareReference(a.referencePath)
@@ -257,7 +268,7 @@ func (a *App) runBatch(undo bool) (*HealthView, error) {
 			runtime.EventsEmit(a.ctx, "health-fix", map[string]any{"i": i, "ok": o.OK, "error": o.Error})
 		})
 	}()
-	res, finds := a.runHealth()
+	res, finds := a.runHealth(false)
 	bt, previous := h.batch(res, finds, outs, undo, declined)
 	bt.UndoIssues = issues
 	a.mu.Lock()
@@ -295,6 +306,7 @@ func (a *App) renderHealth(h *healthState) *HealthView {
 	v := &HealthView{After: after, Declined: bt.Declined}
 	v.CanSave, v.CanDelete, v.ReferenceError = cur.CanSaveReference(), cur.CanDeleteReference(), cur.ReferenceError
 	v.Reference = report.ReferenceTable(tx, cur.Comparison, true)
+	v.Network = report.HealthNetwork(cur, finds, tx, true)
 	for _, act := range actions {
 		v.UndoList = append(v.UndoList, HealthOutcomeView{Text: report.HealthAction(tx, act, facts, false),
 			DoneText: report.HealthAction(tx, act, facts, true), Admin: act.Admin()})
@@ -305,7 +317,7 @@ func (a *App) renderHealth(h *healthState) *HealthView {
 		sv := a.healthStepView(s, finds)
 		v.Areas = append(v.Areas, sv)
 		incomplete = incomplete || sv.Note != ""
-		if sv.Status == "ok" && !slices.ContainsFunc(finds, func(r rules.Rule) bool { return r.Area == s.ID }) {
+		if sv.Status == "ok" && s.Facts["health.ipv6"] != "none" && !slices.Contains(health.NetworkAreas, s.ID) && !slices.ContainsFunc(finds, func(r rules.Rule) bool { return r.Area == s.ID }) {
 			v.OKAreas = append(v.OKAreas, sv.Name)
 		}
 	}

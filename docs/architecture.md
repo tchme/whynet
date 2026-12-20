@@ -37,7 +37,7 @@ whynet/
   app_live.go              the stability check for the window: StartLive (emits "live-tick" about once a
                            second, "live-ended" requests FinishLive after an hour), FinishLive, CancelLive, MarkLag; Ctrl+Alt+L hotkey;
                            compare with the previous check; LiveView for the window
-  app_health.go            the Windows network health check for the window: CheckHealth (emits "health-step" per area
+  app_health.go            the Windows network health check for the window: CheckHealth / CheckHealthWithTraffic (emit "health-step" per area
                            with its status from the findings so far), FixHealth / UndoHealth (emit "health-fix" per action,
                            then check again); HealthView: findings marked fixed/left after a batch, the next plan
   app_program.go           ListPrograms, RecordApp (app-ready after UAC, app-tick each second, app-checking then app-step),
@@ -154,8 +154,12 @@ whynet/
                            without admin on newer Windows 11)
   internal/health/          the Windows network health check (design: health.md)
     baseline_windows.go    compare current settings with an optional DPAPI-protected reference
-    health.go              Run: ten areas at once (adapter, address, dns, proxy, hosts, tcp, ipv6, mtu, clock, soft), each a
+    health.go              RunWith: ten settings areas plus eight measurements in parallel, each a
                            probe.Step with `health.*` facts; the site check's local step (probe.LocalInfo) for clock, VPN, DPI
+    network.go             bounded workers, shared observations, paths, event and CDN summaries
+    echo.go                paired ICMP rounds and separate IPv4 don't-fragment tests
+    resolve.go             repeated single DNS queries and paired IPv4/IPv6 connections
+    traffic_windows.go     adapter byte counters and optional per-app ETW for one explicit run
     hosts.go               hosts parsing (pin / block / local; overlay networks count as local), pinned names checked per address
                            and name, then `judge` asks public DNS (DoH) before a failed line is called stale: only another
                            site's certificate at the pin plus a working public address; local names are never sent
@@ -192,6 +196,7 @@ whynet/
     combined.go            Windows event correlation and network controls for app recordings
     journal_windows.go     allowlisted Windows event headers and coverage
     series.go              bounded HTTPS HEAD attempts, rotating IPs and measuring each stage
+    cdn.go                 fixed HTTPS samples with a bounded read of the expected content prefix
   internal/report/         the AI report (Markdown) and its file name; Version (a var, settable with -ldflags);
                            live.go: the stability report, link names and hop notes shared with the window;
                            app.go, app_compare.go and steam_artwork.go: app report, comparison and selected image facts
@@ -199,6 +204,7 @@ whynet/
                            tools.go: monitors, events and HTTPS attempts. app_tables.go: timeline and downloads
                            events.go, reference.go: correlated evidence and settings comparison
                            archive.go, archive_view.go: validate and compare saved results
+                           network_health.go, archive_health.go: Windows evidence tables and comparison metrics
                            support.go: plain text and offline HTML for a support request
                            sites.go: the popular sites report (verdict, shared steps, one row per site, raw data of all)
   internal/update/         newest GitHub release (asset whynet.exe + its SHA-256 digest), version compare,
@@ -215,6 +221,8 @@ whynet/
 ```
 
 The [Tools](tools.md) tab uses `frontend/src/tools.mjs` and embedded `rules/tools.yaml`. It shares the one-check lock, language selector and report actions with the other modes. Follow-up buttons prepare a specific check or explicitly request another bounded load test.
+
+The [Windows check](windows-measurements.md) streams completed steps to `frontend/src/health.mjs`. The UI, CLI and Markdown use the same tables. Automatic rechecks do not start a traffic helper.
 
 [Reports](reports.md) uses `frontend/src/reports.mjs`. The report viewer and support preview share table formatting with measured results. Neither imported data nor an old repair plan can enter the current check or execute a command. [App recordings](appcheck.md#steam-library-scrolling-250) and [monitoring](tools.md#optional-observations-250) use a shared, time-bounded event list. The [Windows reference](health.md#working-settings-reference-250) is independent of the undo journal.
 

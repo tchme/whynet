@@ -14,6 +14,71 @@ import (
 	"whynet/rules"
 )
 
+func TestHealthWindowIncludesNewMeasurementsWithoutOfferingNetworkRepairs(t *testing.T) {
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	a, err := NewApp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	areas := a.healthAreas()
+	if len(areas) != 18 {
+		t.Fatal(len(areas))
+	}
+	for i, area := range areas {
+		if area.Name == "" || area.ID != health.Areas[i] || area.Status != "wait" {
+			t.Error(area)
+		}
+	}
+	r := &health.Result{}
+	for _, area := range areas {
+		s := probe.Step{ID: area.ID, Status: "ok", Facts: map[string]string{}}
+		switch area.ID {
+		case "health_ipv6":
+			s.Facts["health.ipv6"] = "none"
+		case "health_path_mtu":
+			s.Facts["health.df_rejected"] = "true"
+		case "health_cdn":
+			s.Status = "warn"
+			s.Facts["health.cdn_standins"] = "1"
+		case "health_dns_series":
+			s.Evidence = map[string]any{"resolvers": []health.DNSRun{{Index: 1, Address: "192.0.2.9", Replies: 1, Attempts: []health.NetAttempt{{State: "ok", MS: 17}}, Worst: 17}}}
+		}
+		r.Steps = append(r.Steps, s)
+	}
+	finds := rules.MatchAll(a.healthRules, r.Facts())
+	h := &healthState{res: r, finds: finds, plan: a.healthPlan(r, finds)}
+	v := a.renderHealth(h)
+	if len(v.Network) != 8 || v.Tone != "warn" || v.Fixable || len(v.Finds) != 1 || v.Finds[0].ID != "health_packet_size" {
+		t.Fatal(v)
+	}
+	for _, act := range h.plan.Actions {
+		if act.ID != "flush_dns" && act.ID != "flush_arp" {
+			t.Fatalf("unrequested repair: %v", act)
+		}
+	}
+	for i, n := range v.Network {
+		if n.ID != health.NetworkAreas[i] || slices.Contains(v.OKAreas, n.Title) {
+			t.Fatal(n, v.OKAreas)
+		}
+	}
+	if slices.Contains(v.OKAreas, a.texts().Steps["health_ipv6"].Name) {
+		t.Error("absent IPv6 marked as tested")
+	}
+	if !strings.Contains(v.Network[2].Tables[0].Rows[0][0], "192.0.2.9") || !strings.Contains(v.Network[2].Summary, "1/1") {
+		t.Fatal(v.Network[2])
+	}
+	if v.Areas[17].Note != a.texts().Health["n_standin"] {
+		t.Fatal(v.Areas[17])
+	}
+	if !a.begin() {
+		t.Fatal("busy")
+	}
+	defer a.end()
+	if _, err := a.CheckHealthWithTraffic(); err == nil {
+		t.Fatal("second check accepted")
+	}
+}
+
 func TestHealthViewAndReportKeepJournalWarningWithPendingFix(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("LocalAppData", dir)

@@ -776,6 +776,7 @@ export namespace main {
 	    head: string;
 	    tone: string;
 	    areas: StepView[];
+	    network?: report.NetworkArea[];
 	    finds: HealthFindingView[];
 	    infos: HealthFindingView[];
 	    ok_areas: string[];
@@ -803,6 +804,7 @@ export namespace main {
 	        this.head = source["head"];
 	        this.tone = source["tone"];
 	        this.areas = this.convertValues(source["areas"], StepView);
+	        this.network = this.convertValues(source["network"], report.NetworkArea);
 	        this.finds = this.convertValues(source["finds"], HealthFindingView);
 	        this.infos = this.convertValues(source["infos"], HealthFindingView);
 	        this.ok_areas = source["ok_areas"];
@@ -1606,6 +1608,44 @@ export namespace report {
 	        this.note = source["note"];
 	        this.columns = source["columns"];
 	        this.rows = this.convertValues(source["rows"], LoadRow);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class NetworkArea {
+	    id: string;
+	    title: string;
+	    status: string;
+	    summary: string;
+	    tables: AppTable[];
+	
+	    static createFrom(source: any = {}) {
+	        return new NetworkArea(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.status = source["status"];
+	        this.summary = source["summary"];
+	        this.tables = this.convertValues(source["tables"], AppTable);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

@@ -41,9 +41,10 @@ type Series struct {
 	WorstMs   int64     `json:"worst_ms"`
 }
 
+var syntheticRange = netip.MustParsePrefix("198.18.0.0/15")
 var nonPublic = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"),
-	netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("192.0.2.0/24"), syntheticRange,
 	netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("203.0.113.0/24"),
 	netip.MustParsePrefix("240.0.0.0/4"), netip.MustParsePrefix("2001:db8::/32"),
 }
@@ -112,6 +113,12 @@ func defaultServer() serverTest {
 func measured(start time.Time) int64 { return max(1, time.Since(start).Milliseconds()) }
 
 func (s serverTest) attempt(parent context.Context, host string, number int, uses map[netip.Addr]int) (a Attempt) {
+	return s.request(parent, host, number, uses, nil)
+}
+
+// Only the built-in Windows health samples supply an asset. All user-entered
+// targets still use HEAD / and never carry a path from the input.
+func (s serverTest) request(parent context.Context, host string, number int, uses map[netip.Addr]int, asset *cdnAsset) (a Attempt) {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(parent, s.limit)
 	defer cancel()
@@ -138,14 +145,21 @@ func (s serverTest) attempt(parent context.Context, host string, number int, use
 	}
 	// Exercise returned addresses evenly while following current DNS answers.
 	var ip netip.Addr
+	standins := 0
 	for _, candidate := range ips {
 		candidate = candidate.Unmap()
+		if syntheticRange.Contains(candidate) {
+			standins++
+		}
 		if publicIP(candidate) && (!ip.IsValid() || uses[candidate] < uses[ip]) {
 			ip = candidate
 		}
 	}
 	if !ip.IsValid() {
 		a.Stage = "unavailable"
+		if asset != nil && standins > 0 && standins == len(ips) {
+			a.Stage = "standin"
+		}
 		return
 	}
 	a.IP = ip.String()
@@ -180,12 +194,20 @@ func (s serverTest) attempt(parent context.Context, host string, number int, use
 	if strings.Contains(name, ":") {
 		name = "[" + name + "]"
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, "https://"+name+"/", nil)
+	method, path := http.MethodHead, "/"
+	if asset != nil {
+		method, path = http.MethodGet, asset.path
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "https://"+name+path, nil)
 	if err != nil {
 		return
 	}
 	req.Close = true
 	req.Header.Set("User-Agent", "WhyNet")
+	if asset != nil {
+		req.Header.Set("Range", "bytes=0-511")
+		req.Header.Set("Accept-Encoding", "identity")
+	}
 	if err = req.Write(c); err != nil {
 		return
 	}
@@ -193,8 +215,12 @@ func (s serverTest) attempt(parent context.Context, host string, number int, use
 	if err != nil {
 		return
 	}
-	resp.Body.Close()
+	defer resp.Body.Close()
 	a.Status = resp.StatusCode
+	if asset != nil {
+		a.Stage, err = asset.check(resp)
+		return
+	}
 	if a.Status >= 200 && a.Status < 400 {
 		a.Stage = "ok"
 	}

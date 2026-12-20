@@ -101,9 +101,13 @@ WhyNet проверяет выход в интернет, поиск адрес�
 
 Если данных мало, WhyNet предложит подходящую проверку и объяснит зачем. Например, после слишком короткой передачи можно отдельно подтвердить повтор теста с лимитом 64 или 256 МиБ. Дополнительный трафик автоматически не запускается.
 
-### Исправления Windows
+### Проверка сети и исправления Windows
 
 WhyNet проверяет адаптер, адрес и маршрут, DNS, прокси, файл `hosts`, TCP, IPv6, MTU, часы и программы, которые могут влиять на соединение. Перед подтверждением виден список изменений. После исправления WhyNet повторяет проверку. Если ты перешёл сюда из результата проверки сайта, можно сразу проверить исходный адрес ещё раз.
+
+В разделе **«Замеры сети»** раскрой любую из восьми строк. За один запуск WhyNet проверит пропуски ответов и скачки пинга до роутера и двух внешних адресов, повторит DNS-запросы, измерит нагрузку на адаптер, прочтёт сетевые события за сутки, отправит пакеты разного размера без фрагментации, сравнит IPv4 и IPv6 и проверит файлы на пяти CDN, включая обложки и иконку Steam.
+
+Поставь галочку **«Показать трафик по программам»** перед запуском, если хочешь увидеть, кто занимал канал во время скачка пинга. Windows запросит права администратора только для этого замера. При отказе останутся общие скорости приёма и отдачи. В сохранённом отчёте программы обозначены номерами.
 
 Когда сеть работает нормально, после проверки нажми **«Запомнить исправное состояние»**. При следующей проверке WhyNet покажет изменения DNS, прокси, VPN, маршрутов, скорости подключения, MTU, TCP и `hosts`. Образец хранится на этом ПК под защитой Windows. Его можно обновить или удалить. Сравнение ничего не меняет в настройках.
 
@@ -126,6 +130,7 @@ WhyNet проверяет адаптер, адрес и маршрут, DNS, п�
 - По умолчанию скрыты внешний IP, имя компьютера и пользователя. В адресах отчёта о сайте скрыты параметры, фрагменты и данные для входа. **Домен и путь остаются видны.** Проверь их перед отправкой. В консоли `-json` выводит данные без маскирования, включая исходный адрес и адреса перенаправлений.
 - Запись HAR разбирается локально. WhyNet использует адреса без параметров, типы запросов, статусы, ошибки и время. Cookies, заголовки и содержимое страниц из HAR не читаются. Скрытый браузер работает без входа и синхронизации. После проверки WhyNet удаляет временный профиль.
 - Телеметрии нет. Во время проверки WhyNet обращается к проверяемым серверам, независимым DNS-серверам (1.1.1.1 и 8.8.8.8) и Cloudflare для определения внешнего IP и провайдера. Независимым DNS-серверам уходят адрес проверяемого сайта и, при проверке Windows, имена из файла `hosts`, по адресам которых отвечает другой сайт. Имена локальной сети не отправляются. При запуске он проверяет обновления на GitHub. Установка требует подтверждения и сверки SHA-256 с релизом.
+- Проверка Windows обращается к [фиксированным контрольным адресам](docs/windows-measurements.md) и запрашивает начало общедоступных файлов Steam, jsDelivr и cdnjs по HTTPS. Запускать Steam не нужно. Содержимое библиотеки и данные учётной записи в этой проверке не используются.
 - При сравнении DNS для картинки WhyNet запрашивает имя её сервера через систему и отдельно по HTTPS у `dns.google`, `cloudflare-dns.com` и `dns.quad9.net`. Для повторной загрузки он выбирает один статический HTTPS-файл без параметров и данных для входа. Cookies и заголовки браузера не передаются. Ссылки из импортированной записи HAR для этого не используются.
 - Если TLS не сработал, WhyNet может запросить корень сайта по HTTP для распознавания страницы блокировки. Встроенная проверка и скрытый браузер останавливают переходы с HTTPS на HTTP. В отдельном окне браузер может отправить адрес по незашифрованному HTTP. Перед каждым запуском этого режима появится предупреждение.
 
@@ -156,10 +161,11 @@ go run ./cmd/whynet-cli -series 10 example.org
 go run ./cmd/whynet-cli -live -for 3m
 go run ./cmd/whynet-cli -load 16
 go run ./cmd/whynet-cli -health
+go run ./cmd/whynet-cli -health -traffic -save
 go run ./cmd/whynet-cli -sites
 ```
 
-Для записи UDP добавь `-udp` после `-app`, для кадров — `-frames` после `-live`. В консоли `-health` только проверяет настройки. Исправления доступны в окне приложения.
+Для записи UDP добавь `-udp` после `-app`, для кадров — `-frames` после `-live`. Команда `-health` проверяет настройки Windows и качество связи. Флаг `-traffic` добавляет разбивку трафика по программам. Исправления доступны в окне приложения.
 
 Заменяй `730` на нужный AppID. Для проверки картинок на серверах Steam добавь `-steam-online` перед именем программы. Команда `-load 16` сразу запускает тест с лимитом в 16 МиБ.
 
@@ -266,9 +272,13 @@ For **Slow download**, start the transfer in the app. Select a second on the cha
 
 When evidence is limited, WhyNet can suggest a [follow-up check](docs/tools.md) and explain why. For example, a short transfer can qualify for a new 64 or 256 MiB budget. Additional traffic requires an explicit action.
 
-### Windows repairs
+### Windows network check and repairs
 
 WhyNet checks the adapter, address and route, DNS, proxy, `hosts` file, TCP, IPv6, MTU, clock and software that may affect the connection. Review the proposed changes before confirming. WhyNet checks again after repairs. If you arrived from a website result, you can retry the original address.
+
+Open any of the eight rows under **Network measurements**. One run checks missed replies and latency spikes at the gateway and two internet addresses, repeats DNS queries, measures adapter traffic, reads the last day of network events, sends unfragmented packets of different sizes, compares IPv4 with IPv6 and samples five CDNs including Steam covers and an icon.
+
+Enable **Show traffic by app** before starting to see which programs were active during a latency spike. Windows asks for administrator access for that run only. Declining still leaves the overall download and upload rates. Saved reports identify programs by rank.
 
 When your connection is working, select **Save working settings** after a check. Future checks compare DNS, proxies, VPNs, routes, link speed, MTU, TCP and `hosts`. You can replace or delete the local Windows-protected reference. Comparing settings leaves them unchanged.
 
@@ -291,6 +301,7 @@ Click **“Save AI report”**, review the preview and save the Markdown file or
 - The public IP, computer name and username are hidden by default. Website reports also mask URL queries, fragments and credentials. **Domains and paths remain visible.** Check them before sharing. CLI `-json` output is unmasked, including the original URL and redirect targets.
 - HAR records are processed locally. WhyNet reads URLs without queries, request types, status codes, errors and timings. It ignores cookies, headers and response bodies in HAR files. The hidden browser uses a temporary profile with sign-in and sync disabled. WhyNet deletes it after the check.
 - There is no telemetry. Checks contact the target servers, independent DNS resolvers (1.1.1.1 and 8.8.8.8) and Cloudflare to identify your public IP and ISP. The DNS resolvers receive the checked site's name and, during the Windows check, names from the `hosts` file whose address answers as a different site. Local network names are never sent. At startup WhyNet checks GitHub for updates. Installation requires your confirmation and a matching release SHA-256 digest.
+- The Windows check uses [fixed control addresses](docs/windows-measurements.md) and requests the first bytes of public files on Steam, jsDelivr and cdnjs over HTTPS. This check runs without Steam and never reads your library or account data.
 - For the image comparison, WhyNet looks up the image hostname through the system resolver and separately over HTTPS at `dns.google`, `cloudflare-dns.com` and `dns.quad9.net`. The retry uses one static HTTPS file without query parameters or embedded credentials. Browser cookies, browser headers and links from imported HAR files are excluded.
 - If TLS fails, WhyNet may request the site root over HTTP to detect an ISP block page. The built-in probe and hidden browser stop HTTPS-to-HTTP redirects. A visible browser can send a URL over unencrypted HTTP. WhyNet warns you before every visible check.
 
@@ -321,12 +332,13 @@ go run ./cmd/whynet-cli -series 10 example.org
 go run ./cmd/whynet-cli -live -for 3m
 go run ./cmd/whynet-cli -load 16
 go run ./cmd/whynet-cli -health
+go run ./cmd/whynet-cli -health -traffic -save
 go run ./cmd/whynet-cli -sites
 ```
 
 Replace `730` with your AppID. To check the files on Steam servers, add `-steam-online` before the program name. Running `-load 16` immediately starts a test with a 16 MiB budget.
 
-Add `-udp` after `-app` for UDP capture or `-frames` after `-live` for frame recording. The `-health` command only checks settings. Repairs are available in the desktop app.
+Add `-udp` after `-app` for UDP capture or `-frames` after `-live` for frame recording. The `-health` command checks Windows settings and connectivity. Add `-traffic` for the per-app breakdown. Repairs are available in the desktop app.
 
 [Architecture](docs/architecture.md) · [Diagnosis catalog](docs/diagnoses.md) · [Known issues](docs/bugs.md) · [MIT license](LICENSE)
 

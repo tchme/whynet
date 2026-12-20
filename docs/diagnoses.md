@@ -105,6 +105,10 @@ The [controlled test](stability.md#latency-under-load-230) uses the embedded `ru
 | `load_close` | Both directions have sufficient data and neither external control increased by 25 ms. The test may have stopped before saturating the link. |
 | `load_partial` | Remaining cases, including conflicting controls, blocked transfers or insufficient duration. |
 
+## Windows network findings
+
+`rules/health.yaml` returns all matching findings. The [network measurement rules](windows-measurements.md#findings) cover short observations in the Windows check. A missing measurement stays inconclusive. Only settings rules with an explicit repair key can contribute a repair.
+
 ## Tool verdicts
 
 The [Tools catalog](tools.md#rules-and-next-checks) describes the `watch_*`, `log_*` and `series_*` families, in rule order, with measurement limits. See `TestToolRules`, `TestMonitorIntervals`, `TestJournalSelection` and `TestHTTPSOnlySeries`.

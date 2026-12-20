@@ -42,7 +42,7 @@ func main() {
 	app := flag.Bool("app", false, "app check: record a running program's TCP connections and check its servers (no name: list programs)")
 	load := flag.Int("load", 0, "latency under load: total test data in MiB (16, 64 or 256), downloads and uploads via speed.cloudflare.com")
 	monitor := flag.Int("monitor", 0, "watch for connection drops for 15, 60 or 180 minutes (Ctrl+C finishes early)")
-	traffic := flag.Bool("traffic", false, "with -monitor: measure per-app TCP and UDP byte totals (asks for admin rights)")
+	traffic := flag.Bool("traffic", false, "with -monitor or -health: measure per-app TCP and UDP byte totals (asks for admin rights)")
 	correlate := flag.Bool("correlate", false, "with -monitor: include Windows network events during this check")
 	events := flag.Int("events", 0, "network events in Windows over the last 1 or 24 hours")
 	series := flag.Int("series", 0, "repeat an HTTPS HEAD request for one public server (10 to 30 attempts)")
@@ -54,7 +54,7 @@ func main() {
 	udp := flag.Bool("udp", false, "with -app: record its UDP too (games, voice); asks for admin rights")
 	frames := flag.Bool("frames", false, "with -live: record the game's frames too (stalls: is it the computer?); asks for admin rights")
 	sites := flag.Bool("sites", false, "popular sites check: is the whole internet down, a part of it, or one site (the list is built in)")
-	windowsHealth := flag.Bool("health", false, "Windows network health: check the PC's network setup (adapter, DNS, proxy, hosts, TCP, clock); checks only, fixing is in the window")
+	windowsHealth := flag.Bool("health", false, "check Windows network settings, ping, loss, DNS, traffic, events, MTU, IPv4/IPv6 and CDN samples (read-only)")
 	dur := flag.Duration("for", 2*time.Minute, "with -live: how long to record (Ctrl+C ends it early); at most 1h. With -app: 30s by default, at most 2m")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, `whynet-cli %s — why doesn't a site open?
@@ -69,7 +69,7 @@ usage: whynet-cli [flags] <site>
        whynet-cli -app -download [-for 30s] <program or PID>
        whynet-cli -app -watch <program or PID>
        whynet-cli -app [-watch|-timeline] -steam-game ID [-steam-online] steam
-       whynet-cli -health
+       whynet-cli -health [-traffic]
        whynet-cli -sites
 
 `, report.Version)
@@ -91,7 +91,8 @@ usage: whynet-cli [flags] <site>
 	case set["series"]:
 		tool = inspect.Options{Kind: "series", Amount: *series, Host: flag.Arg(0)}
 	}
-	if (tool.Kind != "" && !validToolArgs(tool, set, flag.NArg())) || ((set["traffic"] || set["correlate"]) && !set["monitor"]) {
+	if (tool.Kind != "" && !validToolArgs(tool, set, flag.NArg())) || (set["correlate"] && !set["monitor"]) ||
+		(set["traffic"] && !set["monitor"] && (!*windowsHealth || !validHealthArgs(set, flag.NArg()))) {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -113,7 +114,7 @@ usage: whynet-cli [flags] <site>
 	case *sites && flag.NArg() == 0:
 		err = runSites(*asJSON, *save, !*noHide)
 	case *windowsHealth && flag.NArg() == 0:
-		err = runHealth(*asJSON, *save, !*noHide)
+		err = runHealth(*asJSON, *save, !*noHide, *traffic)
 	case *app && flag.NArg() <= 1:
 		d := 30 * time.Second
 		if set["for"] {

@@ -19,6 +19,7 @@ Order of work agreed on 2026-12-16. The app stays on Go + Wails: a Rust rewrite 
 | 13 | 2.3.0 — Intermittent delays | [Two app recordings, selected Steam artwork and background capture](appcheck.md#stage-4-intermittent-delays-230). [Opt-in latency under load](stability.md#latency-under-load-230) with a total traffic budget. |
 | 14 | 2.4.0 — Timing and intermittent failures | [Paired Steam marks and per-app download rates](appcheck.md#stage-5-steam-timeline-and-download-rates-240). [Connection monitoring, recent Windows events, repeated HTTPS checks and contextual next steps](tools.md). |
 | 15 | 2.5.0 — Checking intermittent problems | [Steam scrolling](appcheck.md#steam-library-scrolling-250), [traffic, service monitoring and a shared timeline](tools.md#optional-observations-250), [working settings](health.md#working-settings-reference-250), [report comparison and support requests](reports.md). |
+| 16 | 2.6.0 — Connectivity during the Windows check | [Eight parallel measurements](windows-measurements.md), one combined result, optional per-app traffic and comparable saved reports. |
 
 Stages 1.3.0 through 1.7.0 were development milestones. Version 2.0.0 is the first public release after 1.2.2.
 

@@ -51,18 +51,26 @@ type appLabel struct {
 // One ETW stream is shared with FPS if requested. No endpoints are transferred
 // by this job. Memory is bounded even when many short-lived processes run.
 type Meter struct {
-	mu     sync.Mutex
-	state  string
-	slots  map[int64]rates
-	labels map[uint32]appLabel
-	size   int
-	stop   func() error
-	until  time.Time
-	name   func(uint32, time.Time) string
+	mu         sync.Mutex
+	excludePID uint32
+	state      string
+	slots      map[int64]rates
+	labels     map[uint32]appLabel
+	size       int
+	stop       func() error
+	until      time.Time
+	name       func(uint32, time.Time) string
 }
 
 func NewMeter() *Meter {
 	return &Meter{slots: make(map[int64]rates), labels: make(map[uint32]appLabel), name: probe.ExeAt}
+}
+
+// NewBackgroundMeter excludes the caller's own probes before ranking processes.
+func NewBackgroundMeter(pid uint32) *Meter {
+	m := NewMeter()
+	m.excludePID = pid
+	return m
 }
 
 func (m *Meter) Open(limit time.Duration, frame func(uint32, time.Time)) error {
@@ -119,7 +127,7 @@ func (m *Meter) add(x etw.Traffic, send bool) {
 		m.state = "overflow"
 		return
 	}
-	if x.PID == 0 || x.Bytes == 0 {
+	if x.PID == 0 || x.PID == m.excludePID || x.Bytes == 0 {
 		return
 	}
 	sec := x.Time.Unix()

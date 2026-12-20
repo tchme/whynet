@@ -97,6 +97,13 @@ func serviceTable(t *locales.Texts, s *inspect.ServiceWatch) *AppTable {
 	return v
 }
 
+func megabits(t *locales.Texts, bytesPerSecond int64) string {
+	if bytesPerSecond > 0 && bytesPerSecond < 1250 {
+		return "<" + t.Decimal("0.01")
+	}
+	return t.Decimal(fmt.Sprintf("%.2f", float64(bytesPerSecond)/125000))
+}
+
 // Names are available to the interactive view only. Both report variants
 // and the support letter use no names of unrelated applications.
 func trafficTables(t *locales.Texts, d *live.TrafficSummary, names bool) []*AppTable {
@@ -114,12 +121,6 @@ func trafficTables(t *locales.Texts, d *live.TrafficSummary, names bool) []*AppT
 	if d.Limited {
 		v.Summary = append(v.Summary, w["meter_limit"])
 	}
-	speed := func(n int64) string {
-		if n > 0 && n < 1250 {
-			return "<" + t.Decimal("0.01")
-		}
-		return t.Decimal(fmt.Sprintf("%.2f", float64(n)/125000))
-	}
 	row := func(x live.Transfer) []string {
 		label := "#" + strconv.Itoa(x.Rank)
 		if names {
@@ -129,7 +130,7 @@ func trafficTables(t *locales.Texts, d *live.TrafficSummary, names bool) []*AppT
 			}
 			label += " · " + name
 		}
-		return []string{label, speed(x.Down), speed(x.Up)}
+		return []string{label, megabits(t, x.Down), megabits(t, x.Up)}
 	}
 	for _, a := range d.Average {
 		v.Rows = append(v.Rows, row(a))

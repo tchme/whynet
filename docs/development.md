@@ -38,7 +38,8 @@ go run ./cmd/whynet-cli -monitor 60 -correlate example.org  # add Windows events
 go run ./cmd/whynet-cli -monitor 15 -traffic    # per-program transfer rates (UAC)
 go run ./cmd/whynet-cli -events 24              # last 1 or 24 hours of selected Windows events
 go run ./cmd/whynet-cli -series 10 example.org  # 10 through 30 HTTPS HEAD attempts
-go run ./cmd/whynet-cli -health                 # Windows network health: every finding (checks only)
+go run ./cmd/whynet-cli -health                 # Windows settings and eight network measurements
+go run ./cmd/whynet-cli -health -traffic -save  # optional per-app ETW for one run (UAC), no repairs
 go run ./cmd/whynet-cli -sites [-json] [-save]  # popular sites: 12 built-in sites, one row each, then the overall verdict (Ctrl+C judges what was finished)
 wails dev                                    # app with live reload
 wails build                                  # build/bin/whynet.exe

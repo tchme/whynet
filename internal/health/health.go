@@ -23,8 +23,8 @@ import (
 )
 
 // Areas in the order the screen and the report list them.
-var Areas = []string{"health_adapter", "health_address", "health_dns", "health_proxy", "health_hosts",
-	"health_tcp", "health_ipv6", "health_mtu", "health_clock", "health_soft"}
+var Areas = append([]string{"health_adapter", "health_address", "health_dns", "health_proxy", "health_hosts",
+	"health_tcp", "health_ipv6", "health_mtu", "health_clock", "health_soft"}, NetworkAreas...)
 
 // Result is one health check.
 type Result struct {
@@ -83,6 +83,20 @@ type checker struct {
 
 // Run checks every area at once and calls onStep as each one finishes (from one goroutine at a time).
 func Run(ctx context.Context, m probe.Markers, onStep func(probe.Step)) *Result {
+	return RunWith(ctx, m, Options{}, onStep)
+}
+
+// Options are per check. Never request elevation on an automatic recheck.
+type Options struct{ Traffic bool }
+
+func RunWith(ctx context.Context, m probe.Markers, opt Options, onStep func(probe.Step)) *Result {
+	var meter backgroundMeter
+	if opt.Traffic && ctx.Err() == nil {
+		meter = startMeter(ctx, openMeter)
+		// If cancellation prevents the traffic worker from starting, the
+		// caller still owns the helper. Meter.Close is idempotent.
+		defer meter.Close()
+	}
 	c := &checker{ctx: ctx, m: m, start: time.Now(), errs0: map[uint64]uint64{}}
 	localCh := make(chan probe.Local, 1)
 	go func() {
@@ -103,9 +117,10 @@ func Run(ctx context.Context, m probe.Markers, onStep func(probe.Step)) *Result 
 
 	areas := map[string]func(*probe.Step){
 		"health_adapter": c.adapter, "health_address": c.address, "health_dns": c.dns, "health_proxy": c.proxy,
-		"health_hosts": c.hosts, "health_tcp": c.tcp, "health_ipv6": c.ipv6, "health_mtu": c.mtu,
+		"health_hosts": c.hosts, "health_tcp": c.tcp, "health_mtu": c.mtu,
 		"health_clock": c.clock, "health_soft": c.soft,
 	}
+	maps.Copy(areas, c.networkChecks(networkDefaults(), meter))
 	var mu sync.Mutex
 	done := map[string]probe.Step{}
 	var wg sync.WaitGroup
@@ -660,33 +675,6 @@ func foreignWinsock(paths []string) []string {
 		}
 	}
 	return out
-}
-
-func (c *checker) ipv6(s *probe.Step) {
-	if c.adErr != nil {
-		s.Status = "error"
-		return
-	}
-	m := c.main()
-	if m == nil || !m.IPv6Global {
-		s.Facts["health.ipv6"] = "none"
-		return
-	}
-	// A global address but no way out: programs that try IPv6 first wait before falling back.
-	ctx, cancel := context.WithTimeout(c.ctx, 4*time.Second)
-	defer cancel()
-	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp6", "[2606:4700:4700::1111]:443")
-	if err != nil {
-		if c.ctx.Err() != nil {
-			s.Status = "skip"
-			return
-		}
-		s.Facts["health.ipv6"] = "broken"
-		s.Evidence["error"] = err.Error()
-		return
-	}
-	conn.Close()
-	s.Facts["health.ipv6"] = "ok"
 }
 
 func (c *checker) mtu(s *probe.Step) {
