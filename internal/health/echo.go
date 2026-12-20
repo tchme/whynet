@@ -150,7 +150,7 @@ func (d *EchoSeries) lossStep(s *probe.Step) {
 	f["health.echo_local"] = strconv.FormatBool(d.SubMS)
 	f["health.echo_vpn"] = strconv.FormatBool(d.VPN)
 	f["health.paired_misses"] = strconv.Itoa(d.PairedMisses)
-	f["health.echo_both"] = strconv.FormatBool(d.PairedMisses > 0 && d.Peers[1].Replies > 0 && d.Peers[2].Replies > 0)
+	f["health.echo_both"] = strconv.FormatBool(!d.SubMS && d.PairedMisses > 0 && d.Peers[1].Replies > 0 && d.Peers[2].Replies > 0)
 	anyMixed := false
 	for _, p := range d.Peers {
 		f["health."+p.ID+"_sent"] = strconv.Itoa(p.Sent)
@@ -158,7 +158,7 @@ func (d *EchoSeries) lossStep(s *probe.Step) {
 		if p.Sent != echoRounds || p.Replies == 0 {
 			s.Status = "warn"
 		}
-		if p.Sent >= 5 && p.Replies > 0 && p.Missed > 0 {
+		if d.Usable(p) && p.Sent >= 5 && p.Replies > 0 && p.Missed > 0 {
 			anyMixed = true
 		}
 	}
@@ -168,6 +168,9 @@ func (d *EchoSeries) lossStep(s *probe.Step) {
 	}
 }
 
+// Usable excludes suspiciously fast external echoes from summaries and
+// correlations. Keep the samples and the independent gateway measurement.
+func (d *EchoSeries) Usable(p EchoPeer) bool { return !d.SubMS || p.ID == "gateway" }
 func (d *EchoSeries) pingStep(s *probe.Step) {
 	f := s.Facts
 	f["health.paired_spikes"] = strconv.Itoa(d.PairedSpikes)
@@ -178,7 +181,9 @@ func (d *EchoSeries) pingStep(s *probe.Step) {
 		if p.Sent != echoRounds {
 			s.Status = "warn"
 		}
-		count += p.Spikes
+		if d.Usable(p) {
+			count += p.Spikes
+		}
 		if p.Replies >= 5 {
 			f["health."+p.ID+"_median_ms"] = strconv.FormatInt((p.Median+500)/1000, 10)
 			f["health."+p.ID+"_max_ms"] = strconv.FormatInt((p.Worst+500)/1000, 10)
@@ -190,14 +195,14 @@ func (d *EchoSeries) pingStep(s *probe.Step) {
 		s.Status = "warn"
 	}
 	f["health.ping_spikes"] = strconv.Itoa(count)
-	f["health.ping_varied"] = strconv.FormatBool(count > 0 && !d.SubMS)
+	f["health.ping_varied"] = strconv.FormatBool(count > 0)
 }
 
 func (d *EchoSeries) trafficPoints() []live.TrafficPoint {
 	var out []live.TrafficPoint
 	for i, at := range d.Times {
 		for _, p := range d.Peers {
-			if i < len(p.Points) && (p.Points[i].Spike || (p.Replies > 0 && p.Points[i].missed())) {
+			if d.Usable(p) && i < len(p.Points) && (p.Points[i].Spike || (p.Replies > 0 && p.Points[i].missed())) {
 				out = append(out, live.TrafficPoint{At: at, Kind: "spike"})
 				break
 			}
@@ -237,11 +242,6 @@ func pathMTU(ctx context.Context, env networkEnv, p pathInfo, s *probe.Step) {
 	mtu := 0
 	if p.adapter != nil {
 		mtu = int(p.adapter.MTU)
-		if env.mtu != nil {
-			if n, ok := env.mtu(p.adapter.LUID); ok && n > 28 {
-				mtu = int(n)
-			}
-		}
 	}
 	sizes := packetSizes(mtu)
 	target := sizes[len(sizes)-1]

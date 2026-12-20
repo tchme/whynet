@@ -104,19 +104,7 @@ func runTool(o inspect.Options, asJSON, save, hide bool, extra inspect.Extras) e
 		fmt.Println(view.Note)
 		for _, table := range view.Tables {
 			fmt.Println()
-			fmt.Println(table.Title)
-			for _, line := range table.Summary {
-				fmt.Println(line)
-			}
-			if len(table.Rows) > 0 {
-				fmt.Println(strings.Join(table.Columns, " | "))
-				for _, row := range table.Rows {
-					fmt.Println(strings.Join(row, " | "))
-				}
-			}
-			if table.Note != "" {
-				fmt.Println(table.Note)
-			}
+			writeAppTable(os.Stdout, table, "")
 		}
 	}
 	if save {

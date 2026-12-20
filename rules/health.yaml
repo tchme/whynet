@@ -206,7 +206,7 @@
   confidence: high
   kind: info
   area: health_loss
-  when: {health.echo_local: false, health.echo_both: false, health.echo_mixed: true}
+  when: {health.echo_both: false, health.echo_mixed: true}
 
 - id: health_ping_varied
   confidence: high

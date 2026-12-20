@@ -68,6 +68,22 @@ func TestAssetContentAndLimits(t *testing.T) {
 	if count.Load() != 8 {
 		t.Fatal(count.Load())
 	}
+	// A failed first path may still leave a usable image. The second lookup
+	// contains another IPv6 address before the working IPv4 address.
+	dial := s.dial
+	s.dial = func(ctx context.Context, n, h string) (net.Conn, error) {
+		if strings.HasPrefix(h, "[") {
+			return nil, errors.New("no IPv6 route")
+		}
+		return dial(ctx, n, h)
+	}
+	s.lookup = func(context.Context, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("2606:4700:4700::1111"), netip.MustParseAddr("2606:4700:4700::1001"), netip.MustParseAddr("1.1.1.1")}, nil
+	}
+	result := s.tryAsset(t.Context(), cdnAsset{"example.com", "/cover", "cover"})
+	if len(result.Attempts) != 2 || result.Attempts[0].Stage != "tcp" || result.Attempts[1].Stage != "ok" || result.Attempts[1].Status != 206 || count.Load() != 9 {
+		t.Fatal(result)
+	}
 }
 
 func TestAssetRetryAndDeadline(t *testing.T) {
@@ -101,6 +117,32 @@ func TestAssetRetryAndDeadline(t *testing.T) {
 	for i, x := range rows {
 		if x.Host != samples[i].host || len(x.Attempts) != 0 {
 			t.Fatal(x)
+		}
+	}
+}
+
+func TestAssetRetryChangesFamily(t *testing.T) {
+	v6, v6b, v4, v4b := netip.MustParseAddr("2606:4700:4700::1111"), netip.MustParseAddr("2606:4700:4700::1001"), netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("1.0.0.1")
+	for _, tc := range []struct {
+		initial, fresh []netip.Addr
+		want           netip.Addr
+	}{
+		{[]netip.Addr{v6, v6b, v4}, []netip.Addr{v6b, v4}, v4},
+		{[]netip.Addr{v4, v4b, v6}, []netip.Addr{v4b, v6}, v6},
+		{[]netip.Addr{v6, v4}, []netip.Addr{v6, v6b}, v6b},
+		{[]netip.Addr{v4, v6}, []netip.Addr{netip.IPv6Loopback(), v4b}, v4b},
+	} {
+		lookups := 0
+		s := serverTest{limit: time.Second, lookup: func(context.Context, string) ([]netip.Addr, error) {
+			lookups++
+			if lookups == 1 {
+				return tc.initial, nil
+			}
+			return tc.fresh, nil
+		}, dial: func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("unavailable") }}
+		row := s.tryAsset(t.Context(), samples[0])
+		if lookups != 2 || len(row.Attempts) != 2 || row.Attempts[0].IP != tc.initial[0].String() || row.Attempts[1].IP != tc.want.String() {
+			t.Error(row)
 		}
 	}
 }

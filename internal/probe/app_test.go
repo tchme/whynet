@@ -162,6 +162,7 @@ func TestRecorder(t *testing.T) {
 		return tcpRow{PID: 7, State: state, Local: ap(local), Remote: ap(remote)}
 	}
 	r := newRecorder()
+	r.add(t0, nil, me) // these connections appeared after the initial snapshot
 	// 0 ms: a connection that gets reset, one closed by a handshake, one waiting for an answer,
 	// one to the home network, one of another program.
 	r.add(at(0), []tcpRow{
@@ -252,6 +253,38 @@ func TestFindProgram(t *testing.T) {
 			t.Errorf("%s: found %+v", c.target, *p)
 		case c.exe != "" && (p == nil || p.Exe != c.exe || len(p.PIDs) != c.pids):
 			t.Errorf("%s: got %+v, want %s with %d processes", c.target, p, c.exe, c.pids)
+		}
+	}
+}
+
+func TestRecorderFirstSnapshotMatchesWatch(t *testing.T) {
+	start := time.Unix(500, 0)
+	me := map[uint32]bool{7: true}
+	row := tcpRow{PID: 7, State: tcpEstab, Local: netip.MustParseAddrPort("192.168.1.5:53111"), Remote: netip.MustParseAddrPort("203.0.113.7:443")}
+	for _, initial := range []bool{true, false} {
+		r := newRecorder()
+		var ring watchTCP
+		if !initial {
+			r.add(start, nil, me)
+			ring.add(start, start, nil, me, false)
+		}
+		at := start.Add(time.Second)
+		r.add(at, []tcpRow{row}, me)
+		ring.add(start, at, []tcpRow{row}, me, false)
+		at = at.Add(250 * time.Millisecond)
+		r.add(at, nil, me)
+		ring.add(start, at, nil, me, false)
+		normal := r.result(at)
+		watch, _, _ := ring.result(start, at)
+		for _, list := range [][]*AppServer{normal, watch} {
+			if len(list) != 1 {
+				t.Fatal(list)
+			}
+			s := list[0]
+			s.Result = "open"
+			if s.Blocked() == initial || (s.Cut == 0) != initial || len(s.CutAtS) != s.Cut {
+				t.Errorf("already established=%t, got %+v", initial, s)
+			}
 		}
 	}
 }

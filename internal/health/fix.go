@@ -74,12 +74,9 @@ func MakePlan(res *Result, fixes []string) Plan {
 				add(Action{ID: "hosts_comment", Lines: lines}, &Action{ID: "hosts_uncomment", Lines: lines})
 			}
 		case "dns_auto":
-			if d, ok := res.Evidence("health_dns", "dns_fix").(map[string]any); ok {
-				name, _ := d["adapter"].(string)
-				idx, _ := d["index"].(uint32)
-				manual, _ := d["manual"].([]string)
-				add(Action{ID: "dns_source", Adapter: name, Index: idx, Value: "dhcp"},
-					&Action{ID: "dns_source", Adapter: name, Index: idx, Value: "static", Values: manual})
+			if d, ok := res.Evidence("health_dns", "dns_fix").(dnsFix); ok && f["health.dns_manual_dead"] == "true" {
+				add(Action{ID: "dns_source", Adapter: d.Adapter, Index: d.Index, Value: "dhcp"},
+					&Action{ID: "dns_source", Adapter: d.Adapter, Index: d.Index, Value: "static", Values: d.Manual})
 			}
 		case "dnscache_start":
 			add(Action{ID: "service_start", Value: "Dnscache"}, nil) // stopping DNS again helps nobody

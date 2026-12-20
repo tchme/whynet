@@ -67,9 +67,22 @@ func systemEcho(ip netip.Addr, ttl int, timeout time.Duration) (r Reply, ok bool
 	if ttl > 0 {
 		opts = &ipOptionInformation{TTL: uint8(min(ttl, 255))}
 	}
+	start := time.Now()
 	r, status, _, err := sendEcho(ip, echoPayload, opts, timeout)
-	if err != nil || !r.From.IsValid() {
+	if err != nil {
 		return r, false, err
+	}
+	return echoReply(r, status, time.Since(start), timeout)
+}
+
+func echoReply(r Reply, status uint32, elapsed, timeout time.Duration) (Reply, bool, error) {
+	// Windows may report a timeout early, with no source address. The
+	// monitor counts errors as unknown and a full wait as a missing reply.
+	if status == ipReqTimedOut && echoTimeout(elapsed, timeout) == "early" {
+		return r, false, errors.New("IcmpSendEcho returned before the timeout window")
+	}
+	if !r.From.IsValid() {
+		return r, false, nil
 	}
 	switch status {
 	case ipSuccess:

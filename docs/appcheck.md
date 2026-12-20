@@ -62,6 +62,8 @@ A list of running programs: those with a visible window and those with TCP conne
 
 While recording, the screen shows the servers as they appear. Every 250 ms whynet reads the TCP table (`GetExtendedTcpTable`, `TCP_TABLE_OWNER_PID_ALL`, IPv4 and IPv6) and keeps, per remote address and port: when first and last seen, how many separate connections, the states seen, whether a connection stayed in `SYN_SENT` (sent, no answer) for more than 3 s, how many connections were cut within 2 s of being established, the longest one. Loopback and LAN addresses are dropped; fake-ip addresses are marked. Recording ends with "Готово" (5 s at least) or after 2 min.
 
+An established socket in the first usable TCP table has an unknown start time. Both foreground and background recordings exclude it from the two-second cutoff. Connections that appear later, including a handshake seen in progress in the first table, remain eligible.
+
 Short connections can fall between two reads; that is fine: whynet checks every server it saw at least once itself, and blocked connects wait long in `SYN_SENT`.
 
 ### 3. Name and owner

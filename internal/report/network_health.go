@@ -25,6 +25,7 @@ type NetworkArea struct {
 // local must be false for a saved report, including unmasked reports.
 func HealthNetwork(res *health.Result, finds []rules.Rule, t *locales.Texts, local bool) []NetworkArea {
 	var out []NetworkArea
+	facts := res.Facts()
 	for _, s := range res.Steps {
 		if !slices.Contains(health.NetworkAreas, s.ID) {
 			continue
@@ -85,6 +86,15 @@ func HealthNetwork(res *health.Result, finds []rules.Rule, t *locales.Texts, loc
 		if a.Summary == "" {
 			a.Summary = t.Health["n_no_data"]
 		}
+		switch s.ID {
+		case "health_loss", "health_ping", "health_path_mtu", "health_traffic":
+			if name := facts["health.mtu_adapter"]; local && name != "" {
+				v.Summary = append(v.Summary, locales.Fill(t.Health["n_adapter_source"], map[string]string{"adapter": name}))
+			}
+			if facts["health.adapter_fallback"] == "true" {
+				v.Note += " " + t.Health["n_adapter_fallback"]
+			}
+		}
 		v.Summary = append([]string{a.Summary}, v.Summary...)
 		if issue := HealthAreaIssue(t, s); issue != "" {
 			v.Summary = append(v.Summary, issue)
@@ -121,7 +131,6 @@ func echoLoss(t *locales.Texts, d *health.EchoSeries, v *AppTable) string {
 		}
 		v.Rows = append(v.Rows, []string{t.Tools[p.ID], ratio(p.Replies, p.Sent), missed, strconv.Itoa(p.Unknown)})
 	}
-	v.Summary = append(v.Summary, locales.Fill(h["n_pair"], map[string]string{"n": strconv.Itoa(d.PairedMisses)}))
 	misses := func(p health.EchoPeer) string {
 		if p.Sent > 0 && p.Replies == 0 {
 			return h["n_silent"]
@@ -129,6 +138,13 @@ func echoLoss(t *locales.Texts, d *health.EchoSeries, v *AppTable) string {
 		return ratio(p.Missed, p.Sent)
 	}
 	g, x, y := d.Peers[0], d.Peers[1], d.Peers[2]
+	if d.SubMS {
+		if g.Sent == 0 {
+			return ""
+		}
+		return locales.Fill(h["n_loss_gateway"], map[string]string{"router": misses(g)})
+	}
+	v.Summary = append(v.Summary, locales.Fill(h["n_pair"], map[string]string{"n": strconv.Itoa(d.PairedMisses)}))
 	ext := misses(x) + " · " + misses(y)
 	if x.Replies > 0 && y.Replies > 0 {
 		ext = ratio(x.Missed+y.Missed, x.Sent+y.Sent)
@@ -158,9 +174,11 @@ func (a *NetworkArea) ping(t *locales.Texts, d *health.EchoSeries, v *AppTable) 
 		m, w, n := "—", "—", "—"
 		if p.Replies >= 5 {
 			m, w, n = delay(p.Median), delay(p.Worst), strconv.Itoa(p.Spikes)
-			worst = max(worst, p.Worst)
-			spikes += p.Spikes
-			valid = true
+			if d.Usable(p) {
+				worst = max(worst, p.Worst)
+				spikes += p.Spikes
+				valid = true
+			}
 		}
 		v.Rows = append(v.Rows, []string{name, m, w, n})
 	}
@@ -185,10 +203,15 @@ func (a *NetworkArea) ping(t *locales.Texts, d *health.EchoSeries, v *AppTable) 
 	if len(rounds.Rows) > 0 {
 		a.Tables = append(a.Tables, rounds)
 	}
-	if !valid || d.SubMS {
+	if !valid {
 		return ""
 	}
-	return locales.Fill(h["n_ping"], map[string]string{"n": strconv.Itoa(spikes), "max": delay(worst)})
+	summary := locales.Fill(h["n_ping"], map[string]string{"n": strconv.Itoa(spikes), "max": delay(worst)})
+	if d.SubMS {
+		return t.Tools["gateway"] + " · " + summary
+	}
+	v.Summary = append(v.Summary, locales.Fill(h["n_pair_spikes"], map[string]string{"n": strconv.Itoa(d.PairedSpikes)}))
+	return summary
 }
 
 func netAttempt(t *locales.Texts, a health.NetAttempt) string {

@@ -1,4 +1,4 @@
-# Windows network measurements (2.6.0)
+# Windows network measurements (2.6.1)
 
 **Check Windows** and `whynet-cli -health` run ten [settings checks](health.md) and eight measurements together. The window shows one overall result followed by expandable measurements. Each row, including a failed or incomplete one, has its own entry in the report. Use the longer [stability check](stability.md) or [monitor](tools.md) to investigate a problem that did not occur during the sample.
 
@@ -6,7 +6,9 @@
 
 `health.RunWith` starts the measurements alongside the existing adapter counter window of eight seconds. Results return in display order. Progress emits each completed step and can revise its status when a later fact affects a rule. The app allows one minute for the full check. The new steps have independent limits of eight seconds for events, address families and CDNs, or twelve seconds for the longer series. A worker publishes a complete result once. Cancellation, panic or a late return cannot overwrite another result.
 
-Loss, latency and optional per-app correlation share one echo series. The earlier IPv6 settings check and the family comparison share the same six possible TCP connects. The default route to 1.1.1.1 selects the physical adapter when possible, with a physical adapter with a gateway as the fallback. A VPN on the route can alter the measurements. The router and the interface counters refer to the selected physical adapter.
+Loss, latency and optional per-app correlation share one echo series. The earlier IPv6 settings check and the family comparison share the same six possible TCP connects. WhyNet selects a physical adapter once using the route to 1.1.1.1. Link speed, Wi-Fi readings, error and traffic counters, gateway, IPv4 MTU and the reference snapshot use that selection. When the route uses a VPN or cannot be read, WhyNet prefers a physical adapter with a gateway. The window and CLI identify the adapter and flag an uncertain external route. DNS and address checks still cover all active physical adapters.
+
+The DNS settings check and the five-query series start together. A repair can appear only after both finish. Each manual IPv4 address must appear among that adapter's effective servers, fail the settings probe and time out in all five samples. An omitted address, a failed measurement or a DNS error reply cannot qualify. Contradictory replies stay visible as an incomplete check. A separate query must confirm a different, working DHCP resolver on the same adapter. A link-local IPv6 resolver includes its IPv6 interface index in both deduplication and queries.
 
 | Step | Measurement | Interpretation |
 | --- | --- | --- |
@@ -33,7 +35,7 @@ Only a TCP connection is made for each pair. The repeated DNS check uses the PC'
 
 The CDN list is in `internal/inspect/cdn.go`. The Steam cover for app 440 is requested from `shared.fastly.steamstatic.com` and `shared.akamai.steamstatic.com`. A public icon for app 730 comes from `cdn.cloudflare.steamstatic.com`. The reference script is the minified jQuery 3.7.1 file at `cdn.jsdelivr.net` and `cdnjs.cloudflare.com`. The IDs and paths are fixed for every user. No Steam account, library access, installed client, cookies, redirect following or script execution is involved.
 
-Each HTTPS attempt uses a public address returned by the system resolver, verified TLS for the original host, a three-second budget and a range request for bytes 0–511. A valid sample requires HTTP 200 or 206, the expected media type and a matching prefix in the first 32 bytes. Partial content must start at zero. The response reader is capped at 16 KiB including headers. A connection failure can trigger one retry, preferring a different returned address. An HTTP response, including a redirect, denial or rate limit, ends the sample. Unexpected content and non-public answers stay inconclusive. An answer consisting solely of `198.18.0.0/15` addresses is shown as a synthetic address with no direct request. No response body goes in the report.
+Each HTTPS attempt uses a public address returned by the system resolver, verified TLS for the original host, a three-second budget and a range request for bytes 0–511. A valid sample requires HTTP 200 or 206, the expected media type and a matching prefix in the first 32 bytes. Partial content must start at zero. The response reader is capped at 16 KiB including headers. After a network failure the single retry uses a fresh DNS lookup. It prefers a public address in the other IP family and otherwise tries a different address when possible. An HTTP response, including a redirect, denial or rate limit, ends the sample. Unexpected content and non-public answers stay inconclusive. An answer consisting solely of `198.18.0.0/15` addresses is shown as a synthetic address with no direct request. No response body goes in the report.
 
 The adapter measurement uses [Windows interface counters](https://learn.microsoft.com/en-us/windows/win32/api/netioapi/ns-netioapi-mib_if_row2) without elevation and includes the check's own traffic. **Show traffic by app** or `-health -traffic` asks once for the existing ETW helper before sampling. The setup wait is bounded to 25 seconds. The helper has its own 30-second limit. A late helper is stopped. Declining still runs the ordinary measurements. The per-app breakdown excludes WhyNet's PID, omits partial seconds, and groups TCP and UDP by application. It can show the busiest programs at the peak or during a missed reply or spike. Coincidence alone does not establish a cause.
 
@@ -47,7 +49,7 @@ Automatic checks after repairs or undo, checks launched from a site result, and 
 | --- | --- |
 | `health_echo_local` | Both external medians are below 1 ms with at least five replies each. |
 | `health_loss_pair` | Both peers missed the same round and each also answered. Local-looking series are excluded. |
-| `health_loss_single` | A peer answered intermittently over at least five measured samples, without a paired or local finding. |
+| `health_loss_single` | A peer answered intermittently over at least five measured samples without a paired miss. If both external medians are below 1 ms, only the gateway contributes to the loss and spike summaries and traffic correlations. |
 | `health_ping_varied` | At least one spike in an interpretable series. |
 | `health_dns_mixed` | A complete series for one server contains both replies and failed lookups. |
 | `health_link_busy` | At least two valid readings reached 80% of the negotiated link rate in either direction. |

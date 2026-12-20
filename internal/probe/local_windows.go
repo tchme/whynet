@@ -51,6 +51,7 @@ func localInfo(ctx context.Context, host string, m Markers) Local {
 	ads, err := Adapters()
 	note("adapters", err)
 	l.Evidence["adapters"] = ads
+	l.maskAdapters(ads)
 	l.Facts["local.vpn"] = "false"
 	for _, a := range ads {
 		if m.IsVPN(a) {
@@ -203,9 +204,25 @@ func Adapters() ([]Adapter, error) {
 			ad.Gateways = append(ad.Gateways, g.Address.IP().String())
 		}
 		for d := a.FirstDnsServerAddress; d != nil; d = d.Next {
-			ad.DNS = append(ad.DNS, d.Address.IP().String())
+			if address := dnsAddress(d.Address.IP(), a.Ipv6IfIndex); address != "" {
+				ad.DNS = append(ad.DNS, address)
+			}
 		}
 		out = append(out, ad)
 	}
 	return out, nil
+}
+
+// A link-local DNS server is unique only within its IPv6 interface.
+func dnsAddress(ip net.IP, index uint32) string {
+	if ip == nil {
+		return ""
+	}
+	if ip.To4() == nil && ip.IsLinkLocalUnicast() {
+		if index == 0 {
+			return ""
+		}
+		return ip.String() + "%" + strconv.FormatUint(uint64(index), 10)
+	}
+	return ip.String()
 }

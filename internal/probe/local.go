@@ -49,6 +49,19 @@ func maskIP(ip string) string {
 	return "[hidden-ip]"
 }
 
+// The externally observed IP can be unavailable or belong to a VPN.
+// Protect public addresses assigned to this PC independently of that lookup.
+func (l *Local) maskAdapters(ads []Adapter) {
+	for _, a := range ads {
+		for _, raw := range a.IPv4 {
+			ip, err := netip.ParseAddr(raw)
+			if err == nil && ip.Is4() && ip.IsGlobalUnicast() && !ip.IsPrivate() && !cgnat.Contains(ip) {
+				l.Mask[raw] = maskIP(raw)
+			}
+		}
+	}
+}
+
 // publicInfo asks Cloudflare who we look like from outside, then the AS name via Team Cymru over DoH.
 // It also returns the server's clock for the skew check.
 func publicInfo(ctx context.Context) (info map[string]string, date time.Time, err error) {

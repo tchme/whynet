@@ -19,6 +19,7 @@ import (
 	"whynet/internal/inspect"
 	"whynet/internal/live"
 	"whynet/internal/probe"
+	"whynet/rules"
 )
 
 func netStep(id string) *probe.Step {
@@ -113,7 +114,7 @@ func TestMeasurePacketSizesAndExplicitRefusal(t *testing.T) {
 		{"silent", "false", "warn", ""},
 	} {
 		t.Run(test.state, func(t *testing.T) {
-			env := networkEnv{interval: time.Millisecond, mtu: func(luid uint64) (uint32, bool) { return 1450, luid == 5 }}
+			env := networkEnv{interval: time.Millisecond}
 			env.echo = func(_ netip.Addr, n int, df bool, wait time.Duration) (time.Duration, string) {
 				if n > 1450 || !df || wait != 1500*time.Millisecond {
 					t.Errorf("n %d df %t wait %v", n, df, wait)
@@ -130,7 +131,7 @@ func TestMeasurePacketSizesAndExplicitRefusal(t *testing.T) {
 				}
 			}
 			s := netStep("health_path_mtu")
-			pathMTU(t.Context(), env, pathInfo{adapter: &probe.Adapter{LUID: 5, MTU: 1500}, vpn: true}, s)
+			pathMTU(t.Context(), env, pathInfo{adapter: &probe.Adapter{MTU: 1450}, vpn: true}, s)
 			f := s.Facts
 			if s.Status != test.status || f["health.df_max"] != "1450" || f["health.df_vpn"] != "true" || f["health.df_rejected"] != test.reason || f["health.df_ru"] != test.largest || f["health.df_world"] != test.largest {
 				t.Fatal(s.Status, f)
@@ -199,6 +200,135 @@ func TestDNSAttemptOneQuestionAndMatchedResponse(t *testing.T) {
 				t.Fatalf("got %s want %s: %v", got, want, err)
 			}
 		})
+	}
+}
+
+func TestDNSRepairRequiresEveryAddressAndWorkingDHCP(t *testing.T) {
+	rs, err := rules.LoadHealth()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const first, second, automatic = "192.0.2.53", "192.0.2.54", "192.0.2.1"
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"both silent", true}, {"absent", false}, {"one missing", false}, {"different interface", false},
+		{"different name", false}, {"not manual", false}, {"normal reply", false}, {"other interface replied", false},
+		{"five replies", false}, {"one reply", false}, {"refused", false}, {"unknown", false}, {"incomplete", false},
+		{"over series limit", false}, {"series failed", false}, {"DHCP failed", false}, {"same DHCP", false}, {"check failed", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			candidate := dnsFix{Adapter: "Wired", Index: 17, Manual: []string{first, second}, DHCP: []string{automatic}}
+			var servers []dnsServer
+			for _, ip := range candidate.Manual {
+				servers = append(servers, dnsServer{Adapter: candidate.Adapter, index: 17, Server: ip, Manual: true, Error: "timeout"})
+			}
+			series := netStep("health_dns_series")
+			env := networkEnv{dns: func(_ context.Context, ip string) string {
+				if ip == second {
+					switch tc.name {
+					case "five replies":
+						return "ok"
+					case "refused", "unknown":
+						return tc.name
+					}
+				}
+				return "timeout"
+			}}
+			dnsSeries(t.Context(), env, []probe.Adapter{{DNS: candidate.Manual}}, series)
+			runs := series.Evidence["resolvers"].([]DNSRun)
+			s := netStep("health_dns")
+			switch tc.name {
+			case "absent":
+				servers = []dnsServer{{Server: automatic, Adapter: candidate.Adapter, index: 17, Ms: 2}}
+			case "one missing":
+				servers = servers[:1]
+			case "different interface":
+				servers[1].index++
+			case "different name":
+				servers[1].Adapter = "other"
+			case "not manual":
+				servers[1].Manual = false
+			case "normal reply":
+				servers[1].Error = ""
+				servers[1].Ms = 3
+			case "other interface replied":
+				servers = append(servers, dnsServer{Server: second, Adapter: "other", index: 3, Ms: 3})
+			case "one reply":
+				runs[1].Attempts[0].State = "ok"
+				runs[1].Timeouts--
+				runs[1].Replies++
+			case "incomplete":
+				runs[1].Attempts = runs[1].Attempts[:dnsRounds-1]
+				runs[1].Timeouts--
+			case "over series limit":
+				runs = runs[:1]
+			case "series failed":
+				runs = nil
+			case "same DHCP":
+				candidate.DHCP = []string{first}
+			case "check failed":
+				s.Status = "error"
+			}
+			series.Evidence["resolvers"] = runs
+			finishDNS(s, servers, []dnsFix{candidate}, runs, func(ip string) bool { return tc.name != "DHCP failed" && (ip == automatic || tc.name == "same DHCP") })
+			res := &Result{Steps: []probe.Step{*s, *series}}
+			var fixes []string
+			for _, f := range rules.MatchAll(rs, res.Facts()) {
+				if f.Fix != "" {
+					fixes = append(fixes, f.Fix)
+				}
+				if tc.name == "five replies" && f.ID == "health_dns_dead" {
+					t.Fatal("contradictory samples reported as definitely dead")
+				}
+			}
+			if tc.name == "five replies" && (s.Facts["health.dns_conflict"] != "true" || s.Status != "warn") {
+				t.Error(s)
+			}
+			if (s.Evidence["dns_fix"] != nil) != tc.want || slices.Contains(fixes, "dns_auto") != tc.want {
+				t.Fatal(s, fixes)
+			}
+			// Even a stale requested fix ID must not create an unsupported action.
+			plan := MakePlan(res, []string{"dns_auto"})
+			i := slices.IndexFunc(plan.Actions, func(a Action) bool { return a.ID == "dns_source" })
+			if (i >= 0) != tc.want {
+				t.Fatal(plan)
+			}
+			if i >= 0 && (plan.Actions[i].Value != "dhcp" || plan.Actions[i].Index != 17 || plan.Undo[i] == nil || plan.Undo[i].Value != "static" || !slices.Equal(plan.Undo[i].Values, candidate.Manual)) {
+				t.Fatal(plan)
+			}
+		})
+	}
+}
+
+func TestLinkLocalDNSKeepsInterfaceInQueries(t *testing.T) {
+	ads := []probe.Adapter{{DNS: []string{"fe80::1%12", "fe80::1%12", "2001:db8::1"}}, {DNS: []string{"fe80::1%14", "2001:db8::1"}}}
+	env := networkEnv{dns: func(_ context.Context, server string) string {
+		if !slices.Contains([]string{"fe80::1%12", "fe80::1%14", "2001:db8::1"}, server) {
+			t.Error("wrong target", server)
+		}
+		return "ok"
+	}}
+	s := netStep("health_dns_series")
+	dnsSeries(t.Context(), env, ads, s)
+	if s.Facts["health.dns_series_servers"] != "3" || s.Facts["health.dns_series_ok"] != "15" {
+		t.Fatal(s)
+	}
+}
+
+func TestAdapterErrorsExcludeReset(t *testing.T) {
+	for _, tc := range []struct {
+		start, end             uint64
+		status, delta, growing string
+	}{
+		{7, 0, "warn", "", ""}, {7, 7, "ok", "0", "false"}, {7, 16, "ok", "9", "false"}, {7, 17, "ok", "10", "true"},
+	} {
+		s := netStep("health_adapter")
+		adapterErrors(s, tc.start, tc.end)
+		if s.Status != tc.status || s.Facts["health.errors_new"] != tc.delta || s.Facts["health.errors_growing"] != tc.growing || s.Evidence["errors_total"] != tc.end {
+			t.Errorf("%d -> %d: %v", tc.start, tc.end, s)
+		}
 	}
 }
 
@@ -303,18 +433,47 @@ func TestIPFamilyComparisonControls(t *testing.T) {
 	}
 }
 
+func TestPathFallbackDoesNotPretendToKnowTheRoute(t *testing.T) {
+	c := checker{ctx: t.Context(), adapters: []probe.Adapter{
+		{Index: 1, Name: "First"}, {Index: 2, Name: "Wired", MTU: 1500, Gateways: []string{"192.0.2.1"}},
+	}}
+	for _, mode := range []string{"error", "panic", "absent", "direct"} {
+		env := networkEnv{route: func(netip.Addr) (uint32, error) {
+			switch mode {
+			case "error":
+				return 1, errors.New("route unavailable")
+			case "panic":
+				panic("provider")
+			case "direct":
+				return 1, nil
+			}
+			return 99, nil
+		}, mtu: func(uint64) (uint32, bool) { return 1400, true }}
+		p := c.path(env)
+		if p.adapter == nil || p.fallback != (mode != "direct") || p.router.IsValid() != p.fallback || p.adapter.MTU != 1400 || c.adapters[1].MTU != 1500 {
+			t.Errorf("%s: %+v", mode, p)
+		}
+	}
+}
+
 func TestNetworkMeasurementsReuseSeriesAndRunIndependently(t *testing.T) {
 	if len(Areas) != 18 || len(NetworkAreas) != 8 || !slices.Equal(Areas[10:], NetworkAreas) {
 		t.Fatal(Areas)
 	}
 	c := checker{ctx: t.Context(), adapters: []probe.Adapter{
-		{Index: 1, LUID: 1, IPv4: []string{"192.168.10.2"}, Gateways: []string{"192.168.10.1"}},
-		{Index: 2, LUID: 2, IPv4: []string{"192.168.12.2"}, IPv6Global: true, Gateways: []string{"fe80::a", "192.168.12.1"}, DNS: []string{"192.168.12.1"}, MTU: 1400},
+		{Index: 1, LUID: 1, GUID: "first", Kind: "wifi", Name: "Wi-Fi", Mbps: 100, MTU: 1500, IPv4: []string{"192.168.10.2"}, Gateways: []string{"192.168.10.1"}},
+		{Index: 2, LUID: 2, GUID: "second", Kind: "cable", Name: "Ethernet", Mbps: 1000, IPv4: []string{"192.168.12.2"}, IPv6Global: true, Gateways: []string{"fe80::a", "192.168.12.1"}, DNS: []string{"192.168.12.1"}, MTU: 1500},
 	}}
 	var echoes, large, tcp, dns, nic, route atomic.Int32
 	env := networkEnv{
 		interval: time.Millisecond, counterInterval: 25 * time.Millisecond,
 		route: func(netip.Addr) (uint32, error) { route.Add(1); return 2, nil },
+		mtu: func(luid uint64) (uint32, bool) {
+			if luid != 2 {
+				t.Error("wrong MTU interface", luid)
+			}
+			return 1400, true
+		},
 		echo: func(ip netip.Addr, n int, df bool, wait time.Duration) (time.Duration, string) {
 			if ip.IsPrivate() && ip.String() != "192.168.12.1" {
 				t.Error("wrong gateway", ip)
@@ -343,7 +502,16 @@ func TestNetworkMeasurementsReuseSeriesAndRunIndependently(t *testing.T) {
 		},
 	}
 	meter := &fakeBackground{state: "declined"}
+	c.active = c.path(env)
 	checks := c.networkChecks(env, meter)
+	link, mtu := netStep("health_adapter"), netStep("health_mtu")
+	c.adapter(link)
+	c.mtu(mtu)
+	res := &Result{Steps: []probe.Step{*link, *mtu}, adapters: c.physical()}
+	ref := c.captureReference(res, nil)
+	if link.Facts["health.link_mbps"] != "1000" || mtu.Facts["health.mtu_adapter"] != "Ethernet" || mtu.Facts["health.mtu"] != "1400" || !slices.Equal(ref.Fields["adapter"].Items, []string{stamp("second")}) {
+		t.Errorf("settings and baseline must use the route's adapter: %v %v %v", link.Facts, mtu.Facts, ref.Fields["adapter"])
+	}
 	if len(checks) != 9 {
 		t.Fatal("missing measurements")
 	}
@@ -525,5 +693,37 @@ func TestCDNCountsSuccessOnlyAfterConfirmedContent(t *testing.T) {
 	cdnStep([]inspect.CDNSample{failed, sample("script", "dns", "dns")}, s)
 	if s.Facts["health.cdn_all_failed"] != "true" || s.Facts["health.cdn_partial"] != "false" {
 		t.Fatal(s)
+	}
+}
+
+func TestSubMillisecondExternalEchoKeepsGateway(t *testing.T) {
+	rs, err := rules.LoadHealth()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := testEchoes()
+	for i := range d.Peers {
+		for j := range d.Peers[i].Points {
+			d.Peers[i].Points[j].US = 500
+		}
+		d.Peers[i].Points[7] = EchoPoint{US: 95000, State: "ok"}
+		d.Peers[i].Points[8] = EchoPoint{State: "timeout"}
+	}
+	// External spikes also occur outside the gateway's two bad rounds.
+	d.Peers[1].Points[10].US = 160000
+	d.calculate()
+	l, p := netStep("health_loss"), netStep("health_ping")
+	d.lossStep(l)
+	d.pingStep(p)
+	f := (&Result{Steps: []probe.Step{*l, *p}}).Facts()
+	if f["health.ping_spikes"] != "1" || f["health.echo_both"] != "false" || len(d.trafficPoints()) != 2 || d.Peers[1].Spikes != 2 {
+		t.Fatalf("gateway and external results mixed: %v", f)
+	}
+	var ids []string
+	for _, find := range rules.MatchAll(rs, f) {
+		ids = append(ids, find.ID)
+	}
+	if !slices.Contains(ids, "health_echo_local") || !slices.Contains(ids, "health_ping_varied") || !slices.Contains(ids, "health_loss_single") || slices.Contains(ids, "health_loss_pair") {
+		t.Fatal(ids)
 	}
 }

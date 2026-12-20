@@ -140,3 +140,27 @@ func TestMonitorStopsAndUnavailable(t *testing.T) {
 		t.Fatal("cancellation or invalid duration")
 	}
 }
+
+func TestMonitorEarlyTimeoutPairIsNotAnOutage(t *testing.T) {
+	for _, tc := range []struct {
+		elapsed  time.Duration
+		state    string
+		episodes int
+	}{
+		{9 * time.Millisecond, "unknown", 0}, {47 * time.Millisecond, "unknown", 0}, {650 * time.Millisecond, "miss", 1},
+	} {
+		p := monitorProbe{env: Env{Echo: func(_ netip.Addr, _ int, wait time.Duration) (Reply, bool, error) {
+			return echoReply(Reply{}, ipReqTimedOut, tc.elapsed, wait)
+		}}, dns: func() string { return "ok" }}
+		m := monitorTracker{}
+		for i := range 10 {
+			m.observe(MonitorTick{Seconds: i, RU: "ok", World: "ok", DNS: "ok"}, false)
+		}
+		tick, local := p.pulse(t.Context(), 10, false)
+		m.observe(tick, local)
+		f := m.Facts()
+		if tick.RU != tc.state || tick.World != tc.state || len(m.Incidents) != tc.episodes || (f["watch.partial"] == "true") != (tc.episodes == 0) || (f["watch.external"] == "true") != (tc.episodes == 1) {
+			t.Errorf("elapsed %v: tick=%v facts=%v incidents=%v", tc.elapsed, tick, f, m.Incidents)
+		}
+	}
+}

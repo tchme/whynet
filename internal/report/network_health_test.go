@@ -15,6 +15,24 @@ import (
 	"whynet/rules"
 )
 
+func TestGatewaySummaryWithLocalEcho(t *testing.T) {
+	r := windowsSample()
+	d := r.Evidence("health_loss", "echo").(*health.EchoSeries)
+	d.SubMS = true
+	d.Peers[0].Missed, d.Peers[0].Replies, d.Peers[0].Worst = 1, 11, 95000
+	d.Peers[1].Worst = 160000
+	for _, lang := range []string{"ru", "en"} {
+		tx, err := locales.Load(lang)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := HealthNetwork(r, nil, tx, false)
+		if !strings.Contains(v[0].Summary, "1/12") || strings.Contains(v[0].Summary, "/24") || !strings.Contains(v[1].Summary, tx.Tools["gateway"]) || !strings.Contains(v[1].Summary, "95") || strings.Contains(v[1].Summary, "160") {
+			t.Errorf("%s: %s / %s", lang, v[0].Summary, v[1].Summary)
+		}
+	}
+}
+
 func windowsSample() *health.Result {
 	when := time.Date(2026, 12, 17, 14, 30, 0, 0, time.Local)
 	r := &health.Result{Started: when, Seconds: 8.1}
@@ -73,12 +91,19 @@ func TestHealthNetworkSharedTablesAndSavedPrivacy(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := windowsSample()
+		r.Steps = append(r.Steps, probe.Step{ID: "health_mtu", Status: "ok", Facts: map[string]string{"health.mtu_adapter": "Local adapter", "health.adapter_fallback": "true"}})
 		finds := rules.MatchAll(rs, r.Facts())
 		views := HealthNetwork(r, finds, tx, true)
 		if len(views) != 8 || views[1].Status != "warn" || views[7].Status != "warn" {
 			t.Fatal(views)
 		}
 		for i, a := range views {
+			switch a.ID {
+			case "health_loss", "health_ping", "health_path_mtu", "health_traffic":
+				if len(a.Tables) == 0 || !strings.Contains(strings.Join(a.Tables[0].Summary, " "), "Local adapter") || tx.Health["n_adapter_fallback"] == "" || !strings.Contains(a.Tables[0].Note, tx.Health["n_adapter_fallback"]) {
+					t.Errorf("missing adapter context: %v", a)
+				}
+			}
 			if a.ID != health.NetworkAreas[i] || len(a.Tables) == 0 || a.Summary == "" || a.Title == "" {
 				t.Error(a)
 			}
@@ -182,4 +207,39 @@ func TestArchivedMetricsSkipInvalidValues(t *testing.T) {
 			t.Fatal(v.metrics)
 		}
 	}
+}
+
+func TestArchivedHealthPreservesProblemOnPartialStep(t *testing.T) {
+	tx, _ := locales.Load("ru")
+	ruleset, _ := rules.LoadHealth()
+	s := probe.Step{ID: "health_hosts", Status: "warn", Facts: map[string]string{
+		"health.hosts": "ok", "health.hosts_stale_found": "true", "health.hosts_unchecked": "1",
+	}}
+	fs := rules.MatchAll(ruleset, s.Facts)
+	r := &health.Result{Started: time.Now(), Steps: []probe.Step{s}}
+	saved, err := ParseArchive([]byte(HealthMarkdown(r, fs, nil, nil, nil, tx, true)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.saved.health) == 0 {
+		t.Fatal("missing finding")
+	}
+	for _, finding := range saved.saved.health {
+		if finding.When != nil || finding.Fix != "" {
+			t.Fatal("retained rule predicate or repair", finding.ID)
+		}
+	}
+	card := saved.card(tx)
+	if card.issues["step.health_hosts.fail"] == "" || card.issues["step.health_hosts.warn"] != "" {
+		t.Fatal(card.issues)
+	}
+	for _, m := range card.metrics {
+		if m.key == "step.health_hosts" {
+			if m.value != tx.Tools["archive_fail"] || AreaStatus(s, fs) != "fail" {
+				t.Fatalf("archived %q, live %q", m.value, AreaStatus(s, fs))
+			}
+			return
+		}
+	}
+	t.Fatal("no hosts row")
 }

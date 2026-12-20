@@ -265,6 +265,11 @@ func TestContentLab(t *testing.T) {
 		}}
 		env := l.env(nil, nil, nil, nil)
 		env.Browser = browser
+		if browser != nil {
+			// These cases test recorded browser timings. Give the local TLS
+			// server room to run under -race, leaving the stall cases alone.
+			env.Timeout = time.Second
+		}
 		dns := map[string]string{"example.com": "10.0.0.1", "img.example.com": "10.0.0.2", "cdn.example.com": "10.0.0.7", "slow.example.com": "10.0.0.8"}
 		env.Lookup = func(_ context.Context, host string) ([]string, error) {
 			if ip, ok := dns[host]; ok {

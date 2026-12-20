@@ -22,7 +22,7 @@ import (
 
 // Version is a variable so a test build can claim to be older and a CI build can carry its commit
 // (1.2.0-4ace281): -ldflags "-X whynet/internal/report.Version=0.1.0".
-var Version = "2.6.0"
+var Version = "2.6.1"
 
 func ruleLabel(t *locales.Texts, revision uint32) string {
 	if revision == 0 {
@@ -195,6 +195,9 @@ var (
 	urlAuthority = regexp.MustCompile(`^(?:[A-Za-z][A-Za-z0-9+.-]*:)?//`)
 	embeddedURL  = regexp.MustCompile(`(?i)(?:(?:https?|wss?):)?//[^\s"<>\x60]+`)
 	quotedURL    = regexp.MustCompile(`(?:(?:Location header|parse) )?"(?:[^"\\]|\\.)*"`)
+	// Strip credentials from each Windows proxy entry before treating an
+	// embedded URL as a whole. Lists may mix bare and scheme-prefixed logins.
+	proxyLogin = regexp.MustCompile(`(//)[^/;\s?#"<>\x60]+@|(^|[\s;=("'|<>«\x60])[^:/;=\s]+:(?:/?[^/;\s][^;\s]*|/?)@`)
 )
 
 // Split the delimiters directly so a malformed URL in an error can still be masked.
@@ -217,6 +220,9 @@ func maskSiteURL(raw string, input bool) string {
 }
 
 func maskSiteText(text string) string {
+	if strings.Contains(text, "@") {
+		text = proxyLogin.ReplaceAllString(text, "$1$2")
+	}
 	// net/http quotes URLs, including a malformed relative Location, in its errors.
 	text = quotedURL.ReplaceAllStringFunc(text, func(quoted string) string {
 		i := strings.IndexByte(quoted, '"')
@@ -261,7 +267,7 @@ func finishReport(text string, r map[string]string, data map[string]any, hide bo
 		if isSite {
 			detached["check"].(map[string]any)["input"] = maskSiteURL(strings.TrimSpace(site.Input), true)
 		}
-		data = maskValue(detached, replace).(map[string]any)
+		data = maskValue(detached, replace, "").(map[string]any)
 	}
 	if err := enc.Encode(data); err != nil {
 		raw.WriteString(err.Error())
@@ -314,26 +320,63 @@ func wholeWord(s string, from, to int) bool {
 	return !(word(last) && word(after)) && (!(word(before) && word(first)) || escapeBefore.MatchString(s[max(0, from-6):from]))
 }
 
-func maskValue(value any, replace func(string) string) any {
+func reportIdentifier(parent, key string) bool {
+	switch parent {
+	case "findings":
+		return key == "ID" || key == "Kind" || key == "Area" || key == "Fix" || key == "Confidence"
+	case "facts", "headers", "error", "errors", "evidence", "computer":
+		return false
+	}
+	switch key {
+	case "id", "started", "status", "kind", "confidence", "state":
+		return true
+	case "name":
+		return parent == "phases"
+	}
+	return false
+}
+
+// The tree is detached from the live check. Preserve schema names and
+// identifiers, but scrub even the keys in maps containing external data.
+func maskValue(value any, replace func(string) string, parent string) any {
 	switch value := value.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(value))
+		// Only external dictionaries (for example browser error messages and
+		// site hosts) have private keys. Step evidence also contains ordinary
+		// typed structures, whose field names must survive a round trip.
+		external := parent == "errors" || parent == "error"
 		for key, field := range value {
-			if s, ok := field.(string); ok && (key == "to" || key == "final_url" || strings.EqualFold(key, "Location")) {
-				out[key] = replace(maskSiteURL(s, false))
-				continue
+			outKey, next := key, key
+			if external {
+				next = "errors"
 			}
-			key = maskSiteText(key)
-			out[replace(key)] = maskValue(field, replace)
+			if external || parent == "sites" || (parent != "facts" && parent != "When" && strings.ContainsAny(key, "./\\:@ ?#")) {
+				outKey = replace(maskSiteText(key))
+			}
+			if s, ok := field.(string); ok {
+				switch {
+				case key == "to" || key == "final_url" || strings.EqualFold(key, "Location"):
+					field = maskSiteURL(s, false)
+				case reportIdentifier(parent, key):
+					out[outKey] = s
+					continue
+				}
+			}
+			out[outKey] = maskValue(field, replace, next)
 		}
 		return out
 	case []any:
+		// The check's sites array contains typed rows. Only the verdict map
+		// uses host names for its keys.
+		if parent == "sites" {
+			parent = "site"
+		}
 		for i, field := range value {
-			value[i] = maskValue(field, replace)
+			value[i] = maskValue(field, replace, parent)
 		}
 	case string:
-		value = maskSiteText(value)
-		return replace(value)
+		return replace(maskSiteText(value))
 	}
 	return value
 }

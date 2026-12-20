@@ -17,6 +17,7 @@ import (
 
 func TestActiveWithoutGateway(t *testing.T) {
 	c := checker{ctx: t.Context(), start: time.Now().Add(-time.Minute), adapters: []probe.Adapter{{Kind: "cable", Name: "Ethernet", Mbps: 1000, IPv4: []string{"192.168.10.8"}}}, local: func() probe.Local { return probe.Local{Facts: map[string]string{"local.net": "none"}} }}
+	c.active = pathInfo{adapter: &c.adapters[0], fallback: true}
 	s := probe.Step{Facts: map[string]string{}, Evidence: map[string]any{}}
 	c.adapter(&s)
 	c.address(&s)

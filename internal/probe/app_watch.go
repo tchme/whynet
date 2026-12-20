@@ -103,15 +103,6 @@ func (r *watchTCP) result(from, end time.Time) ([]*AppServer, bool, bool) {
 			continue
 		}
 		rec.add(f.at, f.rows, pids)
-		if !sampled {
-			// A stream already established at the left edge may be hours old.
-			// It cannot prove a reset within two seconds of establishment.
-			for _, c := range rec.conns {
-				if !c.estab.IsZero() {
-					c.closed = true
-				}
-			}
-		}
 		sampled = true
 	}
 	return rec.result(end), sampled, partial

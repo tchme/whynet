@@ -174,20 +174,7 @@ func runApp(target string, dur time.Duration, withUDP, asJSON, save, hide bool, 
 		if v := report.AppActivity(t, res); v != nil {
 			fmt.Println("\n" + t.App["activity_title"])
 			for _, table := range []*report.AppTable{v.Timeline, v.Download} {
-				if table == nil {
-					continue
-				}
-				fmt.Println(table.Title)
-				for _, s := range table.Summary {
-					fmt.Println(s)
-				}
-				if len(table.Rows) > 0 {
-					fmt.Println(strings.Join(table.Columns, " | "))
-				}
-				for _, row := range table.Rows {
-					fmt.Println(strings.Join(row, " | "))
-				}
-				fmt.Println(table.Note)
+				writeAppTable(os.Stdout, table, "")
 			}
 			if v.Modules != "" {
 				fmt.Println(v.Modules)

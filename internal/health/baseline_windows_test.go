@@ -17,7 +17,8 @@ func refResult(at time.Time, dns, link, host string) *Result {
 		Steps: []probe.Step{{Facts: map[string]string{
 			"health.adapter": "cable", "health.link_mbps": link, "health.rss": "enabled", "health.autotuning": "normal", "health.proxy": "ok", "health.proxy_server": "private-user:pass@proxy", "health.hosts": "ok", "health.mtu": "1500",
 		}}}}
-	r.current = captureReference(r, r.adapters, probe.Markers{}, []string{"route1"})
+	c := checker{adapters: r.adapters, active: pathInfo{adapter: &a}}
+	r.current = c.captureReference(r, []string{"route1"})
 	return r
 }
 func TestNetworkReferenceRoundTripAndStaleWriters(t *testing.T) {

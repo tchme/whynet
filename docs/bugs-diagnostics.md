@@ -1,5 +1,12 @@
 # Diagnostics after 1.1
 
+## A late consent dialog test could stop before the browser step
+
+- **Symptom** With concurrent race tests, `TestContentLab` occasionally reported `sni_blocked` in the late consent dialog case. The recorded browser step stayed off.
+- **Cause** The test reused a 300 ms deadline for a local TLS handshake. A delayed main handshake and a successful control handshake produced the same facts as a blocked name.
+- **Fix** Give the cases with recorded browser timings one second for the fixture. The deliberate transport stall, production deadlines and expected diagnoses are unchanged.
+- **Verification** A test overlay that delayed the main page TLS handshake by 350 ms reproduced `sni_blocked`. The same delayed handshake now reaches the browser and the consent dialog case returns `all_ok`.
+
 ## Short Windows ICMP waits could look like simultaneous loss
 
 - **Symptom** The first Windows measurement run showed three missed rounds on both external paths. Some mid-sized packets also timed out even though larger packets passed.

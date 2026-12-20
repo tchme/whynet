@@ -26,6 +26,8 @@ The viewer never replays account data, HAR requests or a repair action. It canno
 - `internal/report/archive.go` reads the final fenced JSON followed by a recognized Russian or English WhyNet footer and version. Both three- and four-backtick fences are accepted. UTF-8 BOM and CRLF are supported. A footer identifies the format and does not authenticate the file.
 - The window accepts regular files on local drives up to 16 MiB each. A failed two-file import changes neither slot. A reader that finishes after the eight-second deadline cannot update the window.
 - A bounded, typed projection keeps the saved verdict and measurements. It accepts masked values outside the fields it needs and skips packet data, repair instructions, page contents and other large evidence. Imported Markdown is escaped text. The original preview shows up to 256 KiB before the raw section. Use the original file for unabridged evidence.
+- Masked exports preserve check identifiers, status codes, timestamps and fact names, including when a login matches part of a name. WhyNet removes proxy credentials from the text and embedded evidence and masks public IPv4 addresses assigned to adapters even if the public IP lookup fails.
+- Windows cards combine the saved step status with the saved finding's area and kind using the same priority as the live view. A confirmed problem remains visible after a partial check. Imported findings cannot run rules or create a repair plan.
 - Tests include all nine check types, both languages, incomplete or malformed files, comparison direction, local file restrictions, escaping and an independent history store.
 
 ## Support requests

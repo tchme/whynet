@@ -120,25 +120,53 @@ func waitFor(ctx context.Context, at time.Time) bool {
 }
 
 type pathInfo struct {
-	adapter *probe.Adapter
-	router  netip.Addr
-	vpn     bool
+	adapter  *probe.Adapter
+	router   netip.Addr
+	vpn      bool
+	fallback bool
 }
 
+// Select one physical adapter before starting the checks. A VPN or an
+// unavailable route falls back to the first physical gateway.
 func (c *checker) path(env networkEnv) pathInfo {
 	var p pathInfo
-	best, _ := env.route(live.Controls[live.CtlWorld])
+	ctx, cancel := context.WithTimeout(c.ctx, time.Second)
+	defer cancel()
+	best := collect(ctx, 1, func(_ int) uint32 {
+		idx, err := env.route(live.Controls[live.CtlWorld])
+		if err != nil {
+			return 0
+		}
+		return idx
+	})[0]
 	for _, a := range c.adapters {
-		if a.Index == best && c.m.IsVPN(a) {
+		if best != 0 && a.Index == best && c.m.IsVPN(a) {
 			p.vpn = true
 		}
 	}
 	for _, a := range c.physical() {
-		if p.adapter == nil || a.Index == best || p.adapter.Index != best && len(p.adapter.Gateways) == 0 && len(a.Gateways) > 0 {
+		if best != 0 && a.Index == best {
+			p.adapter = &a
+			break
+		}
+		if p.adapter == nil || len(p.adapter.Gateways) == 0 && len(a.Gateways) > 0 {
 			p.adapter = &a
 		}
 	}
 	if p.adapter != nil {
+		p.fallback = best == 0 || p.adapter.Index != best
+		if env.mtu != nil {
+			luid := p.adapter.LUID
+			if mtu := collect(ctx, 1, func(_ int) uint32 {
+				n, ok := env.mtu(luid)
+				if !ok {
+					return 0
+				}
+				return n
+			})[0]; mtu > 28 {
+				p.adapter.MTU = mtu
+			}
+		}
 		for _, g := range p.adapter.Gateways {
 			if ip, err := netip.ParseAddr(g); err == nil && ip.Is4() && !ip.IsUnspecified() && !ip.IsLoopback() && !ip.IsMulticast() {
 				p.router = ip
@@ -150,11 +178,10 @@ func (c *checker) path(env networkEnv) pathInfo {
 }
 
 func (c *checker) networkChecks(env networkEnv, meter backgroundMeter) map[string]func(*probe.Step) {
-	path := sync.OnceValue(func() pathInfo { return c.path(env) })
 	echoes := sync.OnceValue(func() *EchoSeries {
 		ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
 		defer cancel()
-		return sampleEchoes(ctx, env, path())
+		return sampleEchoes(ctx, env, c.active)
 	})
 	families := sync.OnceValue(func() *Families {
 		ctx, cancel := context.WithTimeout(c.ctx, 5*time.Second)
@@ -172,10 +199,10 @@ func (c *checker) networkChecks(env networkEnv, meter backgroundMeter) map[strin
 			if meter != nil {
 				defer meter.Close()
 			}
-			trafficStep(ctx, env, path().adapter, echoes, meter, s)
+			trafficStep(ctx, env, c.active.adapter, echoes, meter, s)
 		}),
 		"health_events":   short(func(ctx context.Context, s *probe.Step) { journalStep(env.journal(ctx), s) }),
-		"health_path_mtu": series(func(ctx context.Context, s *probe.Step) { pathMTU(ctx, env, path(), s) }),
+		"health_path_mtu": series(func(ctx context.Context, s *probe.Step) { pathMTU(ctx, env, c.active, s) }),
 		"health_ipv6":     short(func(_ context.Context, s *probe.Step) { families().ipv6Step(s, c.adErr) }),
 		"health_families": short(func(_ context.Context, s *probe.Step) { families().step(s, c.adErr) }),
 		"health_cdn":      short(func(ctx context.Context, s *probe.Step) { cdnStep(env.cdn(ctx), s) }),

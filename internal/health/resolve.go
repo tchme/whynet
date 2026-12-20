@@ -17,8 +17,8 @@ import (
 	"whynet/internal/probe"
 )
 
-// A failed request in this series is a measurement. It does not participate
-// in the DNS repair decision, which has its own retry and DHCP checks.
+// A failed sample alone never authorizes a repair. The full series can
+// veto a DNS change when a server replied or the evidence is incomplete.
 type NetAttempt struct {
 	State string `json:"state"`
 	MS    int64  `json:"ms"`

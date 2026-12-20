@@ -17,7 +17,6 @@ import (
 	"golang.org/x/sys/windows"
 
 	"whynet/internal/localfile"
-	"whynet/internal/probe"
 )
 
 // A reference is comparison data, never a set of commands or a repair plan.
@@ -87,7 +86,7 @@ func routing(ctx context.Context) []string {
 	return nil
 }
 
-func captureReference(r *Result, all []probe.Adapter, markers probe.Markers, routes []string) *reference {
+func (c *checker) captureReference(r *Result, routes []string) *reference {
 	f := r.Facts()
 	fields := map[string]setting{}
 	set := func(key string, items []string) {
@@ -103,8 +102,8 @@ func captureReference(r *Result, all []probe.Adapter, markers probe.Markers, rou
 	if kind := f["health.adapter"]; kind != "" {
 		var vpn, gates, dns []string
 		var addresses []string
-		for _, a := range all {
-			if markers.IsVPN(a) {
+		for _, a := range c.adapters {
+			if c.m.IsVPN(a) {
 				vpn = append(vpn, stamp(a.GUID))
 			}
 			for _, g := range a.Gateways {
@@ -124,11 +123,8 @@ func captureReference(r *Result, all []probe.Adapter, markers probe.Markers, rou
 		ds.Local = strings.Join(addresses, ", ")
 		fields["dns"] = ds
 		v := setting{Value: kind}
-		for _, a := range r.adapters {
-			if len(a.Gateways) > 0 {
-				v.Items = []string{stamp(a.GUID)}
-				break
-			}
+		if a := c.active.adapter; a != nil {
+			v.Items = []string{stamp(a.GUID)}
 		}
 		fields["adapter"] = v
 	}

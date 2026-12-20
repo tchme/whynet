@@ -67,6 +67,14 @@ func HealthAreaIssue(t *locales.Texts, s probe.Step) string {
 	}
 	if s.Status == "warn" {
 		switch s.ID {
+		case "health_adapter":
+			if s.Facts["health.errors_reset"] == "true" {
+				return t.Health["n_counter_reset"]
+			}
+		case "health_dns":
+			if s.Facts["health.dns_conflict"] == "true" {
+				return t.Health["n_dns_conflict"]
+			}
 		case "health_dns_series":
 			if n, _ := strconv.Atoi(s.Facts["health.dns_series_silent"]); n > 0 {
 				return t.Health["n_query_failed"]

@@ -103,7 +103,7 @@ type archiveData struct {
 			Worst                        int64 `json:"worst_ms"`
 		}
 	} `json:"check"`
-	health archiveList[struct{ ID, Kind, Area string }]
+	health []rules.Rule
 }
 
 type archiveStep struct {
@@ -279,14 +279,18 @@ func (a *Archive) prepare() bool {
 			a.repeat = nil
 		}
 	case d.Findings != nil:
-		if len(c.Steps) == 0 || json.Unmarshal(d.Findings, &d.health) != nil {
+		// Project only the saved finding labels. Never load repair instructions
+		// or rule predicates from a report.
+		var labels archiveList[struct{ ID, Kind, Area string }]
+		if len(c.Steps) == 0 || json.Unmarshal(d.Findings, &labels) != nil {
 			return false
 		}
 		d.Findings = nil
-		for _, f := range d.health {
+		for _, f := range labels {
 			if !fieldID.MatchString(f.ID) {
 				return false
 			}
+			d.health = append(d.health, rules.Rule{ID: f.ID, Kind: f.Kind, Area: f.Area})
 		}
 		r.Kind = "health"
 	case d.Sites != nil:

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"whynet/internal/probe"
 	"whynet/locales"
 )
 
@@ -298,21 +299,8 @@ func (a *Archive) card(t *locales.Texts) *ArchiveCard {
 	for _, step := range c.Steps {
 		name := cmp.Or(t.Steps[step.ID].Name, w["archive_legacy_step"]+" · "+step.ID)
 		mark := step.Status
-		if a.kind == "health" && mark == "ok" {
-			// The saved step describes collection. Show the verdict made
-			// at the time, without applying today's rules to an old report.
-			for _, f := range d.health {
-				if !appliesToArea(f.Area, step.ID) {
-					continue
-				}
-				if f.Kind == "problem" {
-					mark = "fail"
-					break
-				}
-				if f.Kind == "advice" {
-					mark = "warn"
-				}
-			}
+		if a.kind == "health" {
+			mark = AreaStatus(probe.Step{ID: step.ID, Status: step.Status}, d.health)
 		}
 		status := cmp.Or(w["archive_"+mark], mark)
 		if step.Status != "skip" && step.Ms > 0 {
@@ -323,7 +311,7 @@ func (a *Archive) card(t *locales.Texts) *ArchiveCard {
 			v.windowsMetrics(t, step)
 		}
 		if step.Status == "fail" || step.Status == "warn" {
-			v.issue("step."+step.ID+"."+step.Status, name+" · "+w["archive_"+step.Status])
+			v.issue("step."+step.ID+"."+mark, name+" · "+w["archive_"+mark])
 		}
 		if code := step.Facts["http.status"]; step.ID == "http" && len(code) == 3 {
 			if n, err := strconv.Atoi(code); err == nil && n >= 100 && n <= 599 {

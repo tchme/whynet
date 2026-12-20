@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"whynet/internal/probe"
+	"whynet/internal/report"
 	"whynet/locales"
 )
 
@@ -31,6 +32,54 @@ func TestSiteStepProgress(t *testing.T) {
 	if got := b.String(); strings.Count(got, tx.Steps["dns"].Name) != 1 || !strings.Contains(got, tx.Status["warn"]+" "+tx.Note(dns.Facts, true)) ||
 		strings.Contains(got, tx.Report["dns_verified"]) {
 		t.Fatalf("revised DNS step: %s", got)
+	}
+}
+
+func TestExclusiveModes(t *testing.T) {
+	modes := []string{"health", "sites", "app", "live", "load", "monitor", "events", "series"}
+	for i, a := range modes {
+		for _, b := range modes[i+1:] {
+			for _, args := range []int{0, 1} {
+				if validModeArgs(map[string]bool{a: true, b: true}, args) {
+					t.Errorf("accepted -%s -%s with %d arguments", a, b, args)
+				}
+			}
+		}
+	}
+	for _, tc := range []struct {
+		flags string
+		args  int
+		want  bool
+	}{
+		{"health", 0, true}, {"health traffic save json lang", 0, true}, {"health", 1, false},
+		{"health for", 0, false}, {"health udp", 0, false}, {"health frames", 0, false}, {"health no-browser", 0, false},
+		{"app udp for", 1, true}, {"live frames for", 1, true}, {"monitor traffic correlate", 1, true}, {"no-browser", 1, true},
+		{"udp", 1, false}, {"app frames", 1, false}, {"sites for", 0, false}, {"live traffic", 1, false}, {"load", 1, false},
+	} {
+		set := map[string]bool{}
+		for _, flag := range strings.Fields(tc.flags) {
+			set[flag] = true
+		}
+		if got := validModeArgs(set, tc.args); got != tc.want {
+			t.Errorf("%v: %v", tc, got)
+		}
+	}
+}
+
+func TestWriteAppTable(t *testing.T) {
+	var b strings.Builder
+	v := &report.AppTable{Title: "Title", Summary: []string{"Summary"}, Columns: []string{"a", "b"}, Rows: [][]string{{"1", "2"}}}
+	writeAppTable(&b, v, "  ")
+	if got := b.String(); got != "Title\n  Summary\n  a | b\n  1 | 2\n" {
+		t.Errorf("empty note: %q", got)
+	}
+	b.Reset()
+	v.Rows = nil
+	v.Note = "Note"
+	writeAppTable(&b, v, "")
+	writeAppTable(&b, nil, "")
+	if got := b.String(); got != "Title\nSummary\nNote\n" {
+		t.Errorf("no rows: %q", got)
 	}
 }
 

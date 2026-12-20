@@ -254,9 +254,9 @@ popular sites: probe.RunSites(ctx, Env, onSite) -> SitesResult{Result (the share
          and the overall Verdict (sites_* texts); a site that was not finished has no verdict of its own
       -> report.SitesMarkdown(SitesResult, Verdict, site verdicts, texts, hide) -> .md file
 
-health: health.Run(ctx, markers, onStep) -> Result{Steps per area}
+health: health.RunWith(ctx, markers, options, onStep) -> Result{Steps per area}
       -> rules.MatchAll(rules.LoadHealth(), Result.Facts()) -> every finding (kind, area, fix)
-      -> health.MakePlan(Result, fixes) -> Execute (UAC helper `fix` job) -> outcomes, undo.json -> health.Run again
+      -> health.MakePlan(Result, fixes) -> Execute (UAC helper `fix` job) -> outcomes, undo.json -> health.RunWith again (traffic off)
       -> report.HealthMarkdown(Result, findings, batches, re-check, texts, hide) -> .md file
 ```
 

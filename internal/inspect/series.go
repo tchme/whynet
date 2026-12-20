@@ -144,14 +144,29 @@ func (s serverTest) request(parent context.Context, host string, number int, use
 		}
 	}
 	// Exercise returned addresses evenly while following current DNS answers.
-	var ip netip.Addr
+	var ip, first netip.Addr
+	// A CDN sample has one retry. Prefer the other family if the new
+	// DNS response still offers it. Ordinary series keep rotating evenly.
+	if asset != nil && number == 2 {
+		for previous := range uses {
+			first = previous
+			break
+		}
+	}
 	standins := 0
 	for _, candidate := range ips {
 		candidate = candidate.Unmap()
 		if syntheticRange.Contains(candidate) {
 			standins++
 		}
-		if publicIP(candidate) && (!ip.IsValid() || uses[candidate] < uses[ip]) {
+		if !publicIP(candidate) {
+			continue
+		}
+		if first.IsValid() && first.Is4() != candidate.Is4() {
+			ip = candidate
+			break
+		}
+		if !ip.IsValid() || uses[candidate] < uses[ip] {
 			ip = candidate
 		}
 	}

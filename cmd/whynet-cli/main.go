@@ -81,7 +81,15 @@ usage: whynet-cli [flags] <site>
 		os.Exit(2)
 	}
 	set := map[string]bool{}
-	flag.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	flag.Visit(func(f *flag.Flag) {
+		// An explicitly disabled boolean flag does not select a mode.
+		if value, ok := f.Value.(flag.Getter); ok {
+			if enabled, boolean := value.Get().(bool); boolean && !enabled {
+				return
+			}
+		}
+		set[f.Name] = true
+	})
 	var tool inspect.Options
 	switch {
 	case set["monitor"]:
@@ -91,17 +99,15 @@ usage: whynet-cli [flags] <site>
 	case set["series"]:
 		tool = inspect.Options{Kind: "series", Amount: *series, Host: flag.Arg(0)}
 	}
-	if (tool.Kind != "" && !validToolArgs(tool, set, flag.NArg())) || (set["correlate"] && !set["monitor"]) ||
-		(set["traffic"] && !set["monitor"] && (!*windowsHealth || !validHealthArgs(set, flag.NArg()))) {
+	if !validModeArgs(set, flag.NArg()) || (tool.Kind != "" && !validToolArgs(tool, set, flag.NArg())) || (set["for"] && *dur <= 0) {
 		flag.Usage()
 		os.Exit(2)
 	}
-	badApp := (*watch || set["steam-game"] || *online || *download) && (!*app || flag.NArg() != 1 || *stability || *sites || *windowsHealth || *frames)
+	badApp := (*watch || set["steam-game"] || *online || *download) && (!*app || flag.NArg() != 1)
 	if *download && (*watch || *timeline || *udp || *online || set["steam-game"]) {
 		badApp = true
 	}
-	badLoad := set["load"] && (*app || *stability || *sites || *windowsHealth || *udp || *frames || set["for"] || flag.NArg() != 0)
-	if badLoad || badApp || (*timeline && (*watch || *game == "")) || (*watch && (*udp || set["for"])) || ((*online || set["steam-game"]) && *game == "") {
+	if badApp || (*timeline && (*watch || *game == "")) || (*watch && (*udp || set["for"])) || ((*online || set["steam-game"]) && *game == "") {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -132,6 +138,44 @@ usage: whynet-cli [flags] <site>
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "whynet:", err)
 		os.Exit(1)
+	}
+}
+
+// Validate mode selection before any network operation or elevation.
+func validModeArgs(set map[string]bool, args int) bool {
+	if set["health"] {
+		return validHealthArgs(set, args)
+	}
+	n := 0
+	for _, mode := range []string{"monitor", "events", "series", "load", "sites", "app", "live"} {
+		if set[mode] {
+			n++
+		}
+	}
+	if n > 1 || set["load"] && args != 0 {
+		return false
+	}
+	return (!set["traffic"] && !set["correlate"] || set["monitor"]) &&
+		(!set["udp"] || set["app"]) && (!set["frames"] || set["live"]) &&
+		(!set["for"] || set["app"] || set["live"]) && (!set["no-browser"] || n == 0)
+}
+
+func writeAppTable(w io.Writer, v *report.AppTable, indent string) {
+	if v == nil {
+		return
+	}
+	fmt.Fprintln(w, v.Title)
+	for _, line := range v.Summary {
+		fmt.Fprintln(w, indent+line)
+	}
+	if len(v.Rows) > 0 {
+		fmt.Fprintln(w, indent+strings.Join(v.Columns, " | "))
+		for _, row := range v.Rows {
+			fmt.Fprintln(w, indent+strings.Join(row, " | "))
+		}
+	}
+	if v.Note != "" {
+		fmt.Fprintln(w, indent+v.Note)
 	}
 }
 

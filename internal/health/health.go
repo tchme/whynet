@@ -71,19 +71,15 @@ const (
 )
 
 type checker struct {
-	ctx       context.Context
-	m         probe.Markers
-	start     time.Time
-	local     func() probe.Local
-	adapters  []probe.Adapter // up, read once at the start
-	adErr     error
-	errs0     map[uint64]uint64
-	hostLines map[string]bool
-}
-
-// Run checks every area at once and calls onStep as each one finishes (from one goroutine at a time).
-func Run(ctx context.Context, m probe.Markers, onStep func(probe.Step)) *Result {
-	return RunWith(ctx, m, Options{}, onStep)
+	ctx          context.Context
+	m            probe.Markers
+	start        time.Time
+	local        func() probe.Local
+	adapters     []probe.Adapter // up, read once at the start
+	adErr        error
+	active       pathInfo // shared by settings, measurements and the saved reference
+	errorsBefore *uint64
+	hostLines    map[string]bool
 }
 
 // Options are per check. Never request elevation on an automatic recheck.
@@ -97,7 +93,7 @@ func RunWith(ctx context.Context, m probe.Markers, opt Options, onStep func(prob
 		// caller still owns the helper. Meter.Close is idempotent.
 		defer meter.Close()
 	}
-	c := &checker{ctx: ctx, m: m, start: time.Now(), errs0: map[uint64]uint64{}}
+	c := &checker{ctx: ctx, m: m, start: time.Now()}
 	localCh := make(chan probe.Local, 1)
 	go func() {
 		defer func() {
@@ -109,18 +105,24 @@ func RunWith(ctx context.Context, m probe.Markers, opt Options, onStep func(prob
 	}()
 	c.local = sync.OnceValue(func() probe.Local { return <-localCh })
 	c.adapters, c.adErr = probe.Adapters()
-	for _, a := range c.physical() {
+	env := networkDefaults()
+	c.active = c.path(env)
+	if a := c.active.adapter; a != nil {
 		if n, ok := errorCount(a.LUID); ok {
-			c.errs0[a.LUID] = n
+			c.errorsBefore = &n
 		}
 	}
 
+	// The DNS probes run in parallel. Publish the repair decision only once
+	// both have finished, including when a series failed or timed out.
+	dnsRuns := make(chan []DNSRun, 1)
 	areas := map[string]func(*probe.Step){
-		"health_adapter": c.adapter, "health_address": c.address, "health_dns": c.dns, "health_proxy": c.proxy,
+		"health_dns":     func(s *probe.Step) { c.dns(s, dnsRuns) },
+		"health_adapter": c.adapter, "health_address": c.address, "health_proxy": c.proxy,
 		"health_hosts": c.hosts, "health_tcp": c.tcp, "health_mtu": c.mtu,
 		"health_clock": c.clock, "health_soft": c.soft,
 	}
-	maps.Copy(areas, c.networkChecks(networkDefaults(), meter))
+	maps.Copy(areas, c.networkChecks(env, meter))
 	var mu sync.Mutex
 	done := map[string]probe.Step{}
 	var wg sync.WaitGroup
@@ -139,6 +141,10 @@ func RunWith(ctx context.Context, m probe.Markers, opt Options, onStep func(prob
 				}()
 				areas[id](&s)
 			}()
+			if id == "health_dns_series" {
+				runs, _ := s.Evidence["resolvers"].([]DNSRun)
+				dnsRuns <- runs
+			}
 			s.Ms = time.Since(t0).Milliseconds()
 			mu.Lock()
 			defer mu.Unlock()
@@ -154,7 +160,7 @@ func RunWith(ctx context.Context, m probe.Markers, opt Options, onStep func(prob
 		res.Steps = append(res.Steps, done[id])
 	}
 	maps.Copy(res.Mask, c.local().Mask)
-	res.current = captureReference(res, c.adapters, c.m, routing(ctx))
+	res.current = c.captureReference(res, routing(ctx))
 	res.Seconds = time.Since(c.start).Seconds()
 	return res
 }
@@ -175,16 +181,6 @@ func (c *checker) virtual(a probe.Adapter) bool {
 	return slices.ContainsFunc(c.m.VirtualAdapters, func(v string) bool { return strings.Contains(s, v) })
 }
 
-// main is the physical adapter the internet goes through: the first with a gateway.
-func (c *checker) main() *probe.Adapter {
-	for _, a := range c.physical() {
-		if len(a.Gateways) > 0 {
-			return &a
-		}
-	}
-	return nil
-}
-
 // view is an adapter as the report lists it: no addresses, they are private.
 func (c *checker) view(a probe.Adapter) map[string]any {
 	return map[string]any{"name": a.Name, "description": a.Description, "kind": a.Kind, "link_mbps": a.Mbps,
@@ -202,15 +198,13 @@ func (c *checker) adapter(s *probe.Step) {
 		all = append(all, c.view(a))
 	}
 	s.Evidence["adapters"] = all
-	m := c.main()
+	m := c.active.adapter
 	if m == nil {
 		s.Facts["health.adapter"] = "none"
-		if active := c.physical(); len(active) > 0 {
-			s.Facts["health.adapter"] = active[0].Kind
-		}
 		return
 	}
 	s.Facts["health.adapter"] = m.Kind
+	s.Facts["health.adapter_fallback"] = strconv.FormatBool(c.active.fallback)
 	s.Facts["health.link_mbps"] = strconv.FormatUint(m.Mbps, 10)
 	s.Facts["health.link_slow"] = strconv.FormatBool(m.Kind == "cable" && m.Mbps > 0 && m.Mbps <= slowLinkMbps)
 	if m.Kind == "wifi" {
@@ -232,13 +226,26 @@ func (c *checker) adapter(s *probe.Step) {
 		s.Status = "skip"
 		return
 	}
-	if n0, ok := c.errs0[m.LUID]; ok {
-		if n1, ok := errorCount(m.LUID); ok {
-			s.Facts["health.errors_new"] = strconv.FormatUint(n1-n0, 10)
-			s.Facts["health.errors_growing"] = strconv.FormatBool(n1-n0 >= errorsGrown)
-			s.Evidence["errors_total"] = n1
+	if c.errorsBefore != nil {
+		if n, ok := errorCount(m.LUID); ok {
+			adapterErrors(s, *c.errorsBefore, n)
 		}
 	}
+}
+
+func adapterErrors(s *probe.Step, before, after uint64) {
+	s.Evidence["errors_total"] = after
+	if after < before {
+		// A reset or reconnect invalidated this interval.
+		if s.Status == "ok" {
+			s.Status = "warn"
+		}
+		s.Facts["health.errors_reset"] = "true"
+		return
+	}
+	delta := after - before
+	s.Facts["health.errors_new"] = strconv.FormatUint(delta, 10)
+	s.Facts["health.errors_growing"] = strconv.FormatBool(delta >= errorsGrown)
 }
 
 func (c *checker) address(s *probe.Step) {
@@ -247,9 +254,9 @@ func (c *checker) address(s *probe.Step) {
 		s.Evidence["adapter_error"] = c.adErr.Error()
 		return
 	}
-	m := c.main()
+	m := c.active.adapter
 	s.Facts["health.gateway"] = "none"
-	if m != nil {
+	if m != nil && len(m.Gateways) > 0 {
 		s.Facts["health.gateway"] = "ok"
 	}
 	// 169.254.x.x and nothing else: the adapter asked the router for an address and got no answer.
@@ -309,13 +316,21 @@ type dnsServer struct {
 	automatic bool
 }
 
-func (c *checker) dns(s *probe.Step) {
+type dnsFix struct {
+	Adapter string   `json:"adapter"`
+	Index   uint32   `json:"index"`
+	LUID    uint64   `json:"luid"`
+	Manual  []string `json:"manual"`
+	DHCP    []string `json:"dhcp"`
+}
+
+func (c *checker) dns(s *probe.Step, samples <-chan []DNSRun) {
 	s.Facts["health.dnscache"] = probe.ServiceState("Dnscache")
 	if s.Facts["health.dnscache"] == "unknown" || c.adErr != nil {
 		s.Status = "error"
 	}
 	var servers []dnsServer
-	var fixes []map[string]any
+	var fixes []dnsFix
 	for _, a := range c.physical() {
 		manual, dhcp := dnsConfig(a.GUID)
 		for _, ip := range a.DNS {
@@ -327,7 +342,7 @@ func (c *checker) dns(s *probe.Step) {
 		}
 		// Servers set by hand that don't answer, while the router's (from DHCP) would: back to automatic.
 		if len(manual) > 0 && len(dhcp) > 0 && a.DHCP {
-			fixes = append(fixes, map[string]any{"adapter": a.Name, "index": a.Index, "luid": a.LUID, "manual": manual, "dhcp": dhcp})
+			fixes = append(fixes, dnsFix{a.Name, a.Index, a.LUID, manual, dhcp})
 		}
 	}
 	parallel(8, len(servers), func(i int) {
@@ -338,35 +353,65 @@ func (c *checker) dns(s *probe.Step) {
 			servers[i].Ms = max(d.Milliseconds(), 1)
 		}
 	})
+	finishDNS(s, servers, fixes, <-samples, func(ip string) bool {
+		_, err := queryDNS(c.ctx, ip)
+		return err == nil
+	})
+}
+
+func finishDNS(s *probe.Step, servers []dnsServer, fixes []dnsFix, runs []DNSRun, answers func(string) bool) {
 	s.Evidence["servers"] = servers
 	s.Facts["health.dns"] = dnsVerdict(servers)
-	// The fix is offered only when every manual server of that adapter is dead and a DHCP one answers.
 	s.Facts["health.dns_manual_dead"] = "false"
-	for _, f := range fixes {
-		dead := true
-		for _, sv := range servers {
-			if sv.Adapter == f["adapter"] && sv.Manual && sv.Error == "" {
-				dead = false
-			}
-		}
-		if !dead {
-			continue
-		}
-		alive := false
-		for _, ip := range f["dhcp"].([]string) {
-			if _, err := queryDNS(c.ctx, ip); err == nil {
-				alive = true
-				break
-			}
-		}
-		if alive {
-			s.Facts["health.dns_manual_dead"] = "true"
-			s.Facts["health.dns_manual_adapter"] = f["adapter"].(string)
-			s.Facts["health.dns_manual_servers"] = strings.Join(f["manual"].([]string), ", ")
-			s.Evidence["dns_fix"] = f
-			break
+	if s.Status != "ok" {
+		return
+	}
+	for _, sv := range servers {
+		if sv.Error != "" && (slices.ContainsFunc(runs, func(r DNSRun) bool { return r.Address == sv.Server && r.Replies > 0 }) ||
+			slices.ContainsFunc(servers, func(other dnsServer) bool { return other.Server == sv.Server && other.Ms > 0 })) {
+			s.Facts["health.dns"] = "unknown"
+			s.Facts["health.dns_conflict"] = "true"
+			s.Status = "warn"
+			return
 		}
 	}
+	for _, d := range fixes {
+		if !d.confirmed(servers, runs) {
+			continue
+		}
+		for _, ip := range d.DHCP {
+			if net.ParseIP(ip).To4() == nil || slices.Contains(d.Manual, ip) || !answers(ip) {
+				continue
+			}
+			s.Facts["health.dns_manual_dead"] = "true"
+			s.Facts["health.dns_manual_adapter"] = d.Adapter
+			s.Facts["health.dns_manual_servers"] = strings.Join(d.Manual, ", ")
+			s.Evidence["dns_fix"] = d
+			return
+		}
+	}
+}
+
+// The IPv4 repair needs evidence for every configured address on this
+// adapter. Skipped servers, DNS error replies and incomplete runs cannot
+// establish that a resolver is unreachable.
+func (d dnsFix) confirmed(servers []dnsServer, runs []DNSRun) bool {
+	if d.Index == 0 || d.Adapter == "" || len(d.Manual) == 0 {
+		return false
+	}
+	for _, ip := range d.Manual {
+		if net.ParseIP(ip).To4() == nil || !slices.ContainsFunc(servers, func(s dnsServer) bool {
+			return s.index == d.Index && s.Adapter == d.Adapter && s.Server == ip && s.Manual && s.Error != ""
+		}) {
+			return false
+		}
+		if !slices.ContainsFunc(runs, func(r DNSRun) bool {
+			return r.Address == ip && len(r.Attempts) == dnsRounds && r.Timeouts == dnsRounds
+		}) {
+			return false
+		}
+	}
+	return true
 }
 
 // dnsVerdict: none (no servers), dead_all, dead_some, slow (all answer, the best one slowly), ok.
@@ -682,14 +727,11 @@ func (c *checker) mtu(s *probe.Step) {
 		s.Status = "error"
 		return
 	}
-	m := c.main()
+	m := c.active.adapter
 	if m == nil {
 		return
 	}
 	mtu := m.MTU
-	if n, ok := ipv4MTU(m.LUID); ok {
-		mtu = n
-	}
 	s.Facts["health.mtu"] = strconv.FormatUint(uint64(mtu), 10)
 	s.Facts["health.mtu_low"] = strconv.FormatBool(mtu > 0 && mtu < 1500)
 	s.Facts["health.mtu_adapter"] = m.Name

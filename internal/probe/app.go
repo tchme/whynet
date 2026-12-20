@@ -307,7 +307,7 @@ type conn struct {
 	first, estab time.Time // first seen; first seen established
 	last         time.Time
 	synSent      bool // the first observation was an outbound connection attempt
-	closed       bool // seen in a closing state: ended by a handshake
+	closed       bool // closing handshake or already established at the first observation
 	done         bool
 }
 
@@ -351,7 +351,10 @@ func (r *recorder) add(now time.Time, rows []tcpRow, pids map[uint32]bool) {
 					r.tcpPartial = true
 				}
 			}
-			c = &conn{srv: r.server(row.Remote), first: now, synSent: row.State == tcpSynSent}
+			// A socket open in the first usable table may be hours old. Only
+			// later arrivals (or an observed SYN) can prove a short lifetime.
+			c = &conn{srv: r.server(row.Remote), first: now, synSent: row.State == tcpSynSent,
+				closed: !r.hasBaseline && row.State == tcpEstab}
 			c.srv.Conns++
 			r.conns[key] = c
 		}

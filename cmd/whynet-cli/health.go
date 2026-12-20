@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 	"time"
 
 	"whynet/internal/health"
@@ -97,19 +96,8 @@ func writeHealthText(w io.Writer, t *locales.Texts, res *health.Result, finds []
 	}
 	for _, area := range report.HealthNetwork(res, finds, t, true) {
 		for _, v := range area.Tables {
-			fmt.Fprintln(w, "\n"+v.Title)
-			for _, line := range v.Summary {
-				fmt.Fprintln(w, "  "+line)
-			}
-			if len(v.Rows) > 0 {
-				fmt.Fprintln(w, "  "+strings.Join(v.Columns, " | "))
-				for _, row := range v.Rows {
-					fmt.Fprintln(w, "  "+strings.Join(row, " | "))
-				}
-			}
-			if v.Note != "" {
-				fmt.Fprintln(w, "  "+v.Note)
-			}
+			fmt.Fprintln(w)
+			writeAppTable(w, v, "  ")
 		}
 	}
 }
