@@ -30,6 +30,15 @@ func TestAppMatch(t *testing.T) {
 		want  string
 	}{
 		{base, "app_ok"},
+		{with("app.download", "recorded"), "app_download_steady"},
+		{with("app.download", "declined", "app.download_limited", "true"), "app_download_limited"},
+		{with("app.download_drop", "true"), "app_download_drop"},
+		{with("app.download_drop", "true", "app.download_cpu", "true"), "app_download_cpu"},
+		{with("app.download_drop", "true", "app.download_disk", "true", "app.download_cpu", "true"), "app_download_disk"},
+		{with("app.download_disk", "true", "app.lossy", "true"), "app_lossy"},
+		{with("app.timeline", "true", "app.timeline_pairs", "0"), "app_timeline_missing"},
+		{with("app.profile", "steam", "app.timeline_cached", "true", "app.marked", "true"), "app_timeline_cached"},
+		{with("app.profile", "steam", "app.timeline_cached", "true", "app.window_slow", "true"), "app_window_slow"},
 		{with("app.profile", "steam", "app.image_invalid", "true"), "app_steam_image"},
 		{with("app.profile", "steam", "app.image_invalid", "true", "app.lossy", "true"), "app_lossy"},
 		{with("app.profile", "steam", "app.icon", "missing", "app.icon_remote", "failed"), "app_steam_fetch"},

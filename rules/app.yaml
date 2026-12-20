@@ -92,6 +92,36 @@
   confidence: likely
   when: {app.profile: steam, app.hero: missing, app.hero_remote: [http, failed, invalid]}
 
+# Compare the selected process tree's receive rate with the PC's disk
+# activity. A coincidence does not identify a bottleneck or prove unpacking.
+- id: app_download_limited
+  confidence: likely
+  when: {app.download_limited: true}
+
+- id: app_download_disk
+  confidence: likely
+  when: {app.download_disk: true}
+
+- id: app_download_cpu
+  confidence: likely
+  when: {app.download_cpu: true}
+
+- id: app_download_drop
+  confidence: likely
+  when: {app.download_drop: true}
+
+- id: app_download_steady
+  confidence: likely
+  when: {app.download: recorded}
+
+- id: app_timeline_cached
+  confidence: likely
+  when: {app.profile: steam, app.timeline_cached: true}
+
+- id: app_timeline_missing
+  confidence: likely
+  when: {app.timeline: true, app.timeline_pairs: "0"}
+
 - id: app_no_traffic_any
   confidence: likely
   when: {app.servers: "0", app.udp: recorded, app.udp_servers: "0"}

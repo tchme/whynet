@@ -313,10 +313,14 @@ type conn struct {
 
 // recorder follows a program's connections across reads of the TCP table.
 type recorder struct {
-	start   time.Time
-	conns   map[[2]netip.AddrPort]*conn
-	servers map[netip.AddrPort]*AppServer
-	order   []netip.AddrPort
+	trace       bool
+	tcpAt       []float64
+	tcpPartial  bool
+	hasBaseline bool
+	start       time.Time
+	conns       map[[2]netip.AddrPort]*conn
+	servers     map[netip.AddrPort]*AppServer
+	order       []netip.AddrPort
 }
 
 func newRecorder() *recorder {
@@ -339,6 +343,14 @@ func (r *recorder) add(now time.Time, rows []tcpRow, pids map[uint32]bool) {
 		key := [2]netip.AddrPort{row.Local, row.Remote}
 		c := r.conns[key]
 		if c == nil || c.done {
+			// Established connections on the first read may predate the recording.
+			if r.trace && (row.State == tcpSynSent || r.hasBaseline && row.State == tcpEstab) {
+				if len(r.tcpAt) < maxAppEvents {
+					r.tcpAt = append(r.tcpAt, sec(now.Sub(r.start)))
+				} else {
+					r.tcpPartial = true
+				}
+			}
 			c = &conn{srv: r.server(row.Remote), first: now, synSent: row.State == tcpSynSent}
 			c.srv.Conns++
 			r.conns[key] = c
@@ -351,6 +363,7 @@ func (r *recorder) add(now time.Time, rows []tcpRow, pids map[uint32]bool) {
 			c.closed = true
 		}
 	}
+	r.hasBaseline = true
 	for key, c := range r.conns {
 		if c.done || c.last.Equal(now) {
 			continue

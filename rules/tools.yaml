@@ -1,0 +1,73 @@
+# A missing reply, a log entry or an HTTP error describes an observation.
+# None of these alone can identify the responsible device or provider.
+- id: watch_local
+  confidence: likely
+  when: {tool: monitor, watch.local: true}
+- id: watch_gateway
+  confidence: likely
+  when: {tool: monitor, watch.gateway: true}
+- id: watch_pattern
+  confidence: likely
+  when: {tool: monitor, watch.repeated: true}
+- id: watch_pair
+  confidence: likely
+  when: {tool: monitor, watch.external: true}
+- id: watch_dns
+  confidence: likely
+  when: {tool: monitor, watch.dns: true}
+- id: watch_incomplete
+  confidence: likely
+  when: {tool: monitor, watch.partial: true}
+- id: watch_quiet
+  confidence: likely
+  when: {tool: monitor}
+
+- id: log_reset
+  confidence: likely
+  when: {tool: journal, log.reset: true}
+- id: log_driver
+  confidence: likely
+  when: {tool: journal, log.start_error: true}
+- id: log_dhcp
+  confidence: likely
+  when: {tool: journal, log.dhcp: true}
+- id: log_resume
+  confidence: likely
+  when: {tool: journal, log.after_wake: true}
+- id: log_link
+  confidence: likely
+  when: {tool: journal, log.detached: true}
+- id: log_dns
+  confidence: likely
+  when: {tool: journal, log.dns_timeout: true}
+- id: log_incomplete
+  confidence: likely
+  when: {tool: journal, log.partial: true}
+- id: log_quiet
+  confidence: likely
+  when: {tool: journal}
+
+- id: series_limited
+  confidence: likely
+  when: {tool: series, series.limited: true}
+- id: series_unsupported
+  confidence: likely
+  when: {tool: series, series.head: true}
+- id: series_incomplete
+  confidence: likely
+  when: {tool: series, series.partial: true}
+- id: series_split
+  confidence: likely
+  when: {tool: series, series.split: true}
+- id: series_mixed
+  confidence: likely
+  when: {tool: series, series.errors: true, series.answered: true}
+- id: series_failed
+  confidence: likely
+  when: {tool: series, series.errors: true}
+- id: series_ok
+  confidence: high
+  when: {tool: series, series.answered: true}
+- id: series_incomplete
+  confidence: likely
+  when: {tool: series}

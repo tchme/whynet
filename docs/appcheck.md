@@ -156,6 +156,22 @@ Keep the last 60 seconds of app-owned TCP frames (at most 512 rows per poll), lo
 
 Tests include `TestWatchWindow`, `TestWatchTCP`, `TestWatchRebaseCounters`, `TestTrayNotification`, `TestAppComparison`, `TestSteamCatalog`, `TestSteamSelectedArtwork` and `TestSteamCDN`.
 
+## Stage 5. Steam timeline and download rates (2.4.0)
+
+**Steam timeline.** Select a game and enable the timeline, or run `whynet-cli -app -timeline -steam-game 730 -for 30s steam`. Replace 730 with the chosen AppID. Press Ctrl+Alt+L once on opening the game page and once when its image appears. The button uses the same clock. Repeat pairs as needed. An unmatched mark is kept without inferring a duration. Background capture uses a different single-mark stop rule and cannot be combined with this option.
+
+The timeline samples only the selected files' metadata approximately every 250 ms. It reports initial presence, appearance, changes, removal and at least 500 ms of stable size and modification time following a change. A gap over 750 ms breaks continuity. A lead time is shown only when the observed change and subsequent stable state fall inside the same pair with no later mutation or interrupted observation. An older copy already on disk cannot provide a new write time. Local read and decode run after recording. No screenshot, AppID, hash or path appears in the timeline.
+
+TCP connection observations exclude established sockets from the initial table. The timeline includes transitions in window responsiveness and new WebHelper errors. These events characterize the program as a whole. They cannot identify the particular image request. The second mark describes the user's observation.
+
+**Slow download.** Start a real transfer in the launcher, select the download option and record for 30–60 seconds. The console equivalent is `whynet-cli -app -download -for 60s steam`. This option is separate from UDP, the Steam artwork check and background recording. It does not generate a test download.
+
+The existing UAC helper can subscribe to Microsoft-Windows-Kernel-Network receive events for TCP (11, 27) and UDP (43, 59). It aggregates 100 ms totals by process before forwarding counts. The window matches event time to the selected process group, excludes the first second and final two seconds for buffering and keeps complete one-second rates. The report contains neither traffic payloads nor process IDs. Refusal or interruption leaves ordinary app measurements available. Missing ownership, overflow and absent counters limit interpretation.
+
+One CPU core counts as 100%. PDH counters cover all physical disks across the PC and include busy time when available. Two seconds of at least 256 KiB/s establish a baseline using the lower rate. A pause requires two or more seconds at or below 10% of baseline followed by a rebound to at least 50%. The end of a download does not count. Two coincident samples with disk activity at least 85% or app CPU at least 80% provide context. These observations cannot establish which process used the disk or prove unpacking. The interactive chart aligns all three tracks with the same second in the table.
+
+See `TestTimelineChangeDetection`, `TestTimelineEvidence`, `TestDownloadIntervalsAndCounters`, `TestReceiveOnlyNetworkEvents` and `TestTimelineAndDownloadReport`. Other follow-up checks live in [Tools](tools.md).
+
 ## Constraints
 
 - Windows 10 and 11, no admin rights for TCP (UDP asks for them), no new dependencies: `GetExtendedTcpTable` (`iphlpapi`), `DnsGetCacheDataTable` (`dnsapi`), process names through the snapshot `dpi_windows.go` already uses.

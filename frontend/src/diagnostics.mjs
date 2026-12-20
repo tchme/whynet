@@ -13,8 +13,11 @@ export function gameID(ap) {
 }
 
 export function appOptions(ap, exe) {
-  const game = exe.toLowerCase() === 'steam.exe' && ap.gameEnabled;
-  return { udp: ap.udp && !ap.watch, watch: ap.watch, compare: ap.compare,
+  const download = !!ap.download;
+  const game = !download && exe.toLowerCase() === 'steam.exe' && ap.gameEnabled;
+  const watch = !download && ap.watch;
+  return { udp: !download && ap.udp && !watch, watch, compare: ap.compare, download,
+    timeline: !!(game && gameID(ap) && ap.timeline && !watch),
     gameId: game ? gameID(ap) : '', online: !!(game && gameID(ap) && ap.online) };
 }
 
@@ -36,17 +39,19 @@ export function pickerOptionsHTML(ap, steam, a, esc) {
   const option = (id, on, title, note, disabled = false) => `<label class="udpopt">
     <input type="checkbox" id="${id}"${on ? ' checked' : ''}${disabled ? ' disabled' : ''}>
     <span><b>${esc(title)}</b>${esc(note)}</span></label>`;
-  const game = steam ? option('game-enable', ap.gameEnabled, a.game_enable, '') + (ap.gameEnabled ? `
+  const game = steam ? option('game-enable', ap.gameEnabled, a.game_enable, '', ap.download) + (ap.gameEnabled ? `
     <div class="game-picker">
       <label for="steam-game">${esc(a.game_label)}</label>
       <input id="steam-game" autocomplete="off" spellcheck="false" maxlength="256" type="search"
         placeholder="${esc(a.game_placeholder)}" value="${esc(ap.gameQuery)}" aria-controls="game-list">
       <div id="game-list">${gameListHTML(ap, a, esc)}</div>
+      ${option('game-timeline',ap.timeline,a.timeline,ap.timeline ? a.timeline_hint : a.timeline_short,ap.watch)}
       ${option('game-online', ap.online, a.game_online, a.game_privacy)}
     </div>` : '') : '';
   return `<div class="capture-options">${game}
-    ${option('app-watch', ap.watch, a.watch, ap.watch ? a.watch_hint : a.watch_short)}
-    ${option('app-udp', ap.udp && !ap.watch, a.udp_opt_title, ap.watch ? a.watch_tcp : a.udp_opt_text, ap.watch)}
+    ${option('app-download',ap.download,a.download,ap.download ? a.download_hint : a.download_short_hint)}
+    ${option('app-watch', ap.watch, a.watch, ap.watch ? a.watch_hint : a.watch_short,ap.download || (steam && ap.gameEnabled && ap.timeline))}
+    ${option('app-udp', ap.udp && !ap.watch && !ap.download, a.udp_opt_title, ap.watch ? a.watch_tcp : a.udp_opt_text, ap.watch || ap.download)}
   </div>`;
 }
 
@@ -94,7 +99,9 @@ export function loadHTML(load, l, ui, esc, fill) {
         ${v.columns.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>
         ${v.rows.map(r=>`<tr><th scope="row">${esc(r.name)}<small class="${r.warning?'incomplete':''}">${esc(r.info)}</small></th>
           ${r.pings.map(s=>`<td>${esc(s)}</td>`).join('')}</tr>`).join('')}</tbody></table>
-      <p>${esc(v.note)}</p></div><p>${esc(v.advice)}</p>${report}` : ''}
+      <p>${esc(v.note)}</p></div><p>${esc(v.advice)}</p>${report}
+      ${[64,256].includes(v.next_budget) ? `<div class="next-check"><span>${esc(fill(l.load_next_reason,{n:v.next_budget}))}</span>
+        <button class="btn" data-act="load-next">${esc(fill(l.load_next,{n:v.next_budget}))}</button></div>`:''}` : ''}
     ${v ? `<p class="muted">${esc(l.load_intro)}</p>` : ''}
     ${setup}
   </section>`;

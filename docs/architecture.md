@@ -45,12 +45,14 @@ whynet/
                            SteamGames for the local picker, AppView with app observations and an optional comparison
   app_tray_windows.go      notification icon and message-only window for a background recording
   app_load.go              CheckLoad, CancelLoad, load-phase events and a result independent of the passive session
+  app_tools.go             CheckTool, FinishMonitor and CancelTool. Separate latest result per tool
   app_sites.go             the popular sites check for the window (a button on the idle screen of "Сайт"): CheckSites
                            (emits "site-row" per finished site, 2 min limit), StopSites (keeps what was finished);
                            SitesView / SiteRowView; a row's words come from the ordinary site verdict (locales
                            `sites.row_<id>`, else the diagnosis title); the proxy note comes from the shared local step
   cmd/whynet-cli/          console front end: progress, verdict, -json, -save (AI report); live.go: -live [-for];
-                           app.go: -app, -watch, -steam-game and -steam-online. load.go: -load 16|64|256
+                           app.go: -app, -watch, -steam-game, -steam-online, -timeline and -download
+                           load.go: -load 16|64|256. tools.go: -events, -monitor and -series
                            sites.go: -sites (every site's row as it ends, then the overall verdict; -json, -save)
   internal/probe/          the checks; Env holds everything external, tests swap it
     har.go                 ParseHAR: a HAR record down to address (no query), kind, status, error, phases, IP
@@ -134,6 +136,8 @@ whynet/
                            deltas. app_activity_windows.go samples in a separate worker with a bounded finish.
     app_disk_windows.go    physical read/write throughput across the PC, separate from process I/O
     app_steam.go           baseline offsets for WebHelper logs and bounded, read-only cache header sampling
+    steam_timeline.go      observe changes to the selected files without reading their content during recording
+    app_download.go        match incoming byte totals to app ownership and compare with CPU and PC disk activity
     app_watch.go           rolling TCP rows, process snapshots and timestamps relative to the retained window
     steam_catalog.go       bounded v41 and v42 appinfo reader, picker names and asset references
     steam_artwork.go       metadata before recording, file decode afterwards and opt-in Steam HTTPS checks
@@ -163,6 +167,7 @@ whynet/
     undo_windows.go        the undo journal %LOCALAPPDATA%\whynet\health\undo.json (format, lock, synced write)
   internal/live/            the stability check (design: stability.md); Env holds everything external
     load.go                separate capped transfers and ping sampling. load_facts.go compares medians and loss
+    outages.go             simultaneous controls, DNS sampling, interruptions, recoveries and recurring intervals
     live.go                Link, Result and the types the window and the report read; the two control addresses
     session.go             Start: router (physical adapter's gateway), the node beyond it (first trace round),
                            the server; a tick every 500 ms pings every link at once; a trace round every 5 s;
@@ -174,10 +179,14 @@ whynet/
     wlan_windows.go        Wi-Fi of the router's adapter (wlanapi): signal, RSSI, channel, PHY, rate, SSID
     hotkey_windows.go      Ctrl+Alt+L (the key state polled every 30 ms: games switch RegisterHotKey off)
     env_windows.go         DefaultEnv: the real network
+  internal/inspect/        shared options, progress, time limits and per-tool facts for the window and console
+    journal_windows.go     allowlisted Windows event headers and coverage
+    series.go              bounded HTTPS HEAD attempts, rotating IPs and measuring each stage
   internal/report/         the AI report (Markdown) and its file name; Version (a var, settable with -ldflags);
                            live.go: the stability report, link names and hop notes shared with the window;
                            app.go, app_compare.go and steam_artwork.go: app report, comparison and selected image facts
                            load.go: latency under load table and report
+                           tools.go: monitors, events and HTTPS attempts. app_tables.go: timeline and downloads
                            sites.go: the popular sites report (verdict, shared steps, one row per site, raw data of all)
   internal/update/         newest GitHub release (asset whynet.exe + its SHA-256 digest), version compare,
                            download verification, locked Windows replacement and launch, rollback on launch error
@@ -191,6 +200,8 @@ whynet/
   locales/                 user-facing strings in ru.yaml and en.yaml (diagnoses, live_diagnoses, live, app_diagnoses,
                            app, sites_diagnoses, sites, steps, report, ui, values, notes)
 ```
+
+The [Tools](tools.md) tab uses `frontend/src/tools.mjs` and embedded `rules/tools.yaml`. It shares the one-check lock, language selector and report actions with the other modes. Follow-up buttons prepare a specific check or explicitly request another bounded load test.
 
 ## Data flow
 
@@ -339,6 +350,9 @@ App check facts (`internal/probe/app_check.go`, steps record, names, check, udp 
 | `app.samples`, `app.marks`, `app.marked` | local sample and bookmark counts, true if the user marked any delay |
 | `app.window_checks`, `app.window_timeouts`, `app.window_slow` | completed window checks, 350 ms timeouts and repeated timeouts on one window within the relevant interval |
 | `app.web_error_near_mark` | a newly observed network or TLS error in a Steam WebHelper log near a mark |
+| `app.timeline`, `app.timeline_pairs`, `app.timeline_cached` | selected Steam file observations, completed mark pairs and a measured wait with unchanged decodable artwork |
+| `app.download`, `app.download_samples`, `app.download_peak_bps`, `app.download_pauses` | recording state, seconds retained, peak incoming bytes per second and recovered dips |
+| `app.download_limited`, `app.download_drop`, `app.download_cpu`, `app.download_disk` | limited data or a dip with optional coincident processor or disk activity |
 | `app.icon`, `app.hero` | final file states for the chosen game. Full timing, initial states and sizes live in `activity.artwork` |
 | `app.icon_remote`, `app.hero_remote` | outcome for a known Steam image when the server check was enabled |
 | `app.image_invalid` | at least one selected local image failed to decode |

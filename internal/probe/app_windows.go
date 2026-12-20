@@ -223,10 +223,21 @@ func StartUDP() (rec *UDPRecorder, stop func() UDPRecording) {
 
 var ErrTCPTable = errors.New("could not read TCP connections")
 
+type CaptureOptions struct {
+	Download *DownloadRecorder
+	UDP      *UDPRecorder
+	Timeline bool
+	Game     *SteamSelection
+}
+
 // RecordApp follows the program's TCP connections until done closes or ctx ends, reading the
-// table every 250 ms; progress (may be nil) gets the servers so far about once a second. udp (may
-// be nil) is told the program's processes as they change; its datagrams come from package etw.
-func RecordApp(ctx context.Context, exe string, browsers []string, udp *UDPRecorder, marks *AppMarks, done <-chan struct{}, progress func([]AppServer)) (AppRecording, error) {
+// table every 250 ms. Progress (may be nil) gets the servers so far about once a second.
+func RecordApp(ctx context.Context, exe string, browsers []string, opts *CaptureOptions, marks *AppMarks, done <-chan struct{}, progress func([]AppServer)) (AppRecording, error) {
+	if opts == nil {
+		opts = &CaptureOptions{}
+	}
+	udp := opts.UDP
+	defer opts.Download.Close()
 	start := marks.start
 	pids := programPIDs(exe, browsers)
 	if len(pids) == 0 {
@@ -240,6 +251,12 @@ func RecordApp(ctx context.Context, exe string, browsers []string, udp *UDPRecor
 	}
 	r := newRecorder()
 	r.start = start
+	opts.Download.set(start, pids)
+	var stopTrace func(time.Time) *SteamTimeline
+	if opts.Timeline && !marks.watch {
+		r.trace = true
+		stopTrace = opts.Game.trace(ctx, start)
+	}
 	worker := startActivity(marks, exe, pids)
 	var ring watchTCP
 	sampled := false
@@ -259,7 +276,17 @@ func RecordApp(ctx context.Context, exe string, browsers []string, udp *UDPRecor
 			udp.end = end
 			udp.mu.Unlock()
 		}
+		var timeline *SteamTimeline
+		if stopTrace != nil {
+			timeline = stopTrace(end)
+			timeline.TCPAtS = r.tcpAt
+			timeline.Partial = timeline.Partial || r.tcpPartial
+		}
 		activity := worker.finish(end)
+		activity.Timeline = timeline
+		if opts.Download != nil {
+			activity.Download = opts.Download.result(end.Sub(start), activity)
+		}
 		activity.Marks = bookmarks
 		var servers []*AppServer
 		if marks.watch {
@@ -284,7 +311,9 @@ func RecordApp(ctx context.Context, exe string, browsers []string, udp *UDPRecor
 			return finish()
 		}
 		if now.Sub(lastProcs) >= appProcsEvery {
-			if p := programPIDs(exe, browsers); p != nil {
+			p := programPIDs(exe, browsers)
+			opts.Download.set(now, p)
+			if p != nil {
 				pids = p
 				worker.update(p)
 				if udp != nil {
@@ -298,6 +327,8 @@ func RecordApp(ctx context.Context, exe string, browsers []string, udp *UDPRecor
 		} else if err == nil {
 			sampled = true
 			r.add(now, rows, pids)
+		} else if r.trace {
+			r.tcpPartial = true
 		}
 		if progress != nil && now.Sub(lastProgress) >= time.Second {
 			progress(r.snapshot(now))

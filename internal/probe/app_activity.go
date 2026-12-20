@@ -116,16 +116,18 @@ func contentHost(profile, name string) bool {
 // AppActivity contains only selected counters, known product labels and relative times.
 // Process numbers are local to the recording. No paths, window titles, log lines or game IDs.
 type AppActivity struct {
-	Artwork    *SteamArtwork  `json:"artwork,omitempty"`
-	Background bool           `json:"background,omitempty"`
-	Profile    string         `json:"profile,omitempty"`
-	Samples    []AppSample    `json:"samples,omitempty"`
-	Processes  []AppProcess   `json:"processes,omitempty"`
-	Scanned    int            `json:"modules_scanned"`
-	Modules    []string       `json:"modules,omitempty"`
-	Steam      *SteamActivity `json:"steam,omitempty"`
-	Marks      []AppMark      `json:"marks,omitempty"`
-	Partial    bool           `json:"partial,omitempty"`
+	Download   *DownloadResult `json:"download,omitempty"`
+	Timeline   *SteamTimeline  `json:"timeline,omitempty"`
+	Artwork    *SteamArtwork   `json:"artwork,omitempty"`
+	Background bool            `json:"background,omitempty"`
+	Profile    string          `json:"profile,omitempty"`
+	Samples    []AppSample     `json:"samples,omitempty"`
+	Processes  []AppProcess    `json:"processes,omitempty"`
+	Scanned    int             `json:"modules_scanned"`
+	Modules    []string        `json:"modules,omitempty"`
+	Steam      *SteamActivity  `json:"steam,omitempty"`
+	Marks      []AppMark       `json:"marks,omitempty"`
+	Partial    bool            `json:"partial,omitempty"`
 }
 
 // CPU percentages use one logical processor as 100%. -1 means no comparable readings.
@@ -154,6 +156,7 @@ type AppSample struct {
 
 // DiskRate covers all physical disks and all processes, in bytes per second.
 type DiskRate struct {
+	Busy  *int  `json:"busy_pct,omitempty"`
 	Read  int64 `json:"read_bps"`
 	Write int64 `json:"write_bps"`
 }
@@ -256,6 +259,43 @@ func activityFacts(s *Step, a *AppActivity, servers []*AppServer, udp UDPRecordi
 		return
 	}
 	a.correlate(servers, udp)
+	if d := a.Download; d != nil {
+		s.Facts["app.download"] = d.State
+		s.Facts["app.download_samples"] = strconv.Itoa(len(d.Samples))
+		s.Facts["app.download_pauses"] = strconv.Itoa(len(d.Pauses))
+		s.Facts["app.download_peak_bps"] = strconv.FormatInt(d.Peak, 10)
+		if d.State != "recorded" || d.Partial || len(d.Samples) < 5 || d.Peak < 256<<10 {
+			s.Facts["app.download_limited"] = "true"
+			s.Status = "warn"
+		}
+		for _, p := range d.Pauses {
+			s.Status = "warn"
+			s.Facts["app.download_drop"] = "true"
+			if p.Disk >= 2 {
+				s.Facts["app.download_disk"] = "true"
+			}
+			if p.CPU >= 2 {
+				s.Facts["app.download_cpu"] = "true"
+			}
+		}
+	}
+	if a.Timeline != nil {
+		s.Facts["app.timeline"] = "true"
+		s.Facts["app.timeline_pairs"] = strconv.Itoa(len(a.Marks) / 2)
+		if len(a.Marks) < 2 || len(a.Marks)%2 != 0 || a.Timeline.Partial {
+			s.Status = "warn"
+		}
+		if art := a.Artwork; art != nil && !a.Timeline.Partial && len(a.Timeline.Events) == 2 &&
+			art.Icon.Before == "present" && art.Hero.Before == "present" && !art.Icon.Changed && !art.Hero.Changed &&
+			art.Icon.State == "ok" && art.Hero.State == "ok" && a.Timeline.Events[0].Kind == "present" && a.Timeline.Events[1].Kind == "present" {
+			for i := 1; i < len(a.Marks); i += 2 {
+				if a.Marks[i].AtS-a.Marks[i-1].AtS >= 2 && a.Timeline.Events[1].AtS <= a.Marks[i-1].AtS {
+					s.Facts["app.timeline_cached"] = "true"
+					break
+				}
+			}
+		}
+	}
 	if x := a.Artwork; x != nil {
 		s.Facts["app.icon"] = x.Icon.State
 		s.Facts["app.hero"] = x.Hero.State

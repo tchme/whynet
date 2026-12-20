@@ -105,6 +105,10 @@ The [controlled test](stability.md#latency-under-load-230) uses the embedded `ru
 | `load_close` | Both directions have sufficient data and neither external control increased by 25 ms. The test may have stopped before saturating the link. |
 | `load_partial` | Remaining cases, including conflicting controls, blocked transfers or insufficient duration. |
 
+## Tool verdicts
+
+The [Tools catalog](tools.md#rules-and-next-checks) describes the `watch_*`, `log_*` and `series_*` families, in rule order, with measurement limits. See `TestToolRules`, `TestMonitorIntervals`, `TestJournalSelection` and `TestHTTPSOnlySeries`.
+
 ## App check verdicts
 
 Rules in `rules/app.yaml` (first match wins), texts under `app_diagnoses` in `locales/ru.yaml`, facts in [architecture.md](architecture.md). "Lab" = `rules/app_lab_test.go` (recorded servers against local servers), "table" = `rules/app_test.go`.
@@ -129,6 +133,11 @@ Rules in `rules/app.yaml` (first match wins), texts under `app_diagnoses` in `lo
 | `app_steam_web` | Steam logged a network or TLS error near a delay. The request is unknown. | `app.profile=steam` and `app.web_error_near_mark=true` | table, `TestSteamNewLinesOnly`, `TestAppActivityLab` |
 | `app_steam_image` | A selected local icon or background failed to decode. A file can still be downloading. | `app.profile=steam` and `app.image_invalid=true`. A missing file, unavailable server or unknown format alone cannot trigger this finding. | `TestSteamSelectedArtwork`, `TestAppMatch` |
 | `app_steam_fetch` | The selected icon or background was missing and a separate request for that asset failed. Steam may use another route. | `app.profile=steam`, local `missing` and corresponding remote `http`, `failed` or `invalid` for the same asset. | `TestSteamCDN`, `TestAppMatch` |
+| `app_timeline_missing` | A timeline has no complete pair of marks. | `app.timeline=true` and `app.timeline_pairs=0` | `TestTimelineEvidence` |
+| `app_timeline_cached` | Both files were in cache throughout a marked wait of at least two seconds and decoded afterwards. | `app.profile=steam` and `app.timeline_cached=true` | `TestTimelineEvidence` |
+| `app_download_limited` | Insufficient receive data. | Permission denied, partial recording, fewer than five full seconds or peak under 256 KiB/s. | `TestDownloadNoFalsePause` |
+| `app_download_disk`, `app_download_cpu` | A recovered dip coincided with busy disks across the PC or CPU activity in the app. | Two corresponding samples at 85% disk or 80% CPU. Stronger network findings come first. | `TestDownloadIntervalsAndCounters` |
+| `app_download_drop`, `app_download_steady` | A [recovered dip](appcheck.md#stage-5-steam-timeline-and-download-rates-240) occurred, or none was observed. | `app.download_drop=true` or a sufficient `recorded` interval. | `TestDownloadNoFalsePause`, `TestAppMatch` |
 | `app_no_traffic_any` | Neither TCP nor UDP went out while recording (UDP recorded) | `app.servers=0`, `app.udp=recorded`, `app.udp_servers=0` | table |
 | `app_no_traffic` | The program opened no TCP connection while recording (offline, waiting, or UDP only). UDP unavailable. | `app.servers=0`, `app.udp!=recorded` | table, lab |
 | `app_delay_unclear` | User marked a delay. No stronger finding explains it. | `app.marked=true` | table, `TestAppActivityLab`, live Steam with control marks |

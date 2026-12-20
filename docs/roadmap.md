@@ -17,6 +17,7 @@ Order of work agreed on 2026-12-16. The app stays on Go + Wails: a Rust rewrite 
 | 11 | 2.1.0 — Image loading and DNS comparison | Automatic browser checks measure first content and image arrivals. For an eligible slow or failed image, compare system DNS with three services over HTTPS. [Detection and test cases](diagnoses.md). |
 | 12 | 2.2.0 — Delays inside desktop apps | [App check](appcheck.md#stage-3-app-delays-220) groups launcher helpers, compares marks with network and local measurements, recognizes loaded add-ons and checks Steam cache and WebHelper evidence. |
 | 13 | 2.3.0 — Intermittent delays | [Two app recordings, selected Steam artwork and background capture](appcheck.md#stage-4-intermittent-delays-230). [Opt-in latency under load](stability.md#latency-under-load-230) with a total traffic budget. |
+| 14 | 2.4.0 — Timing and intermittent failures | [Paired Steam marks and per-app download rates](appcheck.md#stage-5-steam-timeline-and-download-rates-240). [Connection monitoring, recent Windows events, repeated HTTPS checks and contextual next steps](tools.md). |
 
 Stages 1.3.0 through 1.7.0 were development milestones. Version 2.0.0 is the first public release after 1.2.2.
 

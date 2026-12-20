@@ -1,3 +1,24 @@
+export namespace inspect {
+	
+	export class Options {
+	    kind: string;
+	    amount: number;
+	    host: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Options(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.amount = source["amount"];
+	        this.host = source["host"];
+	    }
+	}
+
+}
+
 export namespace live {
 	
 	export class CPUSummary {
@@ -197,6 +218,8 @@ export namespace main {
 	    watch: boolean;
 	    gameId: string;
 	    online: boolean;
+	    timeline: boolean;
+	    download: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new AppOptions(source);
@@ -209,9 +232,12 @@ export namespace main {
 	        this.watch = source["watch"];
 	        this.gameId = source["gameId"];
 	        this.online = source["online"];
+	        this.timeline = source["timeline"];
+	        this.download = source["download"];
 	    }
 	}
 	export class AppServerView {
+	    series_host?: string;
 	    proto: string;
 	    label: string;
 	    name_from: string;
@@ -233,6 +259,7 @@ export namespace main {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.series_host = source["series_host"];
 	        this.proto = source["proto"];
 	        this.label = source["label"];
 	        this.name_from = source["name_from"];
@@ -482,6 +509,7 @@ export namespace main {
 	    }
 	}
 	export class HostView {
+	    series?: boolean;
 	    host: string;
 	    kinds: string;
 	    ping_ms: number;
@@ -499,6 +527,7 @@ export namespace main {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.series = source["series"];
 	        this.host = source["host"];
 	        this.kinds = source["kinds"];
 	        this.ping_ms = source["ping_ms"];
@@ -845,6 +874,7 @@ export namespace main {
 	    app_steps: StepView[];
 	    ui: Record<string, string>;
 	    live: Record<string, string>;
+	    tools: Record<string, string>;
 	    app: Record<string, string>;
 	    version: string;
 	    browser: string;
@@ -864,6 +894,7 @@ export namespace main {
 	        this.app_steps = this.convertValues(source["app_steps"], StepView);
 	        this.ui = source["ui"];
 	        this.live = source["live"];
+	        this.tools = source["tools"];
 	        this.app = source["app"];
 	        this.version = source["version"];
 	        this.browser = source["browser"];
@@ -1037,6 +1068,7 @@ export namespace main {
 	    sites?: SitesView;
 	    live?: LiveView;
 	    load?: report.LoadView;
+	    tools?: Record<string, report.ToolView>;
 	    program?: AppView;
 	    health?: HealthView;
 	
@@ -1051,6 +1083,7 @@ export namespace main {
 	        this.sites = this.convertValues(source["sites"], SitesView);
 	        this.live = this.convertValues(source["live"], LiveView);
 	        this.load = this.convertValues(source["load"], report.LoadView);
+	        this.tools = this.convertValues(source["tools"], report.ToolView, true);
 	        this.program = this.convertValues(source["program"], AppView);
 	        this.health = this.convertValues(source["health"], HealthView);
 	    }
@@ -1236,7 +1269,33 @@ export namespace report {
 	        this.online = source["online"];
 	    }
 	}
+	export class AppTable {
+	    title: string;
+	    summary: string[];
+	    columns: string[];
+	    rows: string[][];
+	    note: string;
+	    series?: number[][];
+	    pauses?: boolean[];
+	
+	    static createFrom(source: any = {}) {
+	        return new AppTable(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.title = source["title"];
+	        this.summary = source["summary"];
+	        this.columns = source["columns"];
+	        this.rows = source["rows"];
+	        this.note = source["note"];
+	        this.series = source["series"];
+	        this.pauses = source["pauses"];
+	    }
+	}
 	export class AppObservations {
+	    download?: AppTable;
+	    timeline?: AppTable;
 	    artwork?: SteamImageRow[];
 	    modules: string;
 	    details: string[];
@@ -1249,6 +1308,8 @@ export namespace report {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.download = this.convertValues(source["download"], AppTable);
+	        this.timeline = this.convertValues(source["timeline"], AppTable);
 	        this.artwork = this.convertValues(source["artwork"], SteamImageRow);
 	        this.modules = source["modules"];
 	        this.details = source["details"];
@@ -1274,6 +1335,7 @@ export namespace report {
 		    return a;
 		}
 	}
+	
 	export class LoadRow {
 	    name: string;
 	    info: string;
@@ -1293,6 +1355,7 @@ export namespace report {
 	    }
 	}
 	export class LoadView {
+	    next_budget?: number;
 	    title: string;
 	    explain: string;
 	    advice: string;
@@ -1306,6 +1369,7 @@ export namespace report {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.next_budget = source["next_budget"];
 	        this.title = source["title"];
 	        this.explain = source["explain"];
 	        this.advice = source["advice"];
@@ -1382,6 +1446,33 @@ export namespace report {
 		}
 	}
 	
+	
+	export class ToolView {
+	    id: string;
+	    title: string;
+	    explain: string;
+	    advice: string;
+	    summary: string[];
+	    columns: string[];
+	    rows: string[][];
+	    note: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ToolView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.explain = source["explain"];
+	        this.advice = source["advice"];
+	        this.summary = source["summary"];
+	        this.columns = source["columns"];
+	        this.rows = source["rows"];
+	        this.note = source["note"];
+	    }
+	}
 
 }
 

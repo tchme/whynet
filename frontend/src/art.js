@@ -1,4 +1,8 @@
 const paths={
+ tools:'M4 5h4m4 0h8M4 12h10m4 0h2M4 19h2m4 0h10M8 3h4v4H8zM14 10h4v4h-4zM6 17h4v4H6z',
+ pulse:'M2 12h5l3-8 4 16 3-8h5',
+ journal:'M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l4 2',
+ server:'M3 4h18v6H3zM3 14h18v6H3zM7 7h.1M7 17h.1M12 10v4',
  globe:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2c-6 5-6 15 0 20 6-5 6-15 0-20',
  game:'M8 6h8c4 0 5 5 6 11 0 4-4 3-7-1H9c-3 4-7 5-7 1C3 11 4 6 8 6ZM6 11h4m-2-2v4m7-1h.1m2-2h.1',
  app:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',

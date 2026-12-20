@@ -11,12 +11,13 @@ import (
 )
 
 type LoadView struct {
-	Title   string    `json:"title"`
-	Explain string    `json:"explain"`
-	Advice  string    `json:"advice"`
-	Note    string    `json:"note"`
-	Columns []string  `json:"columns"`
-	Rows    []LoadRow `json:"rows"`
+	NextBudget int       `json:"next_budget,omitempty"`
+	Title      string    `json:"title"`
+	Explain    string    `json:"explain"`
+	Advice     string    `json:"advice"`
+	Note       string    `json:"note"`
+	Columns    []string  `json:"columns"`
+	Rows       []LoadRow `json:"rows"`
 }
 
 type LoadRow struct {
@@ -30,6 +31,11 @@ func LoadTable(res *live.LoadResult, v rules.Verdict, t *locales.Texts) *LoadVie
 	w := t.Live
 	d := t.LoadDiagnoses[v.ID]
 	out := &LoadView{Title: d.Title, Explain: d.Explain, Advice: d.Advice, Note: w["load_note"]}
+	// Only a short, otherwise successful transfer can justify a larger test.
+	// The UI still needs a separate, explicit action to start it.
+	if v.ID == "load_partial" && (res.Budget == 16 || res.Budget == 64) && canExtendTransfer(res) {
+		out.NextBudget = res.Budget * 4
+	}
 	if res.VPN {
 		out.Note += " " + w["load_vpn"]
 	}
@@ -79,6 +85,32 @@ func LoadTable(res *live.LoadResult, v rules.Verdict, t *locales.Texts) *LoadVie
 	return out
 }
 
+func canExtendTransfer(res *live.LoadResult) bool {
+	if len(res.Phases) != 3 || res.Phases[0].State != "ok" {
+		return false
+	}
+	for _, id := range []string{live.CtlRU, live.CtlWorld} {
+		base := res.Phases[0].Pings[id]
+		if !base.Enough() || base.Median < 1 {
+			return false
+		}
+	}
+	short := false
+	for _, p := range res.Phases[1:] {
+		switch p.State {
+		case "short":
+			if p.Bytes != int64(res.Budget)<<19 {
+				return false
+			}
+			short = true
+		case "ok":
+		default:
+			return false
+		}
+	}
+	return short
+}
+
 func LoadFileName(res *live.LoadResult) string {
 	return "whynet-load-" + res.Started.Format("2006-01-02-150405") + ".md"
 }
@@ -98,5 +130,8 @@ func LoadMarkdown(res *live.LoadResult, v rules.Verdict, t *locales.Texts, hide 
 		fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", cell(s), cell(row.Pings[0]), cell(row.Pings[1]), cell(row.Pings[2]))
 	}
 	fmt.Fprintf(&b, "\n%s\n\n%s\n", view.Note, locales.Fill(w["load_limit"], map[string]string{"n": strconv.Itoa(res.Budget)}))
+	if view.NextBudget > 0 {
+		fmt.Fprintf(&b, "\n%s\n", locales.Fill(w["load_next_reason"], map[string]string{"n": strconv.Itoa(view.NextBudget)}))
+	}
 	return finishReport(b.String(), r, map[string]any{"check": res, "verdict": v}, hide)
 }

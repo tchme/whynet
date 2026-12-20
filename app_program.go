@@ -10,6 +10,7 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"whynet/internal/domain"
 	"whynet/internal/live"
 	"whynet/internal/probe"
 	"whynet/internal/report"
@@ -24,24 +25,26 @@ const appMaxRecord = 2 * time.Minute
 
 // AppServerView is one server of the program, for the recording screen and the "Details" table.
 type AppServerView struct {
-	Proto    string `json:"proto"`     // TCP, UDP
-	Label    string `json:"label"`     // its name, or its address and port
-	NameFrom string `json:"name_from"` // where the name came from; "" while recording
-	Addr     string `json:"addr"`      // address:port
-	Owner    string `json:"owner"`
-	Ad       bool   `json:"ad"`
-	Content  bool   `json:"content"`
-	Conns    int    `json:"conns"`
-	Seen     string `json:"seen"` // what the program went through
-	SeenTone string `json:"seen_tone"`
-	Check    string `json:"check"` // whynet's own check; "" while recording
-	Tone     string `json:"tone"`
-	Ping     string `json:"ping"`
-	Zapret   string `json:"zapret"`
+	SeriesHost string `json:"series_host,omitempty"`
+	Proto      string `json:"proto"`     // TCP, UDP
+	Label      string `json:"label"`     // its name, or its address and port
+	NameFrom   string `json:"name_from"` // where the name came from; "" while recording
+	Addr       string `json:"addr"`      // address:port
+	Owner      string `json:"owner"`
+	Ad         bool   `json:"ad"`
+	Content    bool   `json:"content"`
+	Conns      int    `json:"conns"`
+	Seen       string `json:"seen"` // what the program went through
+	SeenTone   string `json:"seen_tone"`
+	Check      string `json:"check"` // whynet's own check; "" while recording
+	Tone       string `json:"tone"`
+	Ping       string `json:"ping"`
+	Zapret     string `json:"zapret"`
 }
 
 // AppTick is the recording screen's state, sent once a second as "app-tick".
 type AppTick struct {
+	Download  string          `json:"download,omitempty"`
 	Remaining int             `json:"remaining"`
 	Seconds   int             `json:"seconds"`
 	Conns     int             `json:"conns"`
@@ -69,6 +72,8 @@ type AppView struct {
 
 // appTones colour the app verdicts; anything not listed is "bad".
 var appTones = map[string]string{
+	"app_download_limited": "warn", "app_download_disk": "warn", "app_download_cpu": "warn", "app_download_drop": "warn", "app_download_steady": "ok",
+	"app_timeline_cached": "warn", "app_timeline_missing": "warn",
 	"app_ok": "ok", "app_no_traffic": "warn", "app_flaky": "warn", "app_lossy": "warn", "app_router_path": "warn",
 	"app_game_filter_none": "warn", "app_dpi_conflict": "warn", "app_dpi_not_listed": "warn", "app_dpi_fails": "warn", "unknown": "warn",
 	"app_no_traffic_any": "warn", "app_udp_freezes": "warn", "app_udp_ok": "ok",
@@ -82,11 +87,13 @@ func (a *App) ListPrograms() ([]probe.Program, error) {
 }
 
 type AppOptions struct {
-	UDP     bool   `json:"udp"`
-	Compare bool   `json:"compare"`
-	Watch   bool   `json:"watch"`
-	GameID  string `json:"gameId"`
-	Online  bool   `json:"online"`
+	UDP      bool   `json:"udp"`
+	Compare  bool   `json:"compare"`
+	Watch    bool   `json:"watch"`
+	GameID   string `json:"gameId"`
+	Online   bool   `json:"online"`
+	Timeline bool   `json:"timeline"`
+	Download bool   `json:"download"`
 }
 
 // SteamGames is called only after opting into the local game picker.
@@ -116,6 +123,12 @@ func (a *App) RecordApp(exe string, opts AppOptions) (*AppView, error) {
 	if opts.UDP && opts.Watch {
 		return nil, errors.New(tx.App["watch_tcp"])
 	}
+	if opts.Timeline && (opts.Watch || opts.GameID == "") {
+		return nil, errors.New(tx.App["timeline_invalid"])
+	}
+	if opts.Download && (opts.UDP || opts.Watch || opts.Timeline || opts.GameID != "" || opts.Online) {
+		return nil, errors.New(tx.App["download_invalid"])
+	}
 	if (opts.GameID != "" || opts.Online) && (!strings.EqualFold(exe, "steam.exe") || !probe.ValidSteamID(opts.GameID)) {
 		return nil, errors.New(tx.App["game_invalid"])
 	}
@@ -133,6 +146,11 @@ func (a *App) RecordApp(exe string, opts AppOptions) (*AppView, error) {
 	}
 	udpRes := probe.UDPRecording{State: "off"}
 	var udpRec *probe.UDPRecorder
+	var down *probe.DownloadRecorder
+	if opts.Download {
+		down = probe.StartDownload()
+		defer down.Close()
+	}
 	stopUDP := func() probe.UDPRecording { return udpRes }
 	if opts.UDP {
 		udpRec, stopUDP = probe.StartUDP() // waits for the UAC answer
@@ -168,8 +186,17 @@ func (a *App) RecordApp(exe string, opts AppOptions) (*AppView, error) {
 	if opts.Watch {
 		show = a.recordInTray(tx.App["watch_tip"])
 	}
-	recording, err := probe.RecordApp(recCtx, exe, a.markers.Browsers, udpRec, marks, done, func(s []probe.AppServer) {
+	capture := &probe.CaptureOptions{UDP: udpRec, Game: selection, Timeline: opts.Timeline, Download: down}
+	recording, err := probe.RecordApp(recCtx, exe, a.markers.Browsers, capture, marks, done, func(s []probe.AppServer) {
 		t := a.appTick(s, time.Since(start))
+		if down != nil {
+			status, rate := down.Latest(time.Now())
+			if status != "recorded" {
+				t.Download = tx.App["download_"+status]
+			} else {
+				t.Download = locales.Fill(tx.App["download_live"], map[string]string{"rate": report.ReceiveRate(tx, rate)})
+			}
+		}
 		if opts.Watch {
 			t.Remaining = marks.Remaining()
 		}
@@ -291,6 +318,9 @@ func (a *App) appView(res *probe.AppResult, v rules.Verdict, previous *report.Ap
 	}
 	for _, s := range res.Servers {
 		sv := a.serverView(s)
+		if !s.Ad && s.Port == 443 && domain.Site(s.Name) && (s.Cut > 0 || s.Stuck > 0 || sv.Tone == "bad" || sv.Tone == "warn") {
+			sv.SeriesHost = s.Name
+		}
 		if sv.Zapret != "" && facts["local.dpi_tool"] == "none" {
 			sv.Zapret = tx.App["zapret_off"] // installed, not running: its lists change nothing now
 		}

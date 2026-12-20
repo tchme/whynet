@@ -14,6 +14,10 @@ export function CancelLoad() {
   return window['go']['main']['App']['CancelLoad']();
 }
 
+export function CancelTool() {
+  return window['go']['main']['App']['CancelTool']();
+}
+
 export function Check(arg1) {
   return window['go']['main']['App']['Check'](arg1);
 }
@@ -36,6 +40,10 @@ export function CheckRuleUpdates() {
 
 export function CheckSites() {
   return window['go']['main']['App']['CheckSites']();
+}
+
+export function CheckTool(arg1) {
+  return window['go']['main']['App']['CheckTool'](arg1);
 }
 
 export function CheckUpdate() {
@@ -68,6 +76,10 @@ export function FinishBrowser() {
 
 export function FinishLive() {
   return window['go']['main']['App']['FinishLive']();
+}
+
+export function FinishMonitor() {
+  return window['go']['main']['App']['FinishMonitor']();
 }
 
 export function FitWindow(arg1, arg2) {

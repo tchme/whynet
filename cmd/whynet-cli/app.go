@@ -20,9 +20,11 @@ import (
 )
 
 type appCapture struct {
-	watch  bool
-	game   string
-	online bool
+	watch    bool
+	game     string
+	online   bool
+	timeline bool
+	download bool
 }
 
 // runApp is the app check from the console: pick the program by name or PID, record its TCP
@@ -76,6 +78,14 @@ func runApp(target string, dur time.Duration, withUDP, asJSON, save, hide bool, 
 	}
 	udp := probe.UDPRecording{State: "off"}
 	var udpRec *probe.UDPRecorder
+	var down *probe.DownloadRecorder
+	if opts.download {
+		if !asJSON {
+			fmt.Println(t.App["download_hint"])
+		}
+		down = probe.StartDownload()
+		defer down.Close()
+	}
 	stopUDP := func() probe.UDPRecording { return udp }
 	if withUDP {
 		udpRec, stopUDP = probe.StartUDP()
@@ -105,6 +115,12 @@ func runApp(target string, dur time.Duration, withUDP, asJSON, save, hide bool, 
 			conns, cut, stuck = conns+x.Conns, cut+x.Cut, stuck+x.Stuck
 		}
 		secs := int(time.Since(start).Seconds())
+		if down != nil {
+			status, rate := down.Latest(time.Now())
+			if status == "recorded" {
+				fmt.Println(locales.Fill(t.App["download_live"], map[string]string{"rate": report.ReceiveRate(t, rate)}))
+			}
+		}
 		fmt.Println(locales.Fill(t.App["progress"], map[string]string{"time": fmt.Sprintf("%d:%02d", secs/60, secs%60),
 			"servers": strconv.Itoa(len(s)), "conns": strconv.Itoa(conns), "cut": strconv.Itoa(cut), "stuck": strconv.Itoa(stuck)}))
 	}
@@ -113,7 +129,11 @@ func runApp(target string, dur time.Duration, withUDP, asJSON, save, hide bool, 
 			fmt.Println(locales.Fill(t.App["mark_count"], map[string]string{"n": strconv.Itoa(n)}))
 		}
 	})
-	recording, err := probe.RecordApp(ctx, prog.Exe, markers.Browsers, udpRec, marks, nil, progress)
+	if opts.timeline && !asJSON {
+		fmt.Println(t.App["timeline_hint"])
+	}
+	capture := &probe.CaptureOptions{UDP: udpRec, Game: selection, Timeline: opts.timeline, Download: down}
+	recording, err := probe.RecordApp(ctx, prog.Exe, markers.Browsers, capture, marks, nil, progress)
 	hot.Close()
 	udp = stopUDP()
 	if err == probe.ErrTCPTable {
@@ -153,6 +173,22 @@ func runApp(target string, dur time.Duration, withUDP, asJSON, save, hide bool, 
 		fmt.Printf("\n%s (%s)\n%s\n→ %s\n", d.Title, t.Confidence[v.Confidence], locales.Fill(d.Explain, facts), locales.Fill(d.Advice, facts))
 		if v := report.AppActivity(t, res); v != nil {
 			fmt.Println("\n" + t.App["activity_title"])
+			for _, table := range []*report.AppTable{v.Timeline, v.Download} {
+				if table == nil {
+					continue
+				}
+				fmt.Println(table.Title)
+				for _, s := range table.Summary {
+					fmt.Println(s)
+				}
+				if len(table.Rows) > 0 {
+					fmt.Println(strings.Join(table.Columns, " | "))
+				}
+				for _, row := range table.Rows {
+					fmt.Println(strings.Join(row, " | "))
+				}
+				fmt.Println(table.Note)
+			}
 			if v.Modules != "" {
 				fmt.Println(v.Modules)
 			}

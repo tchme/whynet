@@ -1,5 +1,12 @@
 # Diagnostics after 1.1
 
+## A blocked DNS call could hide an interruption
+
+- **Symptom** The first monitoring implementation reported an unavailable sample when a scheduled DNS lookup was still waiting after 900 ms. Fast failures produced a DNS incident while a silent resolver could leave none.
+- **Cause** The watchdog discarded the state of a running query and treated it the same as a skipped measurement.
+- **Fix** Mark the missed deadline only for a scheduled query with a full time budget. Keep the outstanding call in its single slot. Skip overlapping calls and leave recovery open until an observed reply. A late extra lookup on simultaneous ping loss cannot claim a full DNS timeout.
+- **Verification** `TestMonitorStuckResolver` blocks the resolver, observes one timeout and one unavailable sample, then supplies a reply. `TestMonitorChecksDNSOnFirstPairedLoss` checks the extra lookup.
+
 ## Steam picker missed games in lettered catalog shards
 
 - **Symptom** The first v42 picker path returned only part of the local catalog. Some games with cached images had no title or asset metadata.

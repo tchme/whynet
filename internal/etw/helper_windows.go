@@ -32,10 +32,11 @@ var ErrDeclined = errors.New("etw: the administrator prompt was declined")
 // Elevated reports whether this process runs as administrator.
 func Elevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
 
-// line is one line of the helper's stream: a datagram or a frame.
+// line is one line of the helper's stream.
 type line struct {
-	U *Packet `json:",omitempty"`
-	F *Frame  `json:",omitempty"`
+	U *Packet  `json:",omitempty"`
+	F *Frame   `json:",omitempty"`
+	R *Traffic `json:",omitempty"`
 }
 
 func jobs(h Handlers) string {
@@ -46,6 +47,9 @@ func jobs(h Handlers) string {
 	if h.Frame != nil {
 		j = append(j, "frames")
 	}
+	if h.Receive != nil {
+		j = append(j, "receive")
+	}
 	return strings.Join(j, ",")
 }
 
@@ -55,7 +59,7 @@ func jobs(h Handlers) string {
 // connection breaks, however this process died, so a kill cannot leave a session behind.
 // h's funcs are called from one goroutine at a time.
 func Stream(h Handlers, limit time.Duration) (stop func() error, err error) {
-	if h.Packet == nil && h.Frame == nil {
+	if h.Packet == nil && h.Frame == nil && h.Receive == nil {
 		return nil, errors.New("etw: nothing to record")
 	}
 	conn, rd, err := Elevate(jobs(h), limit)
@@ -91,6 +95,9 @@ func receiveStream(conn net.Conn, rd *bufio.Reader, h Handlers) (func() error, e
 			}
 			if l.F != nil && h.Frame != nil {
 				h.Frame(*l.F)
+			}
+			if l.R != nil && h.Receive != nil {
+				h.Receive(*l.R)
 			}
 		}
 	}()
@@ -211,7 +218,8 @@ func runJob(addr, key string, job Job, limit time.Duration) error {
 // ones with QueryAllTraces if it is ever seen.
 func runHelper(addr, key string, jobs []string, limit time.Duration) error {
 	udp, frames := slices.Contains(jobs, "udp"), slices.Contains(jobs, "frames")
-	if !udp && !frames {
+	receive := slices.Contains(jobs, "receive")
+	if !udp && !frames && !receive {
 		return errors.New("etw: the helper was given nothing to record")
 	}
 	conn, err := dialWindow(addr, key)
@@ -246,6 +254,11 @@ func runHelper(addr, key string, jobs []string, limit time.Duration) error {
 	if frames {
 		h.Frame = func(f Frame) { send(line{F: &f}) }
 	}
+	var totals receiveTotals
+	if receive {
+		totals = make(receiveTotals)
+		h.Receive = func(r Traffic) { mu.Lock(); totals.add(r); mu.Unlock() }
+	}
 	s, err := Start(sessionName(), h)
 	if err != nil {
 		mu.Unlock()
@@ -267,6 +280,11 @@ func runHelper(addr, key string, jobs []string, limit time.Duration) error {
 			return errors.New("etw: the recording session ended")
 		case <-flush.C:
 			mu.Lock()
+			for bucket, n := range totals {
+				r := Traffic{Time: bucket.time, PID: bucket.pid, Bytes: n}
+				enc.Encode(line{R: &r})
+			}
+			clear(totals)
 			err := w.Flush()
 			mu.Unlock()
 			if err != nil {
@@ -274,6 +292,24 @@ func runHelper(addr, key string, jobs []string, limit time.Duration) error {
 			}
 		}
 	}
+}
+
+type receiveBucket struct {
+	time time.Time
+	pid  uint32
+}
+
+// Bound both the transport and memory cost under heavy transfers. An
+// overflow marker invalidates the run instead of manufacturing a zero.
+type receiveTotals map[receiveBucket]int64
+
+func (t receiveTotals) add(r Traffic) {
+	b := receiveBucket{r.Time.Truncate(100 * time.Millisecond), r.PID}
+	if _, ok := t[b]; !ok && len(t) >= 4096 {
+		t[receiveBucket{}] = -1
+		return
+	}
+	t[b] += r.Bytes
 }
 
 // sessionName is per process, so a second whynet (or a leftover helper) gets its own session.

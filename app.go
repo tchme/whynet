@@ -58,6 +58,9 @@ type App struct {
 	prevLive    *live.Result // the check "Проверить ещё раз и сравнить" compares with
 	liveVerdict rules.Verdict
 	loadCancel  context.CancelFunc
+	tools       map[string]toolResult
+	toolCancel  context.CancelFunc
+	toolDone    chan struct{}
 	lastLoad    *live.LoadResult
 	loadVerdict rules.Verdict
 
@@ -204,6 +207,7 @@ type SlowView struct {
 
 // HostView is one server the page loads from, for the "Details" table.
 type HostView struct {
+	Series   bool   `json:"series,omitempty"`
 	Host     string `json:"host"`
 	Kinds    string `json:"kinds"`
 	PingMs   int64  `json:"ping_ms"` // 0: not measured
@@ -274,6 +278,9 @@ func (a *App) hostViews(res *probe.Result) []HostView {
 		}
 		out = append(out, v)
 	}
+	for i, h := range out {
+		out[i].Series = (h.Failed > 0 || h.Lost > 0 || h.Tone == "bad" || h.Tone == "warn") && domain.Site(h.Host) && !a.markers.IsAd(h.Host)
+	}
 	return out
 }
 
@@ -335,6 +342,7 @@ type InfoView struct {
 	AppSteps []StepView        `json:"app_steps"` // the app check's steps
 	UI       map[string]string `json:"ui"`
 	Live     map[string]string `json:"live"`
+	Tools    map[string]string `json:"tools"`
 	App      map[string]string `json:"app"`
 	Version  string            `json:"version"`
 	Browser  string            `json:"browser"` // chromium or firefox: the default browser, for the record instructions
@@ -375,7 +383,7 @@ func (a *App) info(h HistoryView) InfoView {
 		appSteps[i] = StepView{ID: id, Name: tx.Steps[id].Name, Status: "wait"}
 	}
 	return InfoView{History: h, Steps: steps, AppSteps: appSteps, UI: tx.UI, Live: tx.Live, App: tx.App, Version: report.Version, Browser: probe.DefaultBrowserFamily(),
-		Health: tx.Health, HealthAreas: a.healthAreas(), Sites: tx.Sites, SiteRows: a.siteRows()}
+		Health: tx.Health, HealthAreas: a.healthAreas(), Sites: tx.Sites, SiteRows: a.siteRows(), Tools: tx.Tools}
 }
 
 // Check runs one check, sending each finished step as a "step" event.
@@ -554,6 +562,9 @@ func (a *App) report(kind string, hide bool) (md, name string) {
 	defer a.mu.Unlock()
 	tx := a.texts()
 	switch {
+	case a.tools[kind].data != nil:
+		r := a.tools[kind]
+		return report.ToolMarkdown(r.data, r.verdict, tx, hide), report.ToolFileName(r.data)
 	case kind == "health" && a.health != nil && a.health.res != nil:
 		h := a.health
 		return a.healthReport(h, hide)

@@ -20,7 +20,7 @@ var (
 type diskQuery struct {
 	tried    bool
 	query    uintptr
-	counters [2]uintptr
+	counters [3]uintptr
 }
 
 func (d *diskQuery) open() {
@@ -32,9 +32,13 @@ func (d *diskQuery) open() {
 		d.query = 0
 		return
 	}
-	for i, path := range []string{`\PhysicalDisk(_Total)\Disk Read Bytes/sec`, `\PhysicalDisk(_Total)\Disk Write Bytes/sec`} {
+	for i, path := range []string{`\PhysicalDisk(_Total)\Disk Read Bytes/sec`, `\PhysicalDisk(_Total)\Disk Write Bytes/sec`, `\PhysicalDisk(_Total)\% Idle Time`} {
 		key, _ := windows.UTF16PtrFromString(path)
 		if status, _, _ := addCounter.Call(d.query, uintptr(unsafe.Pointer(key)), 0, uintptr(unsafe.Pointer(&d.counters[i]))); status != 0 {
+			if i == 2 {
+				d.counters[i] = 0
+				continue
+			} // busy time is optional
 			d.close()
 			return
 		}
@@ -51,19 +55,30 @@ func (d *diskQuery) read() *DiskRate {
 	if status, _, _ := collectQuery.Call(d.query); status != 0 {
 		return nil
 	}
-	var result [2]int64
+	result := [3]int64{0, 0, -1}
 	for i, handle := range d.counters {
+		if handle == 0 {
+			continue
+		}
 		const large = 0x400 // PDH_FMT_LARGE
 		var value struct {
 			Status, Padding uint32
 			Bytes           int64
 		}
 		if status, _, _ := getCounter.Call(handle, large, 0, uintptr(unsafe.Pointer(&value))); status != 0 || value.Status > 1 || value.Bytes < 0 {
+			if i == 2 {
+				continue
+			}
 			return nil // rate counters need two samples
 		}
 		result[i] = value.Bytes
 	}
-	return &DiskRate{Read: result[0], Write: result[1]}
+	r := &DiskRate{Read: result[0], Write: result[1]}
+	if result[2] >= 0 {
+		busy := max(0, 100-int(result[2]))
+		r.Busy = &busy
+	}
+	return r
 }
 
 func (d *diskQuery) close() {

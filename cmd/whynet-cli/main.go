@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"whynet/internal/etw"
+	"whynet/internal/inspect"
 	"whynet/internal/probe"
 	"whynet/internal/report"
 	"whynet/internal/rulepack"
@@ -40,9 +41,14 @@ func main() {
 	stability := flag.Bool("live", false, "stability check: ping the chain (router, ISP, internet, server) while you play")
 	app := flag.Bool("app", false, "app check: record a running program's TCP connections and check its servers (no name: list programs)")
 	load := flag.Int("load", 0, "latency under load: total test data in MiB (16, 64 or 256), downloads and uploads via speed.cloudflare.com")
+	monitor := flag.Int("monitor", 0, "watch for connection drops for 15, 60 or 180 minutes (Ctrl+C finishes early)")
+	events := flag.Int("events", 0, "network events in Windows over the last 1 or 24 hours")
+	series := flag.Int("series", 0, "repeat an HTTPS HEAD request for one public server (10 to 30 attempts)")
 	watch := flag.Bool("watch", false, "with -app: retain the last minute until Ctrl+Alt+L, then ten seconds more (TCP only)")
 	game := flag.String("steam-game", "", "with -app steam: check the cached icon and background of this AppID")
 	online := flag.Bool("steam-online", false, "with -steam-game: also request those two images from Steam")
+	timeline := flag.Bool("timeline", false, "with -steam-game: mark opening and seeing the image with Ctrl+Alt+L")
+	download := flag.Bool("download", false, "with -app: compare incoming traffic, CPU and physical disk activity (asks for admin rights)")
 	udp := flag.Bool("udp", false, "with -app: record its UDP too (games, voice); asks for admin rights")
 	frames := flag.Bool("frames", false, "with -live: record the game's frames too (stalls: is it the computer?); asks for admin rights")
 	sites := flag.Bool("sites", false, "popular sites check: is the whole internet down, a part of it, or one site (the list is built in)")
@@ -54,9 +60,13 @@ func main() {
 usage: whynet-cli [flags] <site>
        whynet-cli -live [-frames] [-for 2m] [game server]
        whynet-cli -load 16|64|256
+       whynet-cli -monitor 15|60|180
+       whynet-cli -events 1|24
+       whynet-cli -series 10..30 <host>
        whynet-cli -app [-udp] [-for 30s] [program or PID]
+       whynet-cli -app -download [-for 30s] <program or PID>
        whynet-cli -app -watch <program or PID>
-       whynet-cli -app [-watch] -steam-game ID [-steam-online] steam
+       whynet-cli -app [-watch|-timeline] -steam-game ID [-steam-online] steam
        whynet-cli -health
        whynet-cli -sites
 
@@ -70,14 +80,32 @@ usage: whynet-cli [flags] <site>
 	}
 	set := map[string]bool{}
 	flag.Visit(func(f *flag.Flag) { set[f.Name] = true })
-	badApp := (*watch || set["steam-game"] || *online) && (!*app || flag.NArg() != 1 || *stability || *sites || *windowsHealth || *frames)
+	var tool inspect.Options
+	switch {
+	case set["monitor"]:
+		tool = inspect.Options{Kind: "monitor", Amount: *monitor}
+	case set["events"]:
+		tool = inspect.Options{Kind: "journal", Amount: *events}
+	case set["series"]:
+		tool = inspect.Options{Kind: "series", Amount: *series, Host: flag.Arg(0)}
+	}
+	if tool.Kind != "" && !validToolArgs(tool, set, flag.NArg()) {
+		flag.Usage()
+		os.Exit(2)
+	}
+	badApp := (*watch || set["steam-game"] || *online || *download) && (!*app || flag.NArg() != 1 || *stability || *sites || *windowsHealth || *frames)
+	if *download && (*watch || *timeline || *udp || *online || set["steam-game"]) {
+		badApp = true
+	}
 	badLoad := set["load"] && (*app || *stability || *sites || *windowsHealth || *udp || *frames || set["for"] || flag.NArg() != 0)
-	if badLoad || badApp || (*watch && (*udp || set["for"])) || ((*online || set["steam-game"]) && *game == "") {
+	if badLoad || badApp || (*timeline && (*watch || *game == "")) || (*watch && (*udp || set["for"])) || ((*online || set["steam-game"]) && *game == "") {
 		flag.Usage()
 		os.Exit(2)
 	}
 	var err error
 	switch {
+	case tool.Kind != "":
+		err = runTool(tool, *asJSON, *save, !*noHide)
 	case set["load"]:
 		err = runLoad(*load, *asJSON, *save, !*noHide)
 	case *sites && flag.NArg() == 0:
@@ -89,7 +117,7 @@ usage: whynet-cli [flags] <site>
 		if set["for"] {
 			d = min(max(*dur, 5*time.Second), 2*time.Minute)
 		}
-		err = runApp(flag.Arg(0), d, *udp, *asJSON, *save, !*noHide, appCapture{*watch, *game, *online})
+		err = runApp(flag.Arg(0), d, *udp, *asJSON, *save, !*noHide, appCapture{watch: *watch, game: *game, online: *online, timeline: *timeline, download: *download})
 	case *stability && flag.NArg() <= 1:
 		err = runLive(flag.Arg(0), min(*dur, time.Hour), *frames, *asJSON, *save, !*noHide)
 	case !*stability && !*app && !*windowsHealth && !*sites && flag.NArg() == 1:

@@ -28,6 +28,8 @@ type Texts struct {
 	// The stability check's verdicts and words (window, report), apart from the site check's.
 	LiveDiagnoses map[string]Diagnosis `yaml:"live_diagnoses"`
 	LoadDiagnoses map[string]Diagnosis `yaml:"load_diagnoses"`
+	ToolDiagnoses map[string]Diagnosis `yaml:"tool_diagnoses"`
+	Tools         map[string]string    `yaml:"tools"`
 	Live          map[string]string    `yaml:"live"`
 	// The app check's verdicts and words.
 	AppDiagnoses map[string]Diagnosis `yaml:"app_diagnoses"`

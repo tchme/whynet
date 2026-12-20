@@ -26,6 +26,11 @@ func TestDiagnosticOptions(t *testing.T) {
 	}{
 		{"steam.exe", AppOptions{Compare: true}, "compare_missing"},
 		{"steam.exe", AppOptions{Watch: true, UDP: true}, "watch_tcp"},
+		{"steam.exe", AppOptions{Timeline: true}, "timeline_invalid"},
+		{"steam.exe", AppOptions{Timeline: true, Watch: true, GameID: "43"}, "timeline_invalid"},
+		{"steam.exe", AppOptions{Download: true, Watch: true}, "download_invalid"},
+		{"steam.exe", AppOptions{Download: true, GameID: "43"}, "download_invalid"},
+		{"discord.exe", AppOptions{Download: true, UDP: true}, "download_invalid"},
 		{"steam.exe", AppOptions{GameID: "../1"}, "game_invalid"},
 		{"steam.exe", AppOptions{Online: true}, "game_invalid"},
 		{"discord.exe", AppOptions{GameID: "123", Online: true}, "game_invalid"},

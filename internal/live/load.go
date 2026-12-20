@@ -61,29 +61,11 @@ func (l loadTest) run(ctx context.Context, budget int, progress func(string)) *L
 	}
 	res := &LoadResult{Started: time.Now(), Budget: budget}
 	targets := map[string]netip.Addr{CtlRU: Controls[CtlRU], CtlWorld: Controls[CtlWorld]}
-	type route struct {
-		ip   netip.Addr
-		kind string
-		vpn  bool
+	r := monitorRoute(ctx, l.env)
+	if r.ip.IsValid() {
+		targets[Router] = r.ip
 	}
-	found := make(chan route, 1)
-	go func() {
-		defer close(found)
-		defer func() { recover() }()
-		s := &Session{env: l.env}
-		ip, kind, _ := s.findRouter()
-		found <- route{ip, kind, s.pathVPN}
-	}()
-	select {
-	case r := <-found:
-		if r.ip.IsValid() {
-			targets[Router] = r.ip
-		}
-		res.RouterKind, res.VPN = r.kind, r.vpn
-	case <-ctx.Done():
-		return nil
-	case <-time.After(2 * time.Second):
-	}
+	res.RouterKind, res.VPN = r.kind, r.vpn
 	for _, name := range []string{"idle", "download", "upload"} {
 		if name == "upload" {
 			if progress != nil {

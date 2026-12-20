@@ -34,18 +34,29 @@ type Frame struct {
 	PID  uint32
 }
 
-// Handlers says what to record: a nil func leaves its provider off. Both are called from one
+// Traffic is a receive byte count. The helper sends only per-process totals
+// for short time buckets, without addresses, ports or payloads.
+type Traffic struct {
+	Time  time.Time
+	PID   uint32
+	Bytes int64
+}
+
+// Handlers says what to record: a nil func leaves its provider off. All are called from one
 // goroutine at a time.
 type Handlers struct {
-	Packet func(Packet)
-	Frame  func(Frame)
+	Packet  func(Packet)
+	Frame   func(Frame)
+	Receive func(Traffic)
 }
 
 // kernelNetwork is Microsoft-Windows-Kernel-Network.
 var kernelNetwork = windows.GUID{Data1: 0x7dd42a49, Data2: 0x5329, Data3: 0x4832, Data4: [8]byte{0x8d, 0xfd, 0x43, 0xd9, 0x79, 0x15, 0x3a, 0x88}}
 
-// Its UDP events: data sent / received over IPv4 and IPv6.
+// The receive events share their PID, size and endpoint prefix.
 const (
+	evTCPRecv4 = 11
+	evTCPRecv6 = 27
 	evUDPSend4 = 42
 	evUDPRecv4 = 43
 	evUDPSend6 = 58
@@ -198,7 +209,7 @@ func Start(name string, hs Handlers) (*Session, error) {
 		keywords uintptr
 	}
 	var on []provider
-	if hs.Packet != nil {
+	if hs.Packet != nil || hs.Receive != nil {
 		on = append(on, provider{&kernelNetwork, 0x30}) // IPv4 | IPv6
 	}
 	if hs.Frame != nil {
@@ -234,11 +245,11 @@ func Start(name string, hs Handlers) (*Session, error) {
 func (s *Session) startTrace(h *uint64) error {
 	p := &traceProps{}
 	p.WnodeBufferSize = uint32(unsafe.Sizeof(*p))
-	p.WnodeFlags = 0x00020000 // WNODE_FLAG_TRACED_GUID
-	p.WnodeClientCtx = 1      // QPC timestamps
+	p.WnodeFlags = 0x00020000  // WNODE_FLAG_TRACED_GUID
+	p.WnodeClientCtx = 1       // QPC timestamps
 	p.LogFileMode = 0x00000100 // EVENT_TRACE_REAL_TIME_MODE
 	p.FlushTimer = 1           // seconds
-	p.BufferSize = 64 // KB
+	p.BufferSize = 64          // KB
 	p.LoggerNameOffset = uint32(unsafe.Offsetof(p.name))
 	s.props = p
 	namePtr, _ := windows.UTF16PtrFromString(s.name)
@@ -304,24 +315,31 @@ func onFrame(rec *eventRecord) {
 func fileTime(ft int64) time.Time { return time.Unix(0, (ft-116444736000000000)*100) }
 
 func onPacket(rec *eventRecord) {
+	handlerMu.RLock()
+	h := handler
+	handlerMu.RUnlock()
+	tcp := rec.ID == evTCPRecv4 || rec.ID == evTCPRecv6
+	if tcp && h.Receive == nil {
+		return
+	}
 	var p Packet
 	var ok bool
 	data := unsafe.Slice(rec.UserData, rec.UserDataLength)
 	switch rec.ID {
-	case evUDPSend4, evUDPRecv4:
-		p, ok = parse(data, 4, rec.ID == evUDPRecv4)
-	case evUDPSend6, evUDPRecv6:
-		p, ok = parse(data, 16, rec.ID == evUDPRecv6)
+	case evUDPSend4, evUDPRecv4, evTCPRecv4:
+		p, ok = parse(data, 4, rec.ID != evUDPSend4)
+	case evUDPSend6, evUDPRecv6, evTCPRecv6:
+		p, ok = parse(data, 16, rec.ID != evUDPSend6)
 	}
 	if !ok {
 		return
 	}
 	p.Time = fileTime(rec.TimeStamp)
-	handlerMu.RLock()
-	h := handler.Packet
-	handlerMu.RUnlock()
-	if h != nil {
-		h(p)
+	if !tcp && h.Packet != nil {
+		h.Packet(p)
+	}
+	if h.Receive != nil && p.Recv && p.Size > 0 && p.PID != 0 && p.Remote.Addr().Unmap().IsGlobalUnicast() {
+		h.Receive(Traffic{Time: p.Time, PID: p.PID, Bytes: int64(p.Size)})
 	}
 }
 

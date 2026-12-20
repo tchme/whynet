@@ -31,6 +31,11 @@ go run ./cmd/whynet-cli -app                    # app check: list running progra
 go run ./cmd/whynet-cli -app -for 20s discord   # record Discord's TCP connections 20 s, check its servers
 go run ./cmd/whynet-cli -app -watch steam       # TCP and app counters, Ctrl+Alt+L keeps up to 60 s before and 10 s after
 go run ./cmd/whynet-cli -app -steam-game 730 steam  # inspect the icon and background for this AppID locally
+go run ./cmd/whynet-cli -app -timeline -steam-game 730 -for 30s steam  # Ctrl+Alt+L at open and at display
+go run ./cmd/whynet-cli -app -download -for 60s steam  # app receive rates, CPU and PC disk use (UAC)
+go run ./cmd/whynet-cli -monitor 15             # 15, 60 or 180 minutes. Ctrl+C finishes early
+go run ./cmd/whynet-cli -events 24              # last 1 or 24 hours of selected Windows events
+go run ./cmd/whynet-cli -series 10 example.org  # 10 through 30 HTTPS HEAD attempts
 go run ./cmd/whynet-cli -health                 # Windows network health: every finding (checks only)
 go run ./cmd/whynet-cli -sites [-json] [-save]  # popular sites: 12 built-in sites, one row each, then the overall verdict (Ctrl+C judges what was finished)
 wails dev                                    # app with live reload
@@ -42,6 +47,8 @@ The window: `wails build` regenerates `frontend/wailsjs/` (bindings to `app.go`,
 Markdown reports are masked by default. `-no-hide` controls the Markdown written by `-save`. CLI `-json` always prints the collected result, including the original site input and HTTP redirect URLs, even when `-save` also writes a masked Markdown report.
 
 The [app check](appcheck.md#stage-4-intermittent-delays-230) accepts `-steam-online` only with `-steam-game ID`. It sends the AppID and up to two filenames to Steam. Neither value is stored in the measurements. The two-run comparison and tray icon are window features. CLI `-watch` stays in the console, excludes `-for` and `-udp` and stops on Ctrl+C or after the first mark. The [load check](stability.md#latency-under-load-230) accepts 16, 64 or 256 MiB. Unit tests use local HTTP servers.
+
+See [Tools](tools.md) and [Steam timeline and download rates](appcheck.md#stage-5-steam-timeline-and-download-rates-240) for the limits, evidence and opt-in behavior.
 
 ## CI
 
