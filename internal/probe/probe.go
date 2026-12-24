@@ -43,6 +43,10 @@ type Result struct {
 func (r *Result) Facts() map[string]string {
 	f := map[string]string{"host": r.Host}
 	for _, s := range r.Steps {
+		// A HAR can follow a browser measurement of a different resource.
+		if s.ID == "own" && s.Facts["transfer.quic"] == "true" {
+			maps.DeleteFunc(f, func(k, v string) bool { return strings.HasPrefix(k, "transfer.") })
+		}
 		maps.Copy(f, s.Facts)
 	}
 	return f

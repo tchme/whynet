@@ -185,7 +185,17 @@ type netlogTail struct {
 	path    string
 	offset  int64
 	partial []byte
+	ended   bool
 	p       *netlogParser
+}
+
+func (t *netlogTail) finished() bool {
+	return t.ended || netlogEnd(t.partial)
+}
+
+func netlogEnd(line []byte) bool {
+	line = bytes.TrimSpace(line)
+	return bytes.Equal(line, []byte("}")) || bytes.Equal(line, []byte("]}"))
 }
 
 func (t *netlogTail) read() {
@@ -205,7 +215,11 @@ func (t *netlogTail) read() {
 			t.partial = append(t.partial, chunk...)
 			return
 		}
-		t.p.line(append(t.partial, chunk...))
+		line := append(t.partial, chunk...)
+		if netlogEnd(line) {
+			t.ended = true
+		}
+		t.p.line(line)
 		t.partial = t.partial[:0]
 	}
 }
@@ -234,19 +248,32 @@ func netlogSession(ctx context.Context, exe, dir, host, target string, opts Brow
 	defer tick.Stop()
 	limit := time.After(maxVisible)
 	title := ""
+	// Edge may relaunch without elevation. A launcher exiting before the log
+	// appears does not mean the user closed the recording window.
+	processDone := exited
+	var handoff time.Time
 wait:
 	for {
 		select {
 		case <-tick.C:
 			tail.read()
-			if t := windowTitle(pid); t != "" {
+			if processDone == nil {
+				if tail.offset == 0 && time.Now().After(handoff) || tail.finished() {
+					break wait
+				}
+			} else if t := windowTitle(pid); t != "" {
 				title = t
 			}
 			if opts.Progress != nil {
 				opts.Progress(BrowserProgress{Requests: len(tail.p.agg.order), Failed: tail.p.agg.liveFailed(), Seconds: int(time.Since(started).Seconds())})
 			}
-		case <-exited:
-			break wait // the person closed the window
+		case <-processDone:
+			processDone = nil
+			tail.read()
+			if tail.offset != 0 || time.Since(started) > 3*time.Second {
+				break wait
+			}
+			handoff = time.Now().Add(5 * time.Second)
 		case <-opts.Done:
 			break wait
 		case <-limit:
@@ -256,14 +283,17 @@ wait:
 		}
 	}
 	// Close like the person would (the log is finished on a normal exit), then make sure.
-	closeWindows(pid)
-	select {
-	case <-exited:
-	case <-time.After(8 * time.Second):
-		cmd.Process.Kill()
-		<-exited
+	if processDone != nil {
+		closeWindows(pid)
+		select {
+		case <-exited:
+		case <-time.After(8 * time.Second):
+			cmd.Process.Kill()
+			<-exited
+		}
 	}
 	tail.read()
+	tail.p.line(tail.partial)
 	res = tail.p.agg.result()
 	if main := tail.p.agg.reqs[tail.p.mainID]; main != nil {
 		res.MainResponse = tail.p.mainOK && main.responded && !main.aborted && main.failed == ""

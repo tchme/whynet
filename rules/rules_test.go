@@ -194,7 +194,7 @@ func TestRulesAndTextsAgree(t *testing.T) {
 		}
 	}
 	placeholder := regexp.MustCompile(`\{([a-z_.]+)\}`)
-	known := regexp.MustCompile(`^(host|(local|dns|tcp|tls|http|br|res|quic|own)\.[a-z_]+)$`)
+	known := regexp.MustCompile(`^(host|transfer\.(hosts|errors|rtos)|(local|dns|tcp|tls|http|br|res|quic|own)\.[a-z_]+)$`)
 	for id, d := range tx.Diagnoses {
 		if !used[id] {
 			t.Errorf("text %s has no rule", id)

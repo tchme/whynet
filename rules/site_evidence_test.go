@@ -45,7 +45,7 @@ func TestEmptyVisibleWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := rules.Match(rs, res.Facts()).ID; got != "unknown" {
+	if got := rules.Match(rs, res.Facts()).ID; got != "browser_empty" || res.Facts()["br.status"] != "empty" || res.Steps[5].Status != "warn" {
 		t.Fatal(got)
 	}
 }

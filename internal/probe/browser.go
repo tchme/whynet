@@ -21,7 +21,7 @@ import (
 // BrowserResult is what a real browser saw while loading the page: every request and how it ended.
 type BrowserResult struct {
 	MainResponse bool                `json:"main_response,omitempty"`
-	Status       string              `json:"status"` // ok, nav_failed, unavailable, error
+	Status       string              `json:"status"` // ok, empty, nav_failed, unavailable, error
 	Browser      string              `json:"browser,omitempty"`
 	Error        string              `json:"error,omitempty"`
 	Title        string              `json:"title,omitempty"` // the page title the browser ended on
@@ -56,6 +56,7 @@ type fileSeen struct {
 
 // SlowFile is one file of the page that came late, never came or failed: the thing to name, not just its server.
 type SlowFile struct {
+	staticGET  bool
 	ImageGET   bool             `json:"-"`        // the browser made a GET suitable for a query-free image check
 	StartMs    int64            `json:"start_ms"` // from the first observed page request
 	URL        string           `json:"url"`      // without the query: signed links carry tokens
@@ -150,12 +151,25 @@ func (p *prober) browser(s *Step) {
 	r.Slow = slices.DeleteFunc(slices.Clone(r.Slow), func(f *SlowFile) bool {
 		return isUnder(f.Host, p.env.Markers.BrowserOwn) || p.env.Markers.IsAd(f.Host) || firstIn(f.URL, p.env.Markers.LateNoise) != ""
 	})
+	if r.Visible && r.Requests == 0 {
+		r.Status = "empty"
+		s.Status = "warn"
+		s.Facts["br.visible"] = "true"
+		s.Facts["br.status"] = "empty"
+		s.Facts["br.requests"] = "0"
+		s.Evidence["browser"] = r
+		return
+	}
+	var transfer transferCheck
 	// Pick retry candidates before cutting the table. A row of failed thumbnails
 	// must not hide an unfinished script from the sample check.
 	for _, f := range r.Slow {
 		// A later successful retry supersedes a failure. A successful but
 		// slow request can supply its own timing evidence.
 		recovered := (f.Error != "" || f.Unfinished) && r.files[f.URL].complete
+		if !recovered {
+			transfer.observe(f.Host, f.URL, f.IP, f.Error, f.staticGET && len(hostsLines(p.hosts, f.Host)) == 0)
+		}
 		if p.image == nil && !recovered && imageCandidate(f) && len(hostsLines(p.hosts, f.Host)) == 0 {
 			p.image = f
 		}
@@ -166,6 +180,8 @@ func (p *prober) browser(s *Step) {
 			p.pendingFiles[f.URL] = f.Kind == "script"
 		}
 	}
+	transfer.record(s)
+	compareTransfer(p.ctx, p.env, transfer.sample, s)
 	r.Slow = r.Slow[:min(len(r.Slow), maxSlow)]
 	p.browserHosts = r.Hosts
 	s.Facts["br.requests"] = strconv.Itoa(r.Requests)
@@ -663,6 +679,7 @@ func (a *cdpAgg) slow(first float64) []*SlowFile {
 		}
 		f := &SlowFile{URL: noQuery(r.url), Host: r.host, IP: r.ip, Kind: kind, StartMs: int64((r.start - first) * 1000), Ms: max(0, int64(secs*1000)),
 			Unfinished: !r.done, Error: r.failed, Phases: r.phases(end)}
+		f.staticGET = r.method == "GET" && r.url == f.URL
 		f.ImageGET = kind == "image" && r.imageGET(f.URL)
 		f.Phase = mainPhase(f.Phases)
 		switch {

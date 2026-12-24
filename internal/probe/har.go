@@ -29,6 +29,7 @@ const minHARRequests = 5
 
 // OwnRecord is a person's own browser record, without cookies, headers or bodies (never read).
 type OwnRecord struct {
+	transfer transferCheck
 	Site     string     `json:"site"`     // host of the page the record was made on
 	PageURL  string     `json:"page_url"` // without the query
 	Creator  string     `json:"creator,omitempty"`
@@ -71,7 +72,8 @@ type harEntry struct {
 	Started string  `json:"startedDateTime"`
 	Time    float64 `json:"time"`
 	Request struct {
-		URL string `json:"url"`
+		Method string
+		URL    string `json:"url"`
 	} `json:"request"`
 	Response struct {
 		Status  int    `json:"status"`
@@ -160,7 +162,7 @@ func ParseHAR(b []byte, m Markers) (*OwnRecord, error) {
 		return nil, ErrNotHAR
 	}
 	rec.Site, rec.PageURL = strings.ToLower(u.Hostname()), noQuery(page)
-	rec.Files = ownFiles(h.Log.Entries, m)
+	rec.Files = ownFiles(h.Log.Entries, m, &rec.transfer)
 	return rec, nil
 }
 
@@ -196,7 +198,7 @@ func SameSite(a, b string) bool {
 }
 
 // ownFiles keeps the requests worth showing: stopped by the browser, failed, unanswered, or late.
-func ownFiles(entries []harEntry, m Markers) []*OwnFile {
+func ownFiles(entries []harEntry, m Markers, transfer *transferCheck) []*OwnFile {
 	type phase struct {
 		name string
 		ms   int64
@@ -222,7 +224,7 @@ func ownFiles(entries []harEntry, m Markers) []*OwnFile {
 			f.What, f.Error, f.Ms = "blocked", err, 0
 		case err == "net::ERR_ABORTED":
 			continue // the page cancelled it
-		case strings.HasPrefix(err, "net::"):
+		case strings.HasPrefix(err, "net::") || err == "NS_ERROR_NET_HTTP3_PROTOCOL_ERROR":
 			f.What, f.Error = "failed", err
 		case e.Response.Status == 0:
 			if f.Kind == "data" {
@@ -236,6 +238,9 @@ func ownFiles(entries []harEntry, m Markers) []*OwnFile {
 			f.Phase = mainPhase(ph)
 		default:
 			continue
+		}
+		if !f.Ad {
+			transfer.observe(host, e.Request.URL, f.IP, f.Error, e.Request.Method == "GET")
 		}
 		out = append(out, f)
 	}
@@ -322,6 +327,10 @@ func OwnStep(rec *OwnRecord, res *Result) Step {
 				f.Whynet = &OwnCompare{OK: h.Requests > h.Failed, Loaded: h.Requests - h.Failed, Requests: h.Requests}
 			}
 		}
+	}
+	rec.transfer.record(&s)
+	if strings.Contains(strings.ToLower(rec.Creator), "firefox") && rec.transfer.failures > 0 {
+		s.Facts["transfer.firefox"] = "true"
 	}
 	s.Facts["own.site"] = rec.Site
 	s.Facts["own.requests"] = strconv.Itoa(rec.Requests)

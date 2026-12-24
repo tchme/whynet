@@ -321,3 +321,45 @@ func TestAppMarkdown(t *testing.T) {
 		t.Errorf("AppFileName = %s", got)
 	}
 }
+func TestQUICTransferReport(t *testing.T) {
+	rs, markers, err := rules.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := `{"request":{"url":"https://static-basket-01.wbbasket.ru/test.webp?token=private","method":"GET"},"response":{"status":0,"_error":"net::ERR_QUIC_PROTOCOL_ERROR.QUIC_TOO_MANY_RTOS"},"time":6611}`
+	data := `{"log":{"pages":[{"title":"https://www.wildberries.ru/"}],"entries":[` + strings.Repeat(entry+",", 6) + entry + "]}}"
+	rec, err := probe.ParseHAR([]byte(data), markers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := &probe.Result{Host: rec.Site, Input: rec.PageURL, Steps: []probe.Step{
+		{ID: "local", Facts: map[string]string{"local.dpi_tool": "zapret"}},
+		{ID: "http", Facts: map[string]string{"http.status": "498", "http.class": "4xx"}},
+		{ID: "browser", Facts: map[string]string{"br.status": "empty", "br.visible": "true"}},
+		{ID: "quic", Facts: map[string]string{"quic.status": "ok"}},
+	}}
+	s := probe.OwnStep(rec, res)
+	for k, v := range map[string]string{"transfer.host": "static-basket-01.wbbasket.ru", "transfer.h3": "timeout", "transfer.h3_ms": "6000", "transfer.h2": "ok", "transfer.h2_ms": "142"} {
+		s.Facts[k] = v
+	}
+	res.Steps = append(res.Steps, s)
+	v := rules.Match(rs, res.Facts())
+	if v.ID != "quic_transfer" || s.Facts["transfer.rtos"] != "7" {
+		t.Fatal(v, res.Facts())
+	}
+	for _, lang := range []string{"ru", "en"} {
+		tx, err := locales.Load(lang)
+		if err != nil {
+			t.Fatal(err)
+		}
+		md := Markdown(res, v, tx, true)
+		for _, want := range []string{tx.UI["transfer_stalled"], tx.UI["transfer_zapret"], "Experimental QUIC protocol", "6000", "142"} {
+			if !strings.Contains(md, want) {
+				t.Errorf("%s missing %s", lang, want)
+			}
+		}
+		if strings.Contains(md, "token=private") || strings.Contains(md, "{transfer.") {
+			t.Fatal("unmasked URL or missing value")
+		}
+	}
+}

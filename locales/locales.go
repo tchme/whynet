@@ -156,3 +156,28 @@ func Plural(n int, forms string) string {
 	}
 	return f[2]
 }
+
+func (t *Texts) SiteDiagnosis(id string, facts map[string]string) Diagnosis {
+	d := t.Diagnoses[id]
+	if id != "quic_transfer" {
+		return d
+	}
+	if facts["transfer.h3"] != "" {
+		d.Explain += " " + Fill(t.UI["transfer_pair"], map[string]string{"h3": t.UI["transfer_"+facts["transfer.h3"]], "h2": t.UI["transfer_"+facts["transfer.h2"]]})
+	}
+	switch {
+	case facts["transfer.h3"] == "ok" && facts["transfer.h2"] == "ok":
+		d.Explain += " " + t.UI["transfer_both"]
+	case facts["transfer.h3"] == "timeout" && facts["transfer.h2"] == "ok":
+		d.Explain += " " + t.UI["transfer_stalled"]
+	}
+	flags := "transfer_flags"
+	if facts["transfer.firefox"] == "true" {
+		flags = "transfer_firefox"
+	}
+	d.Advice = d.Advice + " " + t.UI[flags]
+	if facts["local.dpi_tool"] == "zapret" {
+		d.Advice += " " + t.UI["transfer_zapret"]
+	}
+	return d
+}

@@ -150,6 +150,14 @@ diagnoses:
     title: "Your browser blocked ads and trackers"
     explain: "The browser blocked {own.blocked_n} requests to ad or tracking servers ({own.blocked_hosts}). The page will often work without them."
     advice: "If part of {own.site} is missing, compare it in a clean browser profile and check your content blocker’s activity."
+  browser_empty:
+    title: No browser requests recorded
+    explain: WhyNet recorded no page requests and could not check the files.
+    advice: Open “Check my browser” and paste a HAR after reloading the page.
+  quic_transfer:
+    title: HTTP/3 (QUIC) transfer errors
+    explain: "Servers with QUIC errors — {transfer.hosts}. Errors — {transfer.errors}, including {transfer.rtos} with repeated timeouts."
+    advice: Temporarily disable QUIC, restart the browser and reload the page. Restore the original setting and restart again.
   own_failed:
     title: "Some requests failed or got no response"
     explain: "The recording shows {own.failed_n} failed or unanswered requests to {own.failed_hosts}. A single recording can’t establish the cause."
@@ -2228,6 +2236,17 @@ ui:
   in_browser: "Check in a browser window"
   deeper: "Browser checks"
   more_hint: "servers, files, technical details"
+  transfer_both: The failure did not recur on this attempt.
+  transfer_stalled: HTTP/2 delivered data while HTTP/3 timed out.
+  transfer_pair: "Retest from {transfer.host} (up to 64 KiB). HTTP/3 — {h3}, {transfer.h3_ms} ms. HTTP/2 — {h2}, {transfer.h2_ms} ms."
+  transfer_ok: data received
+  transfer_timeout: timeout
+  transfer_protocol: different protocol
+  transfer_http: unexpected HTTP response
+  transfer_error: transfer failed
+  transfer_flags: "Open chrome://flags in Chrome or edge://flags in Edge. Find Experimental QUIC protocol and select Disabled if available."
+  transfer_firefox: "In Firefox open about:config and set network.http.http3.enable to false if available."
+  transfer_zapret: "Separately, try the original QUIC setting with zapret temporarily stopped. Restart zapret afterwards."
   own_open: "Check my browser"
   own_title: "Analyze your browser recording"
   own_lead: "Copy a recording of network requests from the page that has the problem."
@@ -2243,7 +2262,7 @@ ui:
   own_f3_hint: "You can also choose “Save All As HAR” and drag the file here."
   own_drop: "Press [Ctrl]+[V] or drag a .har file here"
   own_drop_hint: "WhyNet will identify the site from the recording"
-  own_private: "WhyNet uses URLs without query parameters, file types, status and timing. It ignores cookies, headers and page contents and leaves them out of the report. The recording stays on this PC."
+  own_private: The HAR stays on this PC. After a QUIC error WhyNet may request one static file over HTTP/3 and HTTP/2 without URL parameters, cookies or browser headers.
   own_pick_btn: "Choose file…"
   own_paste: "Paste from clipboard"
   own_pick: "Browser network recording (HAR)"

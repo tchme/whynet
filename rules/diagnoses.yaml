@@ -188,6 +188,10 @@
   confidence: likely
   when: {br.status: nav_failed}
 
+- id: quic_transfer
+  confidence: likely
+  when: {transfer.quic: true}
+
 # The site's own block page says it all, before any timing or content.
 # Shown to a plain window: about the connection (often a VPN). Shown to the automated browser: about automation.
 - id: site_blocks_you
@@ -257,6 +261,10 @@
 - id: own_clean
   confidence: likely
   when: {own.clean: true}
+
+- id: browser_empty
+  confidence: high
+  when: {br.status: empty}
 
 - id: unknown
   confidence: likely

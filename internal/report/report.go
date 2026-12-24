@@ -51,7 +51,7 @@ func Markdown(res *probe.Result, v rules.Verdict, t *locales.Texts, hide bool) s
 // SiteMarkdown includes previous measurements only for a deliberate comparison.
 func SiteMarkdown(res *probe.Result, v rules.Verdict, t *locales.Texts, hide bool, previous *SiteSummary, remote *second.Observation) string {
 	facts := res.Facts()
-	d := t.Diagnoses[v.ID]
+	d := t.SiteDiagnosis(v.ID, facts)
 	r := t.Report
 	var b strings.Builder
 	w := func(format string, a ...any) { fmt.Fprintf(&b, format, a...) }
@@ -486,6 +486,10 @@ func ImageDNS(t *locales.Texts, s probe.Step) *ImageDNSTable {
 // the connection worked. The window, console and report use the same text.
 func StepInfo(t *locales.Texts, s probe.Step) string {
 	switch {
+	case s.Facts["br.status"] == "empty":
+		return t.Diagnoses["browser_empty"].Explain
+	case s.Facts["transfer.quic"] == "true":
+		return locales.Fill(t.SiteDiagnosis("quic_transfer", s.Facts).Explain, s.Facts)
 	case s.ID == "activity" && s.Facts["app.marks"] != "":
 		return locales.Fill(t.App["mark_count"], map[string]string{"n": s.Facts["app.marks"]})
 	case s.ID == "browser" && s.Facts["br.status"] == "ok":

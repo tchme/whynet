@@ -127,7 +127,9 @@ func (a *App) compareHAR(check func(string) (*probe.Result, error)) (*CheckView,
 		fileCopy := *file
 		record.Files[i] = &fileCopy
 	}
-	res.Steps = append(res.Steps, probe.OwnStep(&record, &res))
+	step := probe.OwnStep(&record, &res)
+	probe.CompareOwnTransfer(a.ctx, probe.DefaultEnv(a.markers), &record, &step)
+	res.Steps = append(res.Steps, step)
 	return a.finishSite(&res), nil
 }
 

@@ -365,6 +365,7 @@ var tones = map[string]string{
 	"content_image_dns": "warn",
 	"page_script":       "warn", "page_blank": "warn",
 	"content_late_loss": "warn", "content_late_server": "warn", "content_late": "warn", "content_lossy": "warn",
+	"browser_empty": "warn", "quic_transfer": "warn",
 	"own_blocked": "warn", "own_blocked_ads": "warn", "own_failed": "warn", "own_late": "warn", "own_clean": "warn",
 	"dpi_conflict": "warn", "dpi_not_listed": "warn", "dpi_strategy_fails": "warn", "dpi_off": "warn",
 }
@@ -521,7 +522,7 @@ func (a *App) addComparison(view *CheckView, summary report.SiteSummary, previou
 func (a *App) view(res *probe.Result, v rules.Verdict) *CheckView {
 	tx := a.texts()
 	facts := res.Facts()
-	d := tx.Diagnoses[v.ID]
+	d := tx.SiteDiagnosis(v.ID, facts)
 	tone := tones[v.ID]
 	if tone == "" {
 		tone = "bad"
