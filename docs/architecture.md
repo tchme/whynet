@@ -305,7 +305,10 @@ health: health.RunWith(ctx, markers, options, onStep) -> Result{Steps per area}
 | `http.other_site`, `http.other_host` | the plain-HTTP fallback ended on another registered domain's plain-HTTP page (true, and that host) |
 | `local.country` | where the internet sees this computer by default (Cloudflare trace via 1.1.1.1) |
 | `http.seen_country` / `http.seen_colo` / `http.via_vpn` | Cloudflare-fronted sites only: where the site itself sees the person (its `/cdn-cgi/trace`) / the Cloudflare node / true when that differs from `local.country`, i.e. the way to this site goes through a VPN or proxy. Shown as an info note under a healthy step too |
-| `br.status` | ok, nav_failed, error, unavailable (no Edge, Chrome, Brave or Vivaldi; the evidence says so), off (disabled, or the page itself failed) |
+| `transfer.quic`, `transfer.hosts`, `transfer.errors`, `transfer.rtos` | Explicit QUIC failures, affected hosts, error count and repeated timeout count |
+| `transfer.host`, `transfer.h2`, `transfer.h3`, `transfer.h2_ms`, `transfer.h3_ms` | [Resource comparison](quic-transfer.md) server, outcomes and elapsed times |
+| `transfer.firefox` | Firefox HAR with a QUIC failure |
+| `br.status` | empty (visible recording without page requests), ok, nav_failed, error, unavailable (no Edge, Chrome, Brave or Vivaldi; the evidence says so), off (disabled, or the page itself failed) |
 | `br.requests` / `br.failed` | Observed requests / network failures. Cancelled requests count towards the total only. |
 | `br.problem`, `br.failed_hosts`, `br.worst` | true / up to 3 servers / reset, timeout, dns, refused, eof, cert, tls, quic, other. Ads don't count; nor does a server whose only failures are silent requests while others succeeded |
 | `br.dom_s` / `br.loaded` / `br.slow_load` | Seconds to DOMContentLoaded ("20+" if unobserved) / false when unobserved / true over 8 s. |

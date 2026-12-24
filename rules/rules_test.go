@@ -139,6 +139,8 @@ func TestMatch(t *testing.T) {
 		// the person's own browser record: what it stopped or broke outranks whynet's own "fine" or "lossy";
 		// a network verdict from whynet's check still wins
 		{with("res.lossy", "true", "own.blocked", "true", "own.blocked_site", "true", "own.failed", "true"), "own_blocked"},
+		{with("transfer.quic", "true", "own.failed", "true", "quic.status", "ok"), "quic_transfer"},
+		{with("br.status", "empty", "br.visible", "true"), "browser_empty"},
 		{with("own.blocked", "true", "own.failed", "true"), "own_failed"},
 		{with("own.blocked", "true", "own.late", "true"), "own_late"},
 		{with("own.blocked", "true"), "own_blocked_ads"},
