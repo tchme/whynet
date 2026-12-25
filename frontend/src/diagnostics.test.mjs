@@ -5,6 +5,14 @@ import { appOptions, artworkHTML, appComparisonHTML, gameID, gameListHTML, loadH
 const esc = s => String(s).replaceAll('<','&lt;').replaceAll('>','&gt;');
 const steam = {gameEnabled: true, games: [{id:'42',name:'Хорошая <игра>'}], gameQuery:'хорошая', watch:true, udp:true, online:true, compare:false};
 
+test('extended domain recording is opt-in and limited to normal recordings', () => {
+  const options = x => appOptions(x, 'Spotify.exe').names;
+  assert.equal(options({}), undefined);
+  assert.equal(options({names:true}), true);
+  assert.equal(options({names:true,watch:true}), undefined);
+  assert.equal(options({names:true,download:true}), undefined);
+});
+
 test('a specific game needs a selected ID and explicit network consent', () => {
   const match = gameListHTML(steam, {}, esc);
   assert.match(match,/Хорошая &lt;игра&gt;/);

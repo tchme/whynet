@@ -1,0 +1,18 @@
+# App domains and Spotify covers
+
+## Shared CDN names in app results
+
+- **Symptom:** Spotify showed generic Akamai and Spotify names, so routing those names did not reliably route artwork.
+- **Cause:** the TCP table supplies endpoints. A handshake without SNI can return a shared certificate, and a wildcard does not identify a subdomain. Windows can deny access to its DNS cache.
+- **Fix:** label certificate guesses and exclude them from follow-up series. The optional desktop DNS/SNI checkbox starts a separate UAC helper for a normal recording. It periodically matches the Windows DNS cache to app connections and reads visible TLS ClientHello names. Only matching process sockets are returned. The recorder checks both endpoints again. The first SNI takes precedence over DNS, certificates and PTR. The domains table preserves up to 16 different SNI names per endpoint. A DNS cache hit only suggests a host.
+- **Verification:** TestAppClientHello uses a Go TLS handshake, truncated inputs, shared endpoints and mismatched sockets. TestNamesUnavailable covers missing elevation. TestAppDomains checks both languages, including the distinction between certificate names and sampled hosts. The non-elevated helper completed a local run without a raw socket. Live elevated capture still needs Windows validation.
+
+The helper uses IPv4 raw sockets in IP-level mode. It keeps no packet files or URLs. The report contains hostnames. TCP sampling can miss short connections. Only a complete SNI extension in the first segment is parsed. Existing sockets, QUIC, IPv6, fragmented names, tunnels and encrypted ClientHello may hide the intended name. If raw sockets are unavailable, DNS matches can still be returned. Recording UDP as well can prompt twice.
+
+## Independent samples
+
+A Spotify.exe check requests a fixed public album thumbnail from i.scdn.co and the Akamai and Fastly image-cdn hosts. A successful result requires a decoded image. The other three addresses receive HEAD / only. An HTTP error still confirms an HTTPS response, not image delivery. Requests run concurrently with a five-second timeout each and no redirect following. Samples never enter app connection counts or the blocking verdict.
+
+TestSpotifySamples covers valid JPEG, HTML, redirects, HTTP denial and cancellation. A local CLI run returned three decodable images, HTTP 403 for mosaic.scdn.co and o.scdn.co, and no HTTPS response from pl.scdn.co. Results depend on routing and sample availability.
+
+To verify elevated capture, select Spotify, enable DNS and SNI, accept UAC and open uncached albums during recording. Compare the observed names with the independent samples. Repeat without elevation to verify the sample table remains available.

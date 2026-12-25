@@ -171,6 +171,9 @@ func runApp(target string, dur time.Duration, withUDP, asJSON, save, hide bool, 
 		d := t.AppDiagnoses[v.ID]
 		facts := res.Facts()
 		fmt.Printf("\n%s (%s)\n%s\n→ %s\n", d.Title, t.Confidence[v.Confidence], locales.Fill(d.Explain, facts), locales.Fill(d.Advice, facts))
+		for _, table := range report.AppDomains(t, res) {
+			writeAppTable(os.Stdout, table, "")
+		}
 		if v := report.AppActivity(t, res); v != nil {
 			fmt.Println("\n" + t.App["activity_title"])
 			for _, table := range []*report.AppTable{v.Timeline, v.Download} {

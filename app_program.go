@@ -92,6 +92,7 @@ func (a *App) ListPrograms() ([]probe.Program, error) {
 type AppOptions struct {
 	Library  bool   `json:"library"`
 	Events   bool   `json:"events"`
+	Names    bool   `json:"names"`
 	UDP      bool   `json:"udp"`
 	Compare  bool   `json:"compare"`
 	Watch    bool   `json:"watch"`
@@ -170,6 +171,11 @@ func (a *App) RecordApp(exe string, opts AppOptions) (*AppView, error) {
 		stopUDP()
 		return nil, nil
 	}
+	var names *probe.NameCapture
+	if opts.Names && !opts.Watch && !opts.Download {
+		names = probe.StartNames(exe)
+		defer names.Close()
+	}
 	var selection *probe.SteamSelection
 	var library *probe.LibraryCapture
 	if opts.Library {
@@ -206,7 +212,7 @@ func (a *App) RecordApp(exe string, opts AppOptions) (*AppView, error) {
 	if opts.Watch {
 		show = a.recordInTray(tx.App["watch_tip"])
 	}
-	capture := &probe.CaptureOptions{UDP: udpRec, Game: selection, Timeline: opts.Timeline, Download: down, Library: opts.Library}
+	capture := &probe.CaptureOptions{Names: names, UDP: udpRec, Game: selection, Timeline: opts.Timeline, Download: down, Library: opts.Library}
 	recording, err := probe.RecordApp(recCtx, exe, a.markers.Browsers, capture, marks, done, func(s []probe.AppServer) {
 		t := a.appTick(s, time.Since(start))
 		if down != nil {
@@ -344,7 +350,7 @@ func (a *App) appView(res *probe.AppResult, v rules.Verdict, previous *report.Ap
 	}}
 	view.Exe = res.Exe
 	view.ChangedGames = res.Library.ChangedIDs()
-	view.Tables = report.EvidenceTables(tx, res.Combined, nil, nil, true)
+	view.Tables = append(report.AppDomains(tx, res), report.EvidenceTables(tx, res.Combined, nil, nil, true)...)
 	if previous != nil {
 		view.Comparison = report.CompareApp(*previous, report.SummarizeApp(res), tx)
 	}
@@ -356,7 +362,7 @@ func (a *App) appView(res *probe.AppResult, v rules.Verdict, previous *report.Ap
 	}
 	for _, s := range res.Servers {
 		sv := a.serverView(s)
-		if !s.Ad && s.Port == 443 && domain.Site(s.Name) && (s.Cut > 0 || s.Stuck > 0 || sv.Tone == "bad" || sv.Tone == "warn") {
+		if !s.Ad && s.NameFrom != "cert" && s.Port == 443 && domain.Site(s.Name) && (s.Cut > 0 || s.Stuck > 0 || sv.Tone == "bad" || sv.Tone == "warn") {
 			sv.SeriesHost = s.Name
 		}
 		if sv.Zapret != "" && facts["local.dpi_tool"] == "none" {

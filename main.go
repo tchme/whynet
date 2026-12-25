@@ -23,7 +23,7 @@ func main() {
 	if probe.QUICMain(os.Args[1:]) { // the HTTP/3 child: no window
 		return
 	}
-	jobs := map[string]etw.Job{"fix": func(rw *bufio.ReadWriter) error { // the health fixes (docs/health.md)
+	jobs := map[string]etw.Job{"names": probe.NameJob, "fix": func(rw *bufio.ReadWriter) error { // the health fixes (docs/health.md)
 		_, m, err := rules.Load()
 		if err != nil {
 			return err

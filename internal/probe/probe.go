@@ -149,6 +149,7 @@ var ErrBadInput = errors.New("not a site address")
 
 // Env is everything a check touches outside its own logic; tests swap it.
 type Env struct {
+	Spotify   func(context.Context) []SpotifyCheck
 	Lookup    func(ctx context.Context, host string) ([]string, error)         // system resolver, IPv4
 	LookupDNS func(ctx context.Context, server, host string) ([]string, error) // one public resolver for the image check; nil disables it
 	DoH       func(ctx context.Context, host string) (DoHAnswer, error)
@@ -183,6 +184,7 @@ func DefaultEnv(m Markers) Env {
 			}
 			return out, err
 		},
+		Spotify:   checkSpotify,
 		LookupDNS: lookupDNS,
 		DoH:       dohLookup,
 		Dial:      (&net.Dialer{}).DialContext,

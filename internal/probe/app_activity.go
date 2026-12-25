@@ -10,6 +10,7 @@ import (
 
 // AppRecording keeps all clocks relative to the same start, after any UAC prompt.
 type AppRecording struct {
+	Capture  string
 	Started  time.Time
 	Duration time.Duration
 	Servers  []*AppServer
@@ -77,6 +78,8 @@ func appProfile(exe string) string {
 		exe = parent
 	}
 	switch exe {
+	case "spotify.exe":
+		return "spotify"
 	case "steam.exe":
 		return "steam"
 	case "discord.exe", "discordptb.exe", "discordcanary.exe":
@@ -93,8 +96,9 @@ func appProfile(exe string) string {
 	return ""
 }
 
-// Only tag names already found for the selected program. Never probe a guessed host.
+// Tag names on recorded connections separately from independent sample requests.
 var appContentNames = map[string][]string{
+	"spotify": spotifyHosts,
 	"steam":   {"steamstatic.com", "steamusercontent.com", "steamcontent.com", "steamcdn-a.akamaihd.net"},
 	"discord": {"cdn.discordapp.com", "media.discordapp.net", "images-ext-1.discordapp.net", "images-ext-2.discordapp.net"},
 	"epic":    {"epicgames-download1.akamaized.net", "download.epicgames.com", "cdn1.epicgames.com", "cdn2.epicgames.com"},

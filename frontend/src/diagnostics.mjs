@@ -18,7 +18,7 @@ export function appOptions(ap, exe) {
   const library = !!(!download && steam && ap.library);
   const game = !download && !library && steam && ap.gameEnabled;
   const watch = !download && !library && ap.watch;
-  return { udp: !download && ap.udp && !watch, watch, compare: ap.compare, download, library, events: !!ap.events && !watch,
+  return { ...(ap.names && !watch && !download ? {names:true} : {}), udp: !download && ap.udp && !watch, watch, compare: ap.compare, download, library, events: !!ap.events && !watch,
     timeline: !!(game && gameID(ap) && ap.timeline && !watch),
     gameId: game ? gameID(ap) : '', online: !!(game && gameID(ap) && ap.online) };
 }
@@ -56,6 +56,7 @@ export function pickerOptionsHTML(ap, steam, a, esc, t={}) {
     ${option('app-download',ap.download,a.download,ap.download ? a.download_hint : a.download_short_hint,library)}
     ${option('app-watch', ap.watch, a.watch, ap.watch ? a.watch_hint : a.watch_short,library || ap.download || (steam && ap.gameEnabled && ap.timeline))}
     ${option('app-events',ap.events && !ap.watch,t.capture_events,t.capture_app,ap.watch)}
+    ${option('app-names', ap.names && !ap.watch && !ap.download, a.capture_names, a.capture_hint, ap.watch || ap.download)}
     ${option('app-udp', ap.udp && !ap.watch && !ap.download, a.udp_opt_title, ap.watch ? a.watch_tcp : a.udp_opt_text, ap.watch || ap.download)}
   </div>`;
 }

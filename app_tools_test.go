@@ -27,6 +27,7 @@ func TestFollowupUsesOnlyEligibleServers(t *testing.T) {
 	}
 	program := &probe.AppResult{Servers: []*probe.AppServer{
 		{Name: "images.example.org", Port: 443, Stuck: 1}, {Name: "images.example.org", Port: 80, Stuck: 1}, {Name: "printer.local", Port: 443, Stuck: 1}, {Name: "other.example.org", Port: 443, Stuck: 1, Ad: true},
+		{Name: "spotifycdn.com", NameFrom: "cert", Port: 443, Stuck: 1},
 	}}
 	view := a.appView(program, rules.Verdict{ID: "app_flaky"}, nil)
 	for i, x := range view.Servers {

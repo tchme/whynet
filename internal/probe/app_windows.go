@@ -242,6 +242,7 @@ func StartUDP() (rec *UDPRecorder, stop func() UDPRecording) {
 var ErrTCPTable = errors.New("could not read TCP connections")
 
 type CaptureOptions struct {
+	Names    *NameCapture
 	Library  bool
 	Download *DownloadRecorder
 	UDP      *UDPRecorder
@@ -323,7 +324,11 @@ func RecordApp(ctx context.Context, exe string, browsers []string, opts *Capture
 		if !sampled {
 			return AppRecording{}, ErrTCPTable
 		}
-		return AppRecording{Started: from, Duration: end.Sub(from), Servers: servers, Activity: activity}, nil
+		state := ""
+		if opts.Names != nil && !marks.watch {
+			state = opts.Names.finish(r)
+		}
+		return AppRecording{Capture: state, Started: from, Duration: end.Sub(from), Servers: servers, Activity: activity}, nil
 	}
 	tick := time.NewTicker(appPoll)
 	defer tick.Stop()

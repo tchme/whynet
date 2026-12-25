@@ -305,7 +305,7 @@ func TestAppMarkdown(t *testing.T) {
 	md := AppMarkdown(res, v, tx, true)
 	for _, want := range []string{tx.App["ai_prompt"], "- Программа: Discord (`Discord.exe`)", "записано 24 с",
 		tx.AppDiagnoses["app_blocked_name"].Title, "— discord.gg — отвечают", "95.24.x.x",
-		"| discord.gg | сертификат сервера | 198.18.0.95:443; через прокси роутера (fake-ip), настоящий адрес 162.159.135.234 | AS13335 Cloudflare | соединений 4: оборвано сразу 4",
+		"| discord.gg | предположение по сертификату | 198.18.0.95:443; через прокси роутера (fake-ip), настоящий адрес 162.159.135.234 | AS13335 Cloudflare | соединений 4: оборвано сразу 4",
 		"| — | имя неизвестно | 149.154.167.51:443 |", "потери 3 из 5", "имя в списках: false; адрес в ipset: true; порт в Game Filter: нет",
 		"### 2. Запись соединений программы", "````json"} {
 		if !strings.Contains(md, want) {

@@ -255,12 +255,13 @@ type AppServer struct {
 	WaitMs int64 `json:"max_observed_wait_ms,omitempty"`
 
 	// Filled after the recording.
-	Name     string `json:"name,omitempty"`
-	NameFrom string `json:"name_from,omitempty"` // cache (Windows DNS cache), cert (the server's certificate), ptr
-	TLS      string `json:"tls,omitempty"`       // yes: answers TLS (a certificate or an alert); no: something else or silent
-	RealIP   string `json:"real_ip,omitempty"`   // behind a fake-ip router: the name's real address (DoH)
-	ASN      string `json:"asn,omitempty"`
-	Owner    string `json:"owner,omitempty"` // the network's name
+	Name     string   `json:"name,omitempty"`
+	NameFrom string   `json:"name_from,omitempty"` // sni, cache, cert or ptr
+	SNINames []string `json:"sni_names,omitempty"`
+	TLS      string   `json:"tls,omitempty"`     // yes: answers TLS (a certificate or an alert); no: something else or silent
+	RealIP   string   `json:"real_ip,omitempty"` // behind a fake-ip router: the name's real address (DoH)
+	ASN      string   `json:"asn,omitempty"`
+	Owner    string   `json:"owner,omitempty"` // the network's name
 
 	// whynet's own check of the server (app_check.go).
 	Ad      bool   `json:"ad,omitempty"`     // an ad or analytics server: listed, never blamed
@@ -473,7 +474,7 @@ func (p *prober) nameServers(servers []*AppServer, cache map[string]string) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			defer func() { recover() }() // a name is a bonus: never stops the check
-			if n := cache[s.IP]; n != "" {
+			if n := cache[s.IP]; s.Name == "" && n != "" {
 				s.Name, s.NameFrom = n, "cache"
 			}
 			names, speaks := p.certNames(s.IP, s.Port)

@@ -215,6 +215,7 @@ export namespace main {
 	export class AppOptions {
 	    library: boolean;
 	    events: boolean;
+	    names: boolean;
 	    udp: boolean;
 	    compare: boolean;
 	    watch: boolean;
@@ -231,6 +232,7 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.library = source["library"];
 	        this.events = source["events"];
+	        this.names = source["names"];
 	        this.udp = source["udp"];
 	        this.compare = source["compare"];
 	        this.watch = source["watch"];

@@ -100,6 +100,9 @@ func AppWithComparison(res *probe.AppResult, v rules.Verdict, t *locales.Texts, 
 		w("\n%s\n", c.Note)
 		data["previous"] = previous
 	}
+	for _, table := range AppDomains(t, res) {
+		writeAppTable(w, table)
+	}
 	writeActivity(w, t, res)
 	writeEnv(w, t, res.Steps, facts, hide)
 	writeSteps(w, t, res.Steps)

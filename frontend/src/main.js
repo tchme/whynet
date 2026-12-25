@@ -2068,6 +2068,7 @@ out.addEventListener('change', e => {
     try { localStorage.setItem('live-frames', state.liveFrames ? '1' : '0'); } catch { /* remembered for this run only */ }
     return;
   }
+  if (e.target.id === 'app-names') { state.app.names = e.target.checked; return; }
   if (e.target.id === 'app-udp') {
     state.app.udp = e.target.checked;
     try { localStorage.setItem('app-udp', state.app.udp ? '1' : '0'); } catch { /* remembered for this run only */ }

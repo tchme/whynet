@@ -3,6 +3,7 @@ package probe
 import (
 	"context"
 	"net/netip"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,14 +15,16 @@ const maxAppServers = 20 // checked; the rest are listed
 
 // AppResult is one finished app check: the recording, then whynet's own look at each server.
 type AppResult struct {
-	Library  *LibraryIndex `json:"-"`
-	Combined *Timeline     `json:"combined,omitempty"`
-	Result                 // the steps and their facts; Host is the program's name
-	Exe      string        `json:"exe"`
-	Seconds  float64       `json:"seconds"` // how long it was recorded
-	Servers  []*AppServer  `json:"servers"` // in check order: troubled first, ads last
-	UDP      UDPRecording  `json:"udp"`
-	Activity *AppActivity  `json:"activity,omitempty"`
+	Spotify  []SpotifyCheck `json:"spotify,omitempty"`
+	Capture  string         `json:"name_capture,omitempty"`
+	Library  *LibraryIndex  `json:"-"`
+	Combined *Timeline      `json:"combined,omitempty"`
+	Result                  // the steps and their facts; Host is the program's name
+	Exe      string         `json:"exe"`
+	Seconds  float64        `json:"seconds"` // how long it was recorded
+	Servers  []*AppServer   `json:"servers"` // in check order: troubled first, ads last
+	UDP      UDPRecording   `json:"udp"`
+	Activity *AppActivity   `json:"activity,omitempty"`
 }
 
 // AppStepIDs is the order of the app check's steps.
@@ -49,10 +52,10 @@ func (rec AppRecording) Check(ctx context.Context, env Env, exe string, udp UDPR
 			return
 		}
 		for _, srv := range servers {
-			if name := cache[srv.IP]; name != "" {
+			if name := cache[srv.IP]; srv.Name == "" && name != "" {
 				srv.Name, srv.NameFrom = name, "cache"
 			}
-			srv.Content = contentHost(profile, srv.Name)
+			srv.Content = contentHost(profile, srv.Name) || slices.ContainsFunc(srv.SNINames, func(n string) bool { return contentHost(profile, n) })
 		}
 		orderServers(servers, p.env.Markers)
 		p.nameServers(servers[:min(len(servers), maxAppServers)], cache)
@@ -60,16 +63,23 @@ func (rec AppRecording) Check(ctx context.Context, env Env, exe string, udp UDPR
 		for _, srv := range servers {
 			if srv.Name != "" {
 				named++
-				srv.Content = contentHost(profile, srv.Name)
+				srv.Content = srv.Content || contentHost(profile, srv.Name)
 			}
 		}
 		s.Facts["app.named"] = strconv.Itoa(named)
-		s.Facts["app.dns_cache"] = map[bool]string{true: "on", false: "off"}[len(cache) > 0]
+		hasDNS := len(cache) > 0 || slices.ContainsFunc(servers, func(s *AppServer) bool { return s.NameFrom == "cache" })
+		s.Facts["app.dns_cache"] = map[bool]string{true: "on", false: "off"}[hasDNS]
 	})
-	p.step("check", func(s *Step) { p.checkApp(s, servers) })
+	var checks []SpotifyCheck
+	p.step("check", func(s *Step) {
+		p.checkApp(s, servers)
+		if profile == "spotify" && env.Spotify != nil && ctx.Err() == nil {
+			checks = env.Spotify(ctx)
+		}
+	})
 	p.step("udp", func(s *Step) { p.checkUDP(s, udp, cache) })
 	p.step("activity", func(s *Step) { activityFacts(s, rec.Activity, servers, udp) })
-	return &AppResult{Result: *p.res, Exe: exe, Seconds: rec.Duration.Seconds(), Servers: servers, UDP: udp, Activity: rec.Activity}
+	return &AppResult{Spotify: checks, Capture: rec.Capture, Result: *p.res, Exe: exe, Seconds: rec.Duration.Seconds(), Servers: servers, UDP: udp, Activity: rec.Activity}
 }
 
 // recordFacts sums up what the program itself went through.

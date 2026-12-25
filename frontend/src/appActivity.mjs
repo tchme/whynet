@@ -1,5 +1,6 @@
 export function profileHint(words, profile) {
   if (!profile) return '';
+  if (profile === 'spotify') return words.hint_spotify;
   if (profile === 'discord') return words.hint_discord;
   return profile === 'steam' ? words.hint_steam : words.hint_launcher;
 }
