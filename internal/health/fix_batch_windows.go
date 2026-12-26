@@ -97,7 +97,7 @@ func inspectUndo(path string, eligible func(undoEntry) (string, error)) (actions
 		seen[key] = true
 		if err == nil {
 			available = true
-		} else if !e.settled() {
+		} else {
 			issues = append(issues, UndoIssue{Action: e.Undo, Reason: err.Error(), Backup: e.Backup})
 		}
 	}
