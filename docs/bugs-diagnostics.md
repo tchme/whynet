@@ -144,6 +144,13 @@ PAC queries survived export outside site mode. Clean URLs in every masked report
 Global SSID substitution missed short names and damaged unrelated text. Mask the Wi-Fi field
 on an export copy. The four modes are covered by `TestPACAndSSIDPrivacy`.
 
+The HAR summary rounded 1250 ms to 1.3 s while `OwnStep` reported 1.2 s. The summary now
+uses `own.shown_s` with a localized decimal separator and shows exact milliseconds when
+rounding would yield zero. The report previously printed 0 ms even without a measurement.
+It now omits that phrase when `shown_ms` is absent. Both languages label the slow-file
+threshold as inclusive of 3 s. Verified with `TestHARReportTime`, `TestHARPrivacy` and
+`frontend/src/harTime.test.mjs`.
+
 An update could restart a busy window and a delayed HAR import could start a check after dismissal.
 Use the shared busy flag and check the original dialog after awaiting the read. Verified with
 `TestUpdateRespectsActiveCheck` and isolated JavaScript handlers with delayed responses.

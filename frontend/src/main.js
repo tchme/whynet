@@ -6,6 +6,7 @@ import './style.css';
 import { icon, landscape, logo } from './art';
 import { harAddress } from './harAddress.mjs';
 import { UNMEASURED, pingLabel, segments, overviewLink, peakIndex, resourceBars, responseBars } from './series.mjs';
+import { harTime } from './harTime.mjs';
 
 import { Info, Check, RepeatSiteCheck, CheckInBrowser, FinishBrowser, Report, SaveReport, CopyReport, CheckUpdate, Update,
   SetSiteHistory, SetFavorite, ClearSiteHistory, CompareSuccessful, SecondNetwork, SetLanguage,
@@ -313,7 +314,7 @@ function slowHTML() {
 function ownHTML() {
   const o = state.own, ui = state.ui;
   if (!o) return '';
-  const sum = fill(ui.own_sum, o) + (o.shown_ms ? fill(ui.own_shown, { s: num(o.shown_ms / 1000) }) : '');
+  const sum = fill(ui.own_sum, o) + harTime(state, fill);
   const rows = (o.rows || []).map(r => `<tr>
       <td class="host" title="${esc(r.file)}">${esc(shortFile(r.file))}</td>
       <td>${esc(r.kind)}${r.site ? ` <span class="tag site">${esc(ui.own_tag_site)}</span>` : r.ad ? ` <span class="tag">${esc(ui.own_tag_ad)}</span>` : ''}</td>
