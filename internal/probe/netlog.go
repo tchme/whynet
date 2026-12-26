@@ -28,7 +28,6 @@ type netlogParser struct {
 	urlRequest, start, alive, headers, rd int // source and event type ids from the log's constants
 	errNames                              map[int]string
 	site                                  string // registrable domain of the page under check
-	mainOK                                bool
 	mainID                                string
 	ignored                               map[int]bool // requests of other top sites: the browser's own traffic
 	agg                                   *cdpAgg
@@ -98,23 +97,20 @@ func (n *netlogParser) line(b []byte) {
 
 	if ev.Type == n.start && ev.Phase == 1 && p.URL != "" {
 		u, err := url.Parse(p.URL)
-		top, _, _ := strings.Cut(p.NIK, " ")
+		top, frame, _ := strings.Cut(p.NIK, " ")
 		topURL, _ := url.Parse(top)
 		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || topURL == nil || !n.sameSite(topURL.Hostname()) {
-			if r == nil {
-				n.ignored[ev.Source.ID] = true
+			if r != nil {
+				r.done, r.end, r.aborted = true, ts, true
 			}
+			n.ignored[ev.Source.ID] = true
 			return
 		}
-		if r == nil {
-			r = &cdpReq{start: ts}
-			n.agg.reqs[id] = r
-			n.agg.order = append(n.agg.order, id)
-		}
+		r = n.agg.startRequest(id, ts)
 		if p.RequestType == "main frame" {
 			n.mainID = id
-			n.mainOK = false
 		}
+		r.sameSiteFrame = top == frame
 		r.url, r.host, r.kind = p.URL, strings.ToLower(u.Hostname()), urlKind(u, p.RequestType) // a redirect moves on to the new URL
 		r.method = p.Method
 		return
@@ -137,19 +133,25 @@ func (n *netlogParser) line(b []byte) {
 			r.done, r.end = true, ts
 		}
 	case n.headers:
+		r.status = 0
 		if len(p.Headers) > 0 {
 			fields := strings.Fields(p.Headers[0])
 			if len(fields) > 1 {
 				r.status, _ = strconv.Atoi(fields[1])
-				if id == n.mainID {
-					n.mainOK = r.status >= 200 && r.status < 300 || r.status == 304
-				}
 			}
 		}
 		r.responded, r.headers = true, ts
 	case n.rd:
 		r.bytes += p.ByteCount
 	}
+}
+
+func (n *netlogParser) result() BrowserResult {
+	r := n.agg.result()
+	r.Visible = true
+	r.document = n.agg.reqs[n.mainID].responseState()
+	r.MainResponse = r.document == "complete"
+	return r
 }
 
 func (n *netlogParser) sameSite(host string) bool {
@@ -294,11 +296,8 @@ wait:
 	}
 	tail.read()
 	tail.p.line(tail.partial)
-	res = tail.p.agg.result()
-	if main := tail.p.agg.reqs[tail.p.mainID]; main != nil {
-		res.MainResponse = tail.p.mainOK && main.responded && !main.aborted && main.failed == ""
-	}
-	res.Browser, res.Visible, res.Title = filepath.Base(exe), true, pageTitle(title)
+	res = tail.p.result()
+	res.Browser, res.Title = filepath.Base(exe), pageTitle(title)
 	return res
 }
 

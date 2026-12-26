@@ -1,6 +1,7 @@
 package probe
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"net/url"
@@ -116,10 +117,10 @@ func TestNetlogParser(t *testing.T) {
 	for _, l := range strings.Split(testNetlog, "\n") {
 		n.line([]byte(l))
 	}
-	if !n.mainOK || n.mainID != "2" {
+	r := n.result()
+	if !r.MainResponse || r.document != "complete" || n.mainID != "2" {
 		t.Fatal("missing main document response")
 	}
-	r := n.agg.result()
 	if r.Requests != 4 || r.Failed != 2 {
 		t.Fatalf("requests %d failed %d, want 4 and 2 (edge.microsoft.com dropped, the aborted one not a failure)", r.Requests, r.Failed)
 	}
@@ -134,6 +135,180 @@ func TestNetlogParser(t *testing.T) {
 	}
 	if hostOf(r, "edge.microsoft.com") != nil {
 		t.Error("the browser's own traffic leaked into the page's servers")
+	}
+}
+
+func TestNetlogFinalDocument(t *testing.T) {
+	lines := strings.Split(testNetlog, "\n")
+	start, headers, end := lines[3], lines[4], lines[6]
+	status := func(code string) string { return strings.Replace(headers, "200 OK", code, 1) }
+	feed := func(events ...string) BrowserResult {
+		n := newNetlogParser("ozon.ru")
+		n.line([]byte(lines[0]))
+		for _, e := range events {
+			n.line([]byte(e))
+		}
+		return n.result()
+	}
+	next := strings.NewReplacer(`"id":2`, `"id":3`, `"time":"1`, `"time":"2`).Replace
+	for _, tc := range []struct {
+		want   string
+		events []string
+	}{
+		{"", nil},
+		{"incomplete", []string{start, headers, lines[5]}}, // even some bytes don't prove completion
+		{"incomplete", []string{start, end}},
+		{"incomplete", []string{start, status("403 Forbidden")}},
+		{"incomplete", []string{start, headers, strings.Replace(end, "{}", `{"net_error":-3}`, 1)}},
+		{"incomplete", []string{start, headers, strings.Replace(end, "{}", `{"net_error":-101}`, 1)}},
+		{"incomplete", []string{start, status("302 Found"), start, end}},
+		{"incomplete", []string{start, headers, start, end}},
+		{"incomplete", []string{start, headers, end, next(start), next(headers)}},
+		{"denied", []string{start, status("302 Found"), start, status("403 Forbidden"), end}},
+		{"complete", []string{start, status("403 Forbidden"), headers, end}},
+		{"complete", []string{start, status("304 Not Modified"), end}},
+		{"complete", []string{start, headers, end, next(strings.Replace(start, "main frame", "subframe", 1)), next(status("403 Forbidden")), next(end)}},
+	} {
+		if r := feed(tc.events...); !r.Visible || r.document != tc.want || r.MainResponse != (tc.want == "complete") {
+			t.Errorf("want %q, got %q main=%v for %v", tc.want, r.document, r.MainResponse, tc.events)
+		}
+	}
+	script := strings.Replace(lines[7], `"url"`, `"method":"GET","url"`, 1)
+	for _, frame := range []string{"https://ozon.ru", "https://frame.example.org"} {
+		r := feed(start, headers, end, strings.Replace(script, " https://ozon.ru", " "+frame, 1), next(status("403 Forbidden")), next(end))
+		if !r.MainResponse || r.Failed != 0 || (len(r.Slow) > 0) != (frame == "https://ozon.ru") {
+			t.Errorf("wrong script attribution in frame %s: %+v", frame, r)
+		}
+	}
+}
+
+func TestBrowserFinalDocument(t *testing.T) {
+	const req = `{"requestId":"1","frameId":"top","type":"Document","request":{"method":"GET","url":"https://example.org/"}}`
+	const headers = `{"requestId":"1","response":{"status":200}}`
+	const end = `{"requestId":"1"}`
+	a := newAgg()
+	a.event("Network.requestWillBeSent", []byte(req))
+	a.event("Network.responseReceived", []byte(headers))
+	check := func(want string) {
+		t.Helper()
+		s := browserTransferStep(t, a)
+		if s.Facts["br.document"] != want || s.Facts["br.main_response"] != "" || s.Facts["br.status"] != "ok" {
+			t.Fatalf("want document %q, got %v", want, s.Facts)
+		}
+	}
+	check("")
+	a.mainFrame = "top" // Page.navigate can reply after the request
+	check("incomplete")
+	a.event("Network.loadingFinished", []byte(end))
+	check("complete")
+	a.event("Network.requestWillBeSent", []byte(strings.NewReplacer("top", "child", `"1"`, `"2"`).Replace(req)))
+	a.event("Network.responseReceived", []byte(`{"requestId":"2","response":{"status":403}}`))
+	a.event("Network.loadingFinished", []byte(`{"requestId":"2"}`))
+	check("complete")
+	for _, code := range []string{"204", "205", "302", "404", "503", "403"} {
+		a.event("Network.requestWillBeSent", []byte(req))
+		check("incomplete")
+		a.event("Network.responseReceived", []byte(strings.Replace(headers, "200", code, 1)))
+		a.event("Network.loadingFinished", []byte(end))
+		if code == "403" {
+			check("denied")
+		} else {
+			check("incomplete")
+		}
+	}
+	a.event("Network.requestWillBeSent", []byte(req))
+	a.event("Network.responseReceived", []byte(headers))
+	a.event("Network.loadingFailed", []byte(`{"requestId":"1","canceled":true}`))
+	check("incomplete")
+	a.event("Network.requestWillBeSent", []byte(req))
+	a.event("Network.responseReceived", []byte(headers))
+	a.event("Network.loadingFailed", []byte(end))
+	check("incomplete")
+}
+
+func TestBrowserWaitingTitle(t *testing.T) {
+	m := Markers{Challenge: []string{"just a moment"}, VPNBlock: []string{"disable vpn"}}
+	r := BrowserResult{Status: "ok", Visible: true, Requests: 1, Title: "Just a moment", text: "private example"}
+	p := prober{ctx: t.Context(), pageOK: true, env: Env{Markers: m, Browser: func(context.Context, string) BrowserResult { return r }}}
+	for _, block := range []bool{false, true} {
+		if block {
+			r.text += " disable VPN"
+		}
+		s := Step{Facts: map[string]string{}, Evidence: map[string]any{}}
+		p.browser(&s)
+		if (s.Facts["br.antibot"] == "true") == block || (s.Facts["br.blocked_page"] == "true") != block {
+			t.Errorf("explicit VPN message %v: %v", block, s.Facts)
+		}
+		if b, err := json.Marshal(s); err != nil || strings.Contains(string(b), "private example") {
+			t.Errorf("page text in evidence or unreadable step: %v", err)
+		}
+	}
+}
+
+func TestBrowserForbiddenScript(t *testing.T) {
+	const raw = "https://secret:secret@cdn.example.org/startup.js?key=secret#secret"
+	for _, tc := range []struct{ name, worst string }{
+		{"script", "http_403"}, {"image", ""}, {"frame", ""}, {"post", ""}, {"cancel", ""}, {"open", ""},
+		{"ad", ""}, {"noise", ""}, {"retry", ""}, {"otherURL", "http_403"}, {"reset", "reset"},
+		{"missingHeaders", "http_403"}, {"empty", "http_403"}, {"retryFrame", "http_403"}, {"retryImage", "http_403"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newAgg()
+			a.mainFrame = "top"
+			r := a.startRequest("script", 1)
+			r.host, r.url, r.method, r.frameID, r.kind = "cdn.example.org", raw, "GET", "top", "script"
+			r.responded, r.done, r.status, r.end = true, true, 403, 1.2
+			var markers Markers
+			switch tc.name {
+			case "image":
+				r.kind, r.end = "image", 7
+			case "frame":
+				r.frameID = "child"
+			case "post":
+				r.method = "POST"
+			case "cancel":
+				r.aborted = true
+			case "open":
+				r.done = false
+			case "ad":
+				markers.Ads = []string{r.host}
+			case "noise":
+				markers.LateNoise = []string{"/startup.js"}
+			case "retry", "otherURL", "reset", "missingHeaders", "empty", "retryFrame", "retryImage":
+				next := a.startRequest("retry", 2)
+				*next = *r
+				next.start, next.end, next.status = 2, 2.2, 304
+				switch tc.name {
+				case "otherURL":
+					next.url = strings.Replace(raw, "key=secret", "key=other", 1)
+				case "reset":
+					next.failed = "net::ERR_CONNECTION_RESET"
+				case "missingHeaders":
+					next.status, next.responded = 0, false
+				case "empty":
+					next.status = 204
+				case "retryFrame":
+					next.frameID = "child"
+				case "retryImage":
+					next.kind = "image"
+				}
+			}
+			res := a.result()
+			p := prober{ctx: t.Context(), host: r.host, pageOK: true, env: Env{Markers: markers, Browser: func(context.Context, string) BrowserResult { return res }}}
+			s := Step{Facts: map[string]string{}, Evidence: map[string]any{}}
+			p.browser(&s)
+			if s.Facts["br.worst"] != tc.worst || (s.Facts["br.problem"] == "true") != (tc.worst != "") || s.Facts["br.late"] != "" || len(p.pendingFiles) != 0 {
+				t.Fatalf("unexpected result: %v", s.Facts)
+			}
+			if tc.worst == "http_403" {
+				if s.Facts["br.failed_hosts"] != r.host || s.Facts["br.failed"] != "0" || res.Failed != 0 || len(p.browserFailed) != 0 || len(res.Slow) != 1 || res.Slow[0].Error != "HTTP 403" || res.Slow[0].URL != "https://cdn.example.org/startup.js" {
+					t.Fatalf("wrong script evidence: %v %+v", s.Facts, res.Slow)
+				}
+			}
+			if b, err := json.Marshal(s); err != nil || strings.Contains(string(b), "secret") {
+				t.Fatalf("private data in evidence or unreadable step: %v", err)
+			}
+		})
 	}
 }
 
