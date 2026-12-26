@@ -714,6 +714,7 @@ export namespace main {
 	}
 	export class HARInfo {
 	    site: string;
+	    page: string;
 	    requests: number;
 	    recheck: boolean;
 	
@@ -724,6 +725,7 @@ export namespace main {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.site = source["site"];
+	        this.page = source["page"];
 	        this.requests = source["requests"];
 	        this.recheck = source["recheck"];
 	    }

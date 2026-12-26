@@ -22,6 +22,7 @@ const maxHAR = 200 << 20 // a record with page contents can be big; the sanitize
 // HARInfo is what the window shows once a record is read, before comparing.
 type HARInfo struct {
 	Site     string `json:"site"` // "" when the person cancelled the file dialog
+	Page     string `json:"page"` // normalized address used for a fresh check
 	Requests int    `json:"requests"`
 	Recheck  bool   `json:"recheck"` // the last check was of another site, or there was none: it runs first
 }
@@ -103,7 +104,7 @@ func (a *App) readHAR(b []byte) (HARInfo, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.ownRec = rec
-	return HARInfo{Site: rec.Site, Requests: rec.Requests, Recheck: !hasPage(a.last, page)}, nil
+	return HARInfo{Site: rec.Site, Page: page, Requests: rec.Requests, Recheck: !hasPage(a.last, page)}, nil
 }
 
 // CompareHAR adds the latest record to a check of the same page.

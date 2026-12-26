@@ -231,8 +231,9 @@ func TestHARComparisonUsesSamePage(t *testing.T) {
 		}
 		return out
 	}
-	page := "https://Site.Example:443/second?private=har-secret#fragment"
-	if got, err := a.readHAR(record(page)); err != nil || !got.Recheck {
+	const second = "https://site.example/second"
+	page := "https://name:password@Site.Example:443/second?private=har-secret#fragment"
+	if got, err := a.readHAR(record(page)); err != nil || !got.Recheck || got.Site != "site.example" || got.Page != second {
 		t.Fatalf("a different page must be rechecked: %+v %v", got, err)
 	}
 	failure := errors.New("fixture failed")
@@ -240,18 +241,34 @@ func TestHARComparisonUsesSamePage(t *testing.T) {
 		t.Fatalf("failed comparison replaced the previous result: %v", err)
 	}
 	if _, err := a.compareHAR(func(site string) (*probe.Result, error) {
-		if site != "https://site.example/second" {
+		if site != second {
 			t.Fatalf("fresh check got %q", site)
 		}
 		return &probe.Result{Input: site, Host: "site.example"}, nil
-	}); err != nil || a.last.Input != "https://site.example/second" || len(first.Steps) != 0 {
+	}); err != nil || a.last.Input != second || len(first.Steps) != 0 {
 		t.Fatalf("wrong page compared: %+v, error %v", a.last, err)
 	}
-	if got, err := a.readHAR(record("https://site.example/second?changed=1")); err != nil || got.Recheck {
+	md, err := a.Report("site", true)
+	if err != nil || !strings.Contains(md, `"input": "`+second+`"`) || !strings.Contains(md, `"page_url": "`+second+`"`) {
+		t.Fatalf("report must describe the checked page: %v", err)
+	}
+	if got, err := a.readHAR(record(second + "?changed=1")); err != nil || got.Recheck || got.Page != second {
 		t.Fatalf("the same sanitized page should reuse the check: %+v %v", got, err)
 	}
-	if _, err := a.readHAR(record("https://site.example:8443/second")); err == nil {
-		t.Fatal("an unsupported HTTPS port was allowed in the comparison")
+	last, rec := a.last, a.ownRec
+	if got, err := a.readHAR(record("https://site.example:8443/second")); err == nil || got != (HARInfo{}) || a.last != last || a.ownRec != rec {
+		t.Fatal("an unsupported HTTPS port changed the comparison")
+	}
+	if got, err := a.readHAR(record("https://Other.Example:443/Topic%2FNext?hidden#private")); err != nil || !got.Recheck || got.Page != "https://other.example/Topic%2FNext" {
+		t.Fatalf("wrong address for a new host: %+v %v", got, err)
+	}
+	if _, err := a.repeatSite(func(input string) (*probe.Result, error) {
+		if input != second {
+			t.Fatalf("repeat got %q, want the last successfully checked page", input)
+		}
+		return &probe.Result{Input: input, Host: "site.example"}, nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 
