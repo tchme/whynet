@@ -160,8 +160,12 @@ func SiteMarkdown(res *probe.Result, v rules.Verdict, t *locales.Texts, hide boo
 			}
 		}
 		if rec, ok := s.Evidence["record"].(*probe.OwnRecord); ok {
-			w("\n## %s\n\n%s\n", r["own"], locales.Fill(r["own_line"], map[string]string{
-				"site": rec.Site, "requests": fmt.Sprint(rec.Requests), "shown": fmt.Sprint(rec.ShownMs)}))
+			line := r["own_line"]
+			if rec.ShownMs <= 0 {
+				line = r["own_line_unknown"]
+			}
+			w("\n## %s\n\n%s %s\n", r["own"], locales.Fill(line, map[string]string{
+				"site": rec.Site, "requests": fmt.Sprint(rec.Requests), "shown": fmt.Sprint(rec.ShownMs)}), r["own_details"])
 			if len(rec.Files) > 0 {
 				w("\n%s\n|---|---|---|---|---|---|---|---|\n", r["own_cols"])
 			}
