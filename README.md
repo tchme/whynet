@@ -16,7 +16,7 @@
 
 Запусти **whynet.exe** без установки. По умолчанию интерфейс на русском. Нажми **English**, чтобы переключить окно и отчёты на английский. При первом запуске включена тёмная тема. Нажми на солнце рядом с номером версии, чтобы перейти на светлую. WhyNet запомнит выбор.
 
-Файл не подписан, поэтому Windows может показать предупреждение «Неизвестный издатель». Для обычной проверки права администратора не нужны. Windows попросит их для записи FPS, проверки UDP, замера трафика программ и некоторых исправлений сети.
+Файл не подписан, поэтому Windows может показать предупреждение «Неизвестный издатель». Для обычной проверки права администратора не нужны. Windows может запросить их для записи FPS, проверки UDP, сбора доменов через DNS и SNI, замера трафика программ и некоторых исправлений сети.
 
 ## С чего начать
 
@@ -50,7 +50,11 @@ WhyNet проверяет выход в интернет, поиск адрес�
 - **Вчера сайт работал?** Включи «Историю проверок» на вкладке «Сайт». Если страница уже загружалась успешно, под результатом появится сравнение с той проверкой. В истории есть график времени ответа по домену. В избранное можно добавить до 20 доменов даже с выключенной историей.
 - **Непонятно, сломан один сайт или всё сразу.** Нажми «Проверить популярные сайты». WhyNet проверит 12 известных российских и зарубежных сайтов (без картинок и видео) и скажет, не работает ли весь интернет, часть сайтов или один. Нажми на сайт в списке, чтобы проверить его полностью. Один молчащий сайт WhyNet не считает блокировкой.
 - **Нужно войти, пройти проверку на робота или запустить видео.** Включи «Открыть в отдельном окне» до начала проверки. Повтори действие в открывшемся браузере.
-- **У WhyNet всё работает, а в твоём браузере нет.** Нажми «Разобрать мой браузер». Открой в браузере **F12 → Сеть → Все**, обнови страницу и скопируй все запросы в формате HAR. Вставь запись в WhyNet или перетащи файл `.har` в окно сравнения. Инструкции для Chromium и Firefox есть в самом окне.
+- **У WhyNet всё работает, а в твоём браузере нет.** Нажми «Разобрать мой браузер». Открой в браузере **F12 → Сеть → Все**, обнови страницу и скопируй все запросы в формате HAR. Лимит записи — 200 МиБ. Первая страница записи должна использовать HTTPS на порту 443. Для неё нужно хотя бы пять пригодных сетевых запросов. Отменённые запросы с `net::ERR_ABORTED` входят в общий счётчик, но не в этот минимум.
+
+**Перед импортом HAR** убедись, что доверяешь источнику. WhyNet разбирает файл на этом компьютере. Если домен и путь совпадают с последней проверкой, WhyNet использует её результат. В остальных случаях он автоматически проверит страницу из HAR без параметров и фрагмента адреса. Вставь HAR, нажми «Выбрать файл…» или перетащи файл `.har` в окно сравнения. В окне есть инструкции для Chromium и Firefox.
+
+**При ошибке QUIC в записи** WhyNet может запросить один подходящий статический файл по HTTP/3 и HTTP/2 без параметров адреса, cookies и заголовков браузера. По каждому протоколу он читает до 64 КиБ. Даже если подключение по QUIC удалось, передача файла может прерваться. Успешный повтор не гарантирует загрузку всей страницы и не объясняет причину прежнего сбоя. [Как устроено сравнение](docs/quic-transfer.md).
 
 Для автоматической загрузки страницы нужен Edge, Chrome, Brave или Vivaldi. Если ни одного из них нет, остальные этапы проверки сайта всё равно доступны. Из Opera и Яндекс Браузера можно передать запись HAR.
 
@@ -76,6 +80,10 @@ WhyNet проверяет выход в интернет, поиск адрес�
 ### Программы и звонки
 
 Обычно достаточно 15–20 секунд записи. WhyNet показывает адреса и порты серверов, владельцев сетей, ответы на TCP-подключения, пинг и признаки блокировки по имени. Если используется zapret, в подробностях можно проверить, какие серверы он охватывает.
+
+**К каким доменам обращалась программа?** Перед обычной записью можно включить «Домены программы · DNS и SNI». Если отклонишь запрос прав администратора (UAC), запись TCP продолжится. После начала записи открой новый раздел программы. В новых TCP-соединениях по IPv4 WhyNet ищет имя сервера, которое программа отправляет в начале TLS (SNI). Оно может быть скрыто. Имя из кэша DNS или сертификата — лишь подсказка, поскольку один IP могут использовать разные сайты. В отчёт попадают домены без адресов страниц и содержимого пакетов.
+
+**Пропадают обложки в Spotify?** WhyNet отдельно запрашивает одну и ту же публичную обложку с трёх серверов без входа в аккаунт. На трёх других он проверяет только ответ HTTPS. По результату этой проверки нельзя узнать, обращался ли сам Spotify к серверу и загрузил ли он обложку. [Подробнее о доменах и обложках](docs/app-domains.md).
 
 Если в библиотеке Steam запаздывают иконки или фоны, выбери **Steam** в разделе **«Программа»**, начни запись и прокрути библиотеку. Открой игру с пустой иконкой и нажми **Ctrl+Alt+L**, пока картинки нет. Можно также нажать **«Сейчас тормозит»** в WhyNet. Через несколько секунд нажми **«Готово»** и открой **«Подробнее»**.
 
@@ -127,8 +135,8 @@ WhyNet проверяет адаптер, адрес и маршрут, DNS, п�
 
 Нажми **«Сохранить отчёт для ИИ»**, проверь содержимое и сохрани Markdown-файл или скопируй текст. В начале отчёта уже есть вопрос для ИИ. Если хочешь, прикрепи файл к чату с ChatGPT или Claude. WhyNet сам отчёт не отправляет.
 
-- По умолчанию скрыты внешний IP, имя компьютера и пользователя. В адресах отчёта о сайте скрыты параметры, фрагменты и данные для входа. **Домен и путь остаются видны.** Проверь их перед отправкой. В консоли `-json` выводит данные без маскирования, включая исходный адрес и адреса перенаправлений.
-- Запись HAR разбирается локально. WhyNet использует адреса без параметров, типы запросов, статусы, ошибки и время. Cookies, заголовки и содержимое страниц из HAR не читаются. Скрытый браузер работает без входа и синхронизации. После проверки WhyNet удаляет временный профиль.
+- В отчёте Markdown по умолчанию скрыты внешний IP, имя компьютера и пользователя. В адресах отчёта о сайте скрыты параметры, фрагменты и данные для входа. **Домены и пути остаются видны.** Проверь их перед отправкой. В консоли `-json` выводит исходные адреса и адреса перенаправлений без маскирования, даже если `-save` одновременно сохраняет отчёт с маскированием.
+- Файл HAR остаётся на компьютере. Для сравнения WhyNet может запросить страницу или отдельный файл. Из записи он берёт адреса, типы запросов, статусы, ошибки и время. Например, для `/img/logo.png?size=2#top` с ошибкой HTTP 404 в отчёт попадут путь `/img/logo.png` и код 404. WhyNet пропускает cookies, заголовки и тела ответов из HAR. Скрытый браузер работает без входа и синхронизации. После проверки WhyNet удаляет временный профиль.
 - Телеметрии нет. Во время проверки WhyNet обращается к проверяемым серверам, независимым DNS-серверам (1.1.1.1 и 8.8.8.8) и Cloudflare для определения внешнего IP и провайдера. Независимым DNS-серверам уходят адрес проверяемого сайта и, при проверке Windows, имена из файла `hosts`, по адресам которых отвечает другой сайт. Имена локальной сети не отправляются. При запуске он проверяет обновления на GitHub. Установка требует подтверждения и сверки SHA-256 с релизом.
 - Проверка Windows обращается к [фиксированным контрольным адресам](docs/windows-measurements.md) и запрашивает начало общедоступных файлов Steam, jsDelivr и cdnjs по HTTPS. Запускать Steam не нужно. Содержимое библиотеки и данные учётной записи в этой проверке не используются.
 - При сравнении DNS для картинки WhyNet запрашивает имя её сервера через систему и отдельно по HTTPS у `dns.google`, `cloudflare-dns.com` и `dns.quad9.net`. Для повторной загрузки он выбирает один статический HTTPS-файл без параметров и данных для входа. Cookies и заголовки браузера не передаются. Ссылки из импортированной записи HAR для этого не используются.
@@ -187,7 +195,7 @@ go run ./cmd/whynet-cli -sites
 
 Run **whynet.exe** on Windows 10 or 11 without installing it. The default language is Russian. Select **English** to switch the interface and reports. The choice is saved on this PC. Dark mode is on by default. Click the sun next to the version number to switch to light mode. WhyNet remembers your choice.
 
-The executable is unsigned, so Windows may display an “unknown publisher” warning. Basic checks run without administrator rights. Windows asks for elevation when recording FPS, UDP or per-app traffic and for some network repairs.
+The executable is unsigned, so Windows may display an “unknown publisher” warning. Basic checks run without administrator rights. Windows may ask for elevation to record FPS, UDP, app domains via DNS and SNI or per-app traffic, and for some network repairs.
 
 ## Where to start
 
@@ -221,7 +229,11 @@ WhyNet checks local connectivity, DNS, the server connection, TLS and the HTTP r
 - **Worked yesterday?** Enable site history. Compare the current result with the last successful load of the same page and view HTTP timings by domain. Up to 20 favorite domains can be saved even with history off.
 - **One site or everything?** Click “Check popular sites”. WhyNet checks 12 well-known Russian and foreign sites, without images or video, and says whether the whole internet is down, some sites or just one. Click a site in the list to check it fully. A single silent site is never called a block.
 - **Sign-in, bot checks or video playback.** Enable “Open in a separate window” before the test and repeat the action in the browser window.
-- **Only your browser has the problem.** Click “Check my browser”. In your browser, open **F12 → Network → All**, reload and copy all requests as HAR. Paste the record or drop a `.har` file into the comparison window. It includes instructions for Chromium and Firefox.
+- **Only your browser has the problem.** Click “Check my browser”. In your browser, open **F12 → Network → All**, reload and copy all requests as HAR. The limit is 200 MiB. The first page must use HTTPS on port 443 and have at least five usable network requests. Cancelled requests marked `net::ERR_ABORTED` appear in the total but do not count toward that minimum.
+
+**Before importing a HAR**, make sure you trust its source. WhyNet parses the file on this PC. Unless your last check covered the same domain and path, WhyNet automatically checks the recorded page without its query or fragment. Paste the HAR, click “Choose file…” or drop a `.har` file into the comparison window. It includes instructions for Chromium and Firefox.
+
+**If the HAR shows a QUIC error**, WhyNet may request one eligible static file over HTTP/3 and HTTP/2 without URL parameters, cookies or browser headers. It reads up to 64 KiB per protocol. A QUIC connection can succeed while the file transfer stalls. A successful retry cannot establish why the earlier request failed or whether the whole page loads. [How the comparison works](docs/quic-transfer.md).
 
 Automatic page loading requires Edge, Chrome, Brave or Vivaldi. Other site checks still work without them. You can import HAR records from Opera and Yandex Browser.
 
@@ -247,6 +259,10 @@ If downloading a game interrupts a call, open **Games → Latency under load**. 
 ### Apps and calls
 
 Usually 15–20 seconds of recording is enough. WhyNet shows server addresses and ports, network owners, TCP connection outcomes, ping and signs of name-based filtering. If you use zapret, Details shows its server coverage.
+
+**Which domains did the app contact?** For a regular recording, you can enable “App domains · DNS and SNI”. If you decline the administrator prompt (UAC), TCP recording continues. Open a new section in the app after recording starts. On new IPv4 TCP connections, WhyNet looks for the name the app sends at the start of TLS (SNI). The name may be hidden. A name from the DNS cache or a certificate is only a clue because several sites can share one IP. The report includes domains without page URLs or packet contents.
+
+**Missing covers in Spotify?** Without signing in, WhyNet requests the same public cover from three servers in a separate check. It checks three others for an HTTPS response only. A successful test cannot tell you whether Spotify itself contacted that server or loaded the cover. [About domains and cover checks](docs/app-domains.md).
 
 If Steam library icons or backgrounds appear late, select **Steam** under **App**, start recording and scroll the library. Open a game with a missing icon and press **Ctrl+Alt+L** while you wait. You can also click **Slow right now** in WhyNet. Wait a few seconds, select **Done** and open **Details**.
 
@@ -298,8 +314,8 @@ History is off by default. When enabled it holds up to 100 checks on this PC in 
 
 Click **“Save AI report”**, review the preview and save the Markdown file or copy its text. The report starts with a prompt. You can attach it to a ChatGPT or Claude conversation yourself. WhyNet does not send the report automatically.
 
-- The public IP, computer name and username are hidden by default. Website reports also mask URL queries, fragments and credentials. **Domains and paths remain visible.** Check them before sharing. CLI `-json` output is unmasked, including the original URL and redirect targets.
-- HAR records are processed locally. WhyNet reads URLs without queries, request types, status codes, errors and timings. It ignores cookies, headers and response bodies in HAR files. The hidden browser uses a temporary profile with sign-in and sync disabled. WhyNet deletes it after the check.
+- Markdown reports hide the public IP, computer name and username by default. Website reports also mask URL queries, fragments and credentials. **Domains and paths remain visible.** Check them before sharing. CLI `-json` prints the original URL and redirect targets unmasked even when `-save` writes a masked report at the same time.
+- The HAR stays on this PC. The comparison can contact the site or request an individual file. WhyNet reads URLs, request types, status codes, errors and timings from the HAR. For example, if `/img/logo.png?size=2#top` returns HTTP 404, the report shows the path `/img/logo.png` and status 404. WhyNet skips cookies, headers and response bodies in the HAR. The hidden browser uses a temporary profile with sign-in and sync disabled. WhyNet deletes it after the check.
 - There is no telemetry. Checks contact the target servers, independent DNS resolvers (1.1.1.1 and 8.8.8.8) and Cloudflare to identify your public IP and ISP. The DNS resolvers receive the checked site's name and, during the Windows check, names from the `hosts` file whose address answers as a different site. Local network names are never sent. At startup WhyNet checks GitHub for updates. Installation requires your confirmation and a matching release SHA-256 digest.
 - The Windows check uses [fixed control addresses](docs/windows-measurements.md) and requests the first bytes of public files on Steam, jsDelivr and cdnjs over HTTPS. This check runs without Steam and never reads your library or account data.
 - For the image comparison, WhyNet looks up the image hostname through the system resolver and separately over HTTPS at `dns.google`, `cloudflare-dns.com` and `dns.quad9.net`. The retry uses one static HTTPS file without query parameters or embedded credentials. Browser cookies, browser headers and links from imported HAR files are excluded.
