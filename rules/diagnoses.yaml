@@ -192,8 +192,8 @@
   confidence: likely
   when: {transfer.quic: true}
 
-# The site's own block page says it all, before any timing or content.
-# Shown to a plain window: about the connection (often a VPN). Shown to the automated browser: about automation.
+# A block notice or an access check in the browser says more than the direct request.
+# A challenge alone cannot identify the reason or prove that the user passed it.
 - id: site_blocks_you
   confidence: likely
   when: {br.blocked_page: true}
@@ -229,7 +229,7 @@
 
 - id: page_blank
   confidence: likely
-  when: {br.blank: true, br.status: ok, http.status: "200", http.challenge: "!true"}
+  when: {br.blank: true, br.status: ok, br.document: "!denied", http.status: "200", http.challenge: "!true"}
 
 # The page itself takes very long to show, or never shows.
 - id: page_slow
@@ -265,6 +265,20 @@
 - id: browser_empty
   confidence: high
   when: {br.status: empty}
+
+# Keep the user's recording and empty logs ahead of the browser's HTTP evidence.
+# A server can reject the document or one of its scripts even if the direct request worked.
+- id: browser_denied
+  confidence: high
+  when: {br.status: ok, br.document: denied}
+
+- id: browser_script_denied
+  confidence: high
+  when: {br.status: ok, br.worst: http_403}
+
+- id: unknown
+  confidence: likely
+  when: {br.status: ok, br.document: incomplete}
 
 - id: unknown
   confidence: likely
@@ -320,12 +334,22 @@
   confidence: high
   when: {tls.status: ok, http.class: [2xx, 3xx], http.redirect_blocked: "!true"}
 
-# The person's plain window loaded the page: whynet's own request being turned away doesn't matter.
+# Only a completed browser transaction can distinguish a direct 403 from a document refusal.
+# A completed document could still be a sign-in form or an unrecognised challenge.
+- id: unknown
+  confidence: likely
+  when: {http.status: "403", br.blank: true}
+
+- id: browser_document
+  confidence: likely
+  when: {http.status: "403", br.status: ok, br.document: complete}
+
+# Older recordings can have a main response without a completion marker.
 - id: browser_ok
   confidence: high
   when: {br.visible: true, br.status: ok, br.main_response: true}
 
-# An anti-bot check (Cloudflare, Ozon, DDoS-Guard): a real browser passes it, so the site is reachable.
+# Only the direct request is known to have encountered an access check.
 - id: bot_check
   confidence: high
   when: {tls.status: ok, http.challenge: true}

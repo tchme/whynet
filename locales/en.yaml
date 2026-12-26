@@ -191,17 +191,29 @@ diagnoses:
     explain: "A secure connection succeeded and the site responded (HTTP {http.status}). This confirms the address was reachable. It doesn’t tell us how the whole page loaded."
     advice: "If the page looks wrong, open it in your browser and add a recording with Check my browser."
   site_blocks_you:
-    title: "The site denied access in a regular browser"
-    explain: "The site showed a block page titled “{br.page_title}” in a regular browser window without automation. The site itself appears to be refusing access."
-    advice: "If you use a VPN, check whether the site accepts that connection. If the problem persists, save the AI report."
+    title: "The site displayed an access restriction"
+    explain: "The message appeared in a regular browser window during this check. It doesn’t establish why access was restricted."
+    advice: "Check the site’s access requirements."
+  browser_document:
+    title: "The browser finished requesting the page"
+    explain: "The site rejected WhyNet’s direct request (HTTP 403). The browser’s request succeeded, but the response could have been a sign-in form or an access check."
+    advice: "Open the same address in your browser and check whether you can see the content you need."
+  browser_denied:
+    title: "The site denied the browser access to the page"
+    explain: "The browser received HTTP 403 when it requested the page itself. This status doesn’t explain why the site refused access."
+    advice: "Check whether you need to sign in to view this page."
+  browser_script_denied:
+    title: "The site denied access to a script"
+    explain: "The server returned HTTP 403 when the browser requested a script. Parts of the page may not work."
+    advice: "Reload the page in your browser and check whether the controls work."
   browser_ok:
-    title: "The site works in a regular browser"
-    explain: "The page loaded in a regular window. It made {br.requests} requests and {br.failed} failed. The connection to this site works."
-    advice: "If the site fails in your usual browser, try a clean profile. Check extensions, cached data and proxy settings."
+    title: "The regular browser window received a response"
+    explain: "The site responded to the page request in this window. A response alone can’t confirm that all the content appeared."
+    advice: "Check whether you can see the content you need in your browser."
   bot_check:
-    title: "The site doesn’t allow automated checks"
-    explain: "The site responded but asked for a human check and turned away WhyNet’s automated browser. The other steps suggest the connection works."
-    advice: "If your browser also has trouble, choose Check in a browser window. WhyNet will observe the requests made by a regular window."
+    title: "The site is checking access"
+    explain: "The site’s response looks like an access check. It’s unclear whether the requested page opened."
+    advice: "Open the site in your browser and see whether the page appears after the access check."
   unknown:
     title: "The cause is still unclear"
     explain: "WhyNet found unusual results, but no known diagnosis accounts for them."
@@ -2064,8 +2076,11 @@ notes:
   - {fact: br.blank=true, text: "The page looked empty when the check ended."}
   - {fact: br.slow_load=true, text: "The browser took {br.dom_s} s to prepare the page."}
   - {fact: br.blocked_page=true, text: "The site showed “{br.page_title}” in a regular browser window."}
-  - {fact: br.antibot=true, text: "The site turned away WhyNet’s automated browser. Try a regular browser window."}
-  - {fact: br.problem=true, text: "{br.failed} of {br.requests} requests failed ({br.failed_hosts})."}
+  - {fact: br.antibot=true, text: "The browser saw signs of an access check."}
+  - {fact: br.document=denied, text: "The browser received HTTP 403 for the page itself."}
+  - {fact: br.document=incomplete, text: "The recording doesn’t confirm that the browser finished receiving the page."}
+  - {fact: br.worst=http_403, text: "The server refused a request for a script (HTTP 403)."}
+  - {fact: br.problem=true, text: "Affected servers — {br.failed_hosts}. Network errors affected {br.failed} of {br.requests} requests."}
   - {fact: br.late=true, text: "Some files from {br.late_hosts} arrived late or never finished. The longest wait was {br.late_file} at {br.late_s} s."}
   - {fact: br.late_phase=dns, text: "Most of the time went into finding the server address."}
   - {fact: br.late_phase=connect, text: "Connecting to the server took the most time."}

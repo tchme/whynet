@@ -2,6 +2,7 @@ package rules_test
 
 import (
 	"regexp"
+	"strings"
 	"testing"
 
 	"whynet/locales"
@@ -24,6 +25,10 @@ func TestMatch(t *testing.T) {
 			f[kv[i]] = kv[i+1]
 		}
 		return f
+	}
+	forbidden := func(kv ...string) map[string]string {
+		defaults := []string{"http.class", "4xx", "http.status", "403", "http.challenge", "true", "br.status", "ok"}
+		return with(append(defaults, kv...)...)
 	}
 	cases := []struct {
 		facts map[string]string
@@ -122,8 +127,31 @@ func TestMatch(t *testing.T) {
 		// the site's own block page outranks timings: it already says why
 		{with("http.challenge", "true", "br.antibot", "true", "br.slow_load", "true"), "bot_check"},
 		{with("br.blocked_page", "true", "br.page_title", "Похоже, нет соединения", "br.visible", "true"), "site_blocks_you"},
-		// a plain window loaded the page: whynet's own request meeting an anti-bot check doesn't matter
-		{with("http.class", "4xx", "http.status", "403", "http.challenge", "true", "br.visible", "true", "br.status", "ok", "br.main_response", "true", "br.requests", "903", "br.failed", "3"), "browser_ok"},
+		// A direct 403 and a browser response are separate observations. Older records lack br.document.
+		{forbidden("br.visible", "true", "br.main_response", "true", "br.requests", "903", "br.failed", "3"), "browser_ok"},
+		{forbidden("br.visible", "true"), "unknown"},
+		{forbidden("br.status", "off", "http.challenge", "false"), "unknown"},
+		{forbidden("br.status", "empty", "br.visible", "true"), "browser_empty"},
+		{forbidden("br.document", "complete"), "browser_document"},
+		{forbidden("br.document", "complete", "br.visible", "true", "br.main_response", "true", "http.challenge", "false"), "browser_document"},
+		{forbidden("br.document", "complete", "br.visible", "true", "br.main_response", "true", "br.antibot", "true"), "bot_check"},
+		{forbidden("br.document", "complete", "br.problem", "true"), "unknown"},
+		{forbidden("br.document", "complete", "br.blank", "true"), "unknown"},
+		{forbidden("br.document", "complete", "br.loaded", "false"), "page_slow"},
+		{forbidden("br.document", "complete", "res.incomplete", "true"), "unknown"},
+		{forbidden("br.document", "complete", "br.worst", "reset"), "content_flaky"},
+		{forbidden("br.document", "incomplete"), "unknown"},
+		{forbidden("br.document", "incomplete", "br.visible", "true"), "unknown"},
+		{forbidden("br.document", "denied"), "browser_denied"},
+		{forbidden("br.document", "denied", "br.visible", "true"), "browser_denied"},
+		{forbidden("br.document", "complete", "br.problem", "true", "br.worst", "http_403"), "browser_script_denied"},
+		{forbidden("br.document", "denied", "own.failed", "true"), "own_failed"},
+		{forbidden("br.document", "complete", "br.worst", "http_403", "transfer.quic", "true"), "quic_transfer"},
+		{with("br.status", "ok", "br.document", "denied"), "browser_denied"},
+		{with("br.status", "ok", "br.blank", "true", "br.document", "denied"), "browser_denied"},
+		{with("br.status", "ok", "br.blank", "true", "br.document", "complete", "br.problem", "true", "br.worst", "http_403"), "page_blank"},
+		{with("br.status", "ok", "br.document", "incomplete", "res.browser_dead", "true"), "unknown"},
+		{with("br.status", "ok", "br.document", "complete", "br.worst", "http_403"), "browser_script_denied"},
 		// files that came late: where the time went decides the advice; failures outrank lateness
 		{with("br.late", "true", "br.late_phase", "connect"), "content_late_loss"},
 		{with("br.late", "true", "br.late_phase", "tls"), "content_late_loss"},
@@ -152,6 +180,33 @@ func TestMatch(t *testing.T) {
 	for _, c := range cases {
 		if got := rules.Match(rs, c.facts); got.ID != c.want {
 			t.Errorf("%v: got %s, want %s", c.facts, got.ID, c.want)
+		}
+	}
+}
+
+func TestBrowserAccessTexts(t *testing.T) {
+	for _, lang := range []string{"ru", "en"} {
+		tx, err := locales.Load(lang)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{"browser_document", "browser_denied", "browser_script_denied"} {
+			d := tx.Diagnoses[id]
+			if !strings.Contains(d.Title+d.Explain, "403") || d.Advice == "" {
+				t.Errorf("%s %s: missing HTTP status or advice", lang, id)
+			}
+		}
+		d := tx.Diagnoses["bot_check"]
+		note := tx.Note(map[string]string{"br.antibot": "true"}, true)
+		if note == "" || strings.Contains(strings.ToLower(d.Explain+d.Advice+note), "vpn") {
+			t.Errorf("%s: a challenge alone cannot identify a VPN problem", lang)
+		}
+		script := tx.Note(map[string]string{
+			"br.blank": "true", "br.problem": "true", "br.worst": "http_403", "br.failed_hosts": "assets.example",
+			"br.failed": "0", "br.requests": "2",
+		}, true)
+		if !strings.Contains(script, "403") || !strings.Contains(script, "assets.example") || strings.Contains(script, "{") {
+			t.Errorf("%s: missing script refusal details: %s", lang, script)
 		}
 	}
 }
