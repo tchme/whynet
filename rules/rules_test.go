@@ -214,6 +214,16 @@ func TestBrowserAccessTexts(t *testing.T) {
 		if note == "" || strings.Contains(strings.ToLower(d.Explain+d.Advice+note), "vpn") {
 			t.Errorf("%s: a challenge alone cannot identify a VPN problem", lang)
 		}
+		// A compatible rule set can choose page_slow without a measured DOM time.
+		missing := map[string]string{"br.document": "incomplete", "br.loaded": "false"}
+		slow := tx.SiteDiagnosis("page_slow", missing)
+		missingNote := tx.Note(missing, true)
+		if text := slow.Title + slow.Explain + slow.Advice + missingNote; strings.Contains(text, "{") || strings.Contains(text, "20+") {
+			t.Errorf("%s: displayed a missing time: %s", lang, text)
+		}
+		if measured := tx.Note(map[string]string{"br.slow_load": "true", "br.dom_s": "12.4"}, true); !strings.Contains(measured, "12.4") {
+			t.Errorf("%s: missing measured duration: %s", lang, measured)
+		}
 		fileNote := tx.Note(map[string]string{
 			"br.blank": "true", "br.problem": "true", "br.worst": "http_403", "br.failed_hosts": "assets.example",
 			"br.failed": "0", "br.requests": "2",

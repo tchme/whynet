@@ -226,6 +226,27 @@ func TestBrowserFinalDocument(t *testing.T) {
 	check("incomplete")
 }
 
+func TestBrowserDocumentTiming(t *testing.T) {
+	for _, tc := range []struct {
+		document string
+		domMs    int64
+		seconds  string
+	}{
+		{"", 0, "20+"}, {"complete", 0, "20+"},
+		{"incomplete", 0, ""}, {"denied", 0, ""},
+		{"incomplete", 1200, "1.2"}, {"denied", 12300, "12.3"},
+	} {
+		r := BrowserResult{Status: "ok", Requests: 1, document: tc.document, DomMs: tc.domMs}
+		p := prober{ctx: t.Context(), pageOK: true, env: Env{Browser: func(context.Context, string) BrowserResult { return r }}}
+		s := Step{Facts: map[string]string{}, Evidence: map[string]any{}}
+		p.browser(&s)
+		seconds, recorded := s.Facts["br.dom_s"]
+		if recorded != (tc.seconds != "") || seconds != tc.seconds || (s.Facts["br.loaded"] == "false") != (tc.domMs == 0) {
+			t.Errorf("document %q, DOM %d ms: %v", tc.document, tc.domMs, s.Facts)
+		}
+	}
+}
+
 func TestBrowserWaitingTitle(t *testing.T) {
 	m := Markers{Challenge: []string{"just a moment"}, VPNBlock: []string{"disable vpn"}}
 	r := BrowserResult{Status: "ok", Visible: true, Requests: 1, Title: "Just a moment", text: "private example"}

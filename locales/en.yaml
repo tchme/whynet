@@ -123,9 +123,9 @@ diagnoses:
     explain: "The site responded. No text, images or controls were visible by the end of the check. Content may have appeared later."
     advice: "Open the page in a browser window and wait for content to appear. If it stays blank, repeat the check and compare the results."
   page_slow:
-    title: "The page took a long time to appear"
-    explain: "The site responded, but the browser took {br.dom_s} s to prepare the page. Some content may have appeared earlier."
-    advice: "Open Details to see which servers were slow or didn’t respond. If all sites are slow, check your internet speed."
+    title: "The page may have taken a long time to appear"
+    explain: "The browser reported that the page was ready after a delay or didn’t report it before the check ended. Some content may have appeared earlier."
+    advice: "Open Details to see which requests were slow or went unanswered."
   content_late_loss:
     title: "Packet loss may be delaying some content"
     explain: "The page opens, but files from {br.late_hosts} arrived late. The slowest was {br.late_file} at {br.late_s} s. The route to the server showed packet loss."
@@ -2072,7 +2072,7 @@ notes:
   - {fact: br.images=true, info: true, text: "The browser received images for {br.images_ok} of {br.images_total} requests."}
   - {fact: br.image_time=true, info: true, text: "The last of these arrived {br.last_image_s} s after navigation started."}
   - {fact: br.images_waiting=true, info: true, text: "At the end of the check, {br.images_pending} image requests to {br.images_pending_hosts} were still in progress."}
-  - {fact: br.loaded=false, text: "The browser hadn’t finished preparing the page after {br.dom_s} s."}
+  - {fact: br.loaded=false, text: "By the end of the check, the browser hadn’t reported that the page was ready."}
   - {fact: br.blank=true, text: "The page looked empty when the check ended."}
   - {fact: br.slow_load=true, text: "The browser took {br.dom_s} s to prepare the page."}
   - {fact: br.blocked_page=true, text: "The site showed “{br.page_title}” in a regular browser window."}

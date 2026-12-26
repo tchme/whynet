@@ -50,15 +50,15 @@ A direct HTTP 403 can coexist with a successful browser request. Headers alone p
 | `proxy_in_way` | Works directly, but a system proxy is on (likely) | `local.proxy=on`, site ok; placed before the browser rules, since the browser goes through the proxy | table; live: proxy switched on to a dead address, browser `ERR_PROXY_CONNECTION_FAILED` (2026-11-16) |
 | `site_blocks_you` | A regular browser displayed an explicit access restriction. Its cause is unknown. | `br.blocked_page` | `TestBrowserAccessChallenge` |
 | `bot_check` | Access check observed. Whether the content appeared is unknown. | `br.antibot` in either browser mode, or a direct `http.challenge` with TLS OK and no stronger evidence | `TestBrowserAccessChallenge`, `TestMatch` |
-| `browser_denied` | The browser received HTTP 403 for the document | `br.status=ok` and `br.document=denied` | `TestMatch` |
+| `browser_denied` | The browser received HTTP 403 for the document | `br.status=ok` and `br.document=denied` even when DOM timing is missing or slow, or the denial page itself is blank | `TestMatch` |
 | `browser_script_denied` | A file request received HTTP 403. The file appears to be a script. Parts of the page may fail. | `br.status=ok` and `br.worst=http_403` | `TestBrowserAccessChallenge` |
 | `browser_document` | The direct request got HTTP 403 while the browser completed a successful document request. A sign-in page is possible. | `http.status=403` and `br.document=complete` without a blank observation or a stronger finding | `TestMatch` |
 | `browser_ok` | A regular browser received a response. An older recording may not establish completion. | `br.visible`, `br.status=ok` and `br.main_response` | `TestMatch` |
-| `page_slow` | The page shows very late or never (likely) | `br.slow_load` (> 8 s) or `br.loaded=false` | table |
-| `page_script` | Blank page with a pending script (likely) | HTTP 200, blank observation in the hidden browser and an unfinished startup script named by the HTML | `TestBlankPageWithScript` |
+| `page_slow` | The browser reported a long wait or no ready event (likely) | `br.slow_load` (> 8 s) except on a refused document. A missing event (`br.loaded=false`) yields to the user’s recording, an HTTP refusal or incomplete document. | `TestMatch`, `TestBrowserDocumentTiming` |
+| `page_script` | Blank page with a pending script (likely) | HTTP 200, a blank observation without a document refusal and an unfinished startup script named by the HTML | `TestBlankPageWithScript` |
 | `page_blank` | Page appeared empty when observed (likely) | HTTP 200 and a blank HTML observation with no stronger diagnosis | `TestMatch`, `TestBlankPageWithScript` |
 | `all_ok` | Everything works; the problem is in the browser | TLS ok and 2xx/3xx | lab, table; live: youtube.com, github.com |
-| `unknown` | whynet can't tell; save the AI report | no other rule matched (always last); also the browser's navigation failed (`br.status=nav_failed`) for another reason while whynet's own request passed | table |
+| `unknown` | whynet can't tell; save the AI report | an incomplete document without stronger evidence, no other rule matched (last fallback), or the browser's navigation failed (`br.status=nav_failed`) for another reason while whynet's own request passed | table |
 
 ## Popular sites verdicts
 
