@@ -20,6 +20,7 @@ import (
 
 // BrowserResult is what a real browser saw while loading the page: every request and how it ended.
 type BrowserResult struct {
+	document     string              // completion of the final top-level request, when identified
 	MainResponse bool                `json:"main_response,omitempty"`
 	Status       string              `json:"status"` // ok, empty, nav_failed, unavailable, error
 	Browser      string              `json:"browser,omitempty"`
@@ -161,13 +162,25 @@ func (p *prober) browser(s *Step) {
 		s.Evidence["browser"] = r
 		return
 	}
+	if r.document != "" {
+		s.Facts["br.document"] = r.document
+		if r.document != "complete" {
+			s.Status = "warn"
+		}
+	}
 	var transfer transferCheck
+	var denied []string
 	// Pick retry candidates before cutting the table. A row of failed thumbnails
 	// must not hide an unfinished script from the sample check.
 	for _, f := range r.Slow {
 		// A later successful retry supersedes a failure. A successful but
 		// slow request can supply its own timing evidence.
 		if f.recovered {
+			continue
+		}
+		if f.Kind == "script" && f.Error == scriptForbidden {
+			// A server answered. Never treat a refusal as a failed transfer or retry it.
+			denied = appendNew(denied, f.Host)
 			continue
 		}
 		transfer.observe(f.Host, f.URL, f.IP, f.Error, f.staticGET && len(hostsLines(p.hosts, f.Host)) == 0)
@@ -236,17 +249,15 @@ func (p *prober) browser(s *Step) {
 	default:
 		s.Facts["br.dom_s"] = strconv.FormatFloat(float64(r.DomMs)/1000, 'f', 1, 64)
 	}
-	// A site's block page ("not a robot?", "turn off your VPN") means different things:
-	// shown to whynet's automated browser, it is about automation (ozon.ru turns away any
-	// browser with a debugging port); shown to a plain window, it is about the connection.
+	// A waiting title alone does not say why the site challenged the browser.
 	page := strings.ToLower(r.Title + "\n" + r.text)
-	if firstIn(page, p.env.Markers.VPNBlock) != "" || firstIn(strings.ToLower(r.Title), p.env.Markers.Challenge) != "" {
-		if r.Visible {
-			s.Facts["br.blocked_page"] = "true"
-			s.Facts["br.page_title"] = r.Title
-		} else {
-			s.Facts["br.antibot"] = "true" // what lies behind the check stays unseen
-		}
+	vpn := firstIn(page, p.env.Markers.VPNBlock) != ""
+	if vpn && r.Visible {
+		s.Facts["br.blocked_page"] = "true"
+		s.Facts["br.page_title"] = r.Title
+		s.Status = "warn"
+	} else if vpn || firstIn(strings.ToLower(r.Title), p.env.Markers.Challenge) != "" {
+		s.Facts["br.antibot"] = "true"
 		s.Status = "warn"
 	}
 	s.Facts["br.failed"] = strconv.Itoa(r.Failed)
@@ -273,8 +284,14 @@ func (p *prober) browser(s *Step) {
 			}
 		}
 	}
-	if len(failed) > 0 {
-		p.browserFailed = failed
+	if len(failed) > 0 || len(denied) > 0 {
+		p.browserFailed = failed // only network failures go to the server checks
+		if len(failed) == 0 {
+			worst = "http_403"
+		}
+		for _, host := range denied {
+			failed = appendNew(failed, host)
+		}
 		s.Facts["br.problem"] = "true"
 		s.Facts["br.failed_hosts"] = shortList(failed)
 		s.Facts["br.worst"] = worst
@@ -349,13 +366,16 @@ func chromeErrClass(e string) string {
 
 // cdpAgg collects Network events of one page into per-server totals.
 type cdpAgg struct {
-	reqs   map[string]*cdpReq
-	order  []string
-	lastTs float64 // the latest CDP timestamp seen: "now" for requests still open
+	mainFrame string // Page.navigate may reply after the first network events
+	reqs      map[string]*cdpReq
+	order     []string
+	lastTs    float64 // the latest CDP timestamp seen: "now" for requests still open
 }
 
 type cdpReq struct {
 	url, host, kind, ip string
+	frameID             string
+	sameSiteFrame       bool // NetLog only records sites, not frame IDs
 	method              string
 	status              int
 	start, end          float64 // CDP timestamps, seconds
@@ -365,6 +385,25 @@ type cdpReq struct {
 	failed              string
 	done, responded     bool
 	aborted             bool // cancelled by the page (or the person closing the window): its wait proves nothing
+}
+
+func (r *cdpReq) responseState() string {
+	switch {
+	case r == nil:
+		return ""
+	case !r.done || !r.responded || r.aborted || r.failed != "":
+		return "incomplete"
+	case r.status == 403:
+		return "denied"
+	case r.status >= 200 && r.status < 300 && r.status != 204 && r.status != 205 || r.status == 304:
+		return "complete"
+	default:
+		return "incomplete"
+	}
+}
+
+func (r *cdpReq) pageScript(mainFrame string) bool {
+	return r.kind == "script" && r.method == "GET" && (r.sameSiteFrame || mainFrame != "" && r.frameID == mainFrame)
 }
 
 // cdpTiming is DevTools' ResourceTiming: RequestTime in seconds on the event clock,
@@ -462,12 +501,26 @@ var hangKinds = []string{"document", "stylesheet", "script", "image", "font", "m
 var speedKinds = []string{"image", "media", "font", "script", "stylesheet"}
 
 const hungError = "net::ERR_TIMED_OUT (no answer while whynet watched)"
+const scriptForbidden = "HTTP 403"
 
 func newAgg() *cdpAgg { return &cdpAgg{reqs: map[string]*cdpReq{}} }
+
+// Redirects reuse the request ID. Keep the start time, never an earlier response.
+func (a *cdpAgg) startRequest(id string, ts float64) *cdpReq {
+	if r := a.reqs[id]; r != nil {
+		*r = cdpReq{start: r.start}
+		return r
+	}
+	r := &cdpReq{start: ts}
+	a.reqs[id] = r
+	a.order = append(a.order, id)
+	return r
+}
 
 func (a *cdpAgg) event(method string, params json.RawMessage) {
 	var e struct {
 		RequestID string  `json:"requestId"`
+		FrameID   string  `json:"frameId"`
 		Timestamp float64 `json:"timestamp"`
 		Type      string  `json:"type"`
 		Request   struct {
@@ -500,11 +553,8 @@ func (a *cdpAgg) event(method string, params json.RawMessage) {
 		if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
 			return // data:, blob: and the like never touch the network
 		}
-		if r == nil { // a redirect reuses the id; keep the first start
-			r = &cdpReq{start: e.Timestamp}
-			a.reqs[e.RequestID] = r
-			a.order = append(a.order, e.RequestID)
-		}
+		r = a.startRequest(e.RequestID, e.Timestamp)
+		r.frameID = e.FrameID
 		r.url, r.host, r.kind = e.Request.URL, strings.ToLower(u.Hostname()), strings.ToLower(e.Type)
 		r.method = e.Request.Method
 	case "Network.loadingFinished":
@@ -515,6 +565,9 @@ func (a *cdpAgg) event(method string, params json.RawMessage) {
 		// A cancelled request (navigation away, media seek) is the page's choice, not a failure.
 		if r != nil && !e.Canceled && e.ErrorText != "net::ERR_ABORTED" && e.ErrorText != "net::ERR_BLOCKED_BY_CLIENT" {
 			r.end, r.failed, r.done = e.Timestamp, e.ErrorText, true
+			if r.failed == "" {
+				r.failed = method // the event still rules out a successful transfer
+			}
 		} else if r != nil {
 			r.end, r.done, r.aborted = e.Timestamp, true, true
 		}
@@ -575,6 +628,9 @@ func (a *cdpAgg) result() BrowserResult {
 	}
 	for i, id := range a.order {
 		r := a.reqs[id]
+		if a.mainFrame != "" && r.kind == "document" && r.frameID == a.mainFrame {
+			res.document = r.responseState()
+		}
 		if !r.done && !r.responded && a.lastTs-r.start > hungAfter && slices.Contains(hangKinds, r.kind) {
 			r.failed, r.end = hungError, a.lastTs
 		}
@@ -661,7 +717,12 @@ func (a *cdpAgg) slow(first float64, lastOK map[[2]string]int) []*SlowFile {
 		ms   int64
 	}
 	slowNet := map[string]phase{}
-	for _, r := range a.reqs {
+	scriptOK := map[string]int{} // a completed transfer alone cannot supersede a script refusal
+	for i, id := range a.order {
+		r := a.reqs[id]
+		if r.pageScript(a.mainFrame) && r.responseState() == "complete" {
+			scriptOK[r.url] = i
+		}
 		ph := r.phases(r.end)
 		for _, k := range []string{"dns", "connect", "tls"} {
 			if ph[k] > slowNet[r.host].ms {
@@ -678,14 +739,25 @@ func (a *cdpAgg) slow(first float64, lastOK map[[2]string]int) []*SlowFile {
 			end = a.lastTs
 		}
 		secs := end - r.start
+		failure := r.failed
+		if failure == "" && r.status == 403 {
+			if !r.pageScript(a.mainFrame) || r.responseState() != "denied" {
+				continue
+			}
+			failure = scriptForbidden
+		}
 		// Video streams for as long as it plays: its speed is judged elsewhere, only a failure counts.
 		static := slices.Contains(lateKinds, kind)
-		if r.aborted || !static && !transferFailure(r.failed) || r.failed == "" && (kind == "media" || secs < lateAfter) {
+		if r.aborted || !static && !transferFailure(failure) || failure == "" && (kind == "media" || secs < lateAfter) {
 			continue
 		}
 		f := &SlowFile{URL: noQuery(r.url), Host: r.host, IP: r.ip, Kind: kind, StartMs: int64((r.start - first) * 1000), Ms: max(0, int64(secs*1000)),
-			Unfinished: !r.done, Error: r.failed, Phases: r.phases(end)}
-		f.recovered = (f.Error != "" || f.Unfinished) && lastOK[[2]string{r.method, r.url}] > i
+			Unfinished: !r.done, Error: failure, Phases: r.phases(end)}
+		if failure == scriptForbidden {
+			f.recovered = scriptOK[r.url] > i
+		} else {
+			f.recovered = (f.Error != "" || f.Unfinished) && lastOK[[2]string{r.method, r.url}] > i
+		}
 		f.staticGET = static && r.method == "GET" && r.url == f.URL
 		f.ImageGET = kind == "image" && r.imageGET(f.URL)
 		f.Phase = mainPhase(f.Phases)
@@ -904,8 +976,9 @@ loop:
 			}
 			switch {
 			case m.ID == navID:
-				var nav struct{ ErrorText string }
+				var nav struct{ ErrorText, FrameID string }
 				json.Unmarshal(m.Result, &nav)
+				agg.mainFrame = nav.FrameID
 				if navErr = nav.ErrorText; navErr != "" {
 					break loop
 				}

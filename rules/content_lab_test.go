@@ -148,6 +148,67 @@ func TestSameHostStall(t *testing.T) {
 	}
 }
 
+// A 403 to the direct request says nothing about how far the browser got.
+func TestBrowserAccessChallenge(t *testing.T) {
+	rs, _, err := rules.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, pool := labCert(t, "example.com")
+	var requests atomic.Int32
+	page := serveWith(t, cert, func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Cf-Mitigated", "challenge")
+		w.WriteHeader(http.StatusForbidden)
+		fmt.Fprint(w, "<html><body>private-challenge-data</body></html>")
+	})
+	l := lab{pool: pool, routes: map[string]string{"10.0.0.1:443": page}}
+	for _, tc := range []struct {
+		name, title, want string
+		script            bool
+	}{
+		{"waiting for access", "Just a moment", "bot_check", false},
+		{"explicit warning", "Выключите VPN", "site_blocks_you", false},
+		{"script forbidden", "Example", "browser_script_denied", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := l.env([]string{"10.0.0.1"}, nil, []string{"10.0.0.1"}, nil)
+			env.Timeout = time.Second
+			env.BrowserAlways = true
+			env.Browser = func(context.Context, string) probe.BrowserResult {
+				b := probe.BrowserResult{Status: "ok", Visible: true, MainResponse: true, Requests: 1, Title: tc.title}
+				if tc.script {
+					b.Requests++
+					b.Slow = []*probe.SlowFile{{Host: "example.com", URL: "https://example.com/startup.js", Kind: "script", Error: "HTTP 403"}}
+				}
+				b.Hosts = []*probe.BrowserHost{{Host: "example.com", Requests: b.Requests}}
+				return b
+			}
+			before := requests.Load()
+			res, err := probe.Run(t.Context(), env, "example.com", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := res.Facts()
+			if f["http.status"] != "403" || f["http.challenge"] != "true" || f["br.visible"] != "true" {
+				t.Fatalf("missing observations: %v", f)
+			}
+			if got := rules.Match(rs, f).ID; got != tc.want {
+				t.Errorf("got %s, want %s: %v", got, tc.want, f)
+			}
+			if tc.script && (f["br.worst"] != "http_403" || f["br.problem"] != "true" || f["br.late"] == "true" || f["br.failed"] != "0" || f["res.retry"] != "") {
+				t.Errorf("script response lost or counted as a delay: %v", f)
+			}
+			if got := requests.Load() - before; got != 1 {
+				t.Errorf("got %d requests, want the direct check only", got)
+			}
+			if data, err := json.Marshal(res); err != nil || strings.Contains(string(data), "private-challenge-data") {
+				t.Errorf("invalid evidence or retained page body: %v", err)
+			}
+		})
+	}
+}
+
 func TestBlankPageWithScript(t *testing.T) {
 	cert, pool := labCert(t, "example.com")
 	rs, _, err := rules.Load()

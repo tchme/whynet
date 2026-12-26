@@ -359,6 +359,7 @@ type InfoView struct {
 // tones colour the verdict; anything not listed is "bad".
 var tones = map[string]string{
 	"all_ok": "ok", "bot_check": "ok", "browser_ok": "ok", "http_reached": "warn",
+	"browser_document": "warn", "browser_denied": "warn", "browser_script_denied": "warn",
 	"site_blocks_you": "warn", "hosts_entry": "warn", "no_such_site": "warn", "isp_dns_down": "warn", "clock_wrong": "warn",
 	"proxy_in_way": "warn", "https_intercepted": "warn", "proxy_path_broken": "warn", "sni_blocked_router": "warn", "tcp_cut_h3_ok": "warn", "unknown": "warn",
 	"content_stall": "warn", "content_blocked": "warn", "content_slow": "warn", "content_flaky": "warn", "page_slow": "warn",
@@ -524,6 +525,10 @@ func (a *App) view(res *probe.Result, v rules.Verdict) *CheckView {
 	facts := res.Facts()
 	d := tx.SiteDiagnosis(v.ID, facts)
 	tone := tones[v.ID]
+	// The site may have answered without granting access to the page.
+	if v.ID == "bot_check" || v.ID == "browser_ok" && facts["http.status"] == "403" {
+		tone = "warn"
+	}
 	if tone == "" {
 		tone = "bad"
 	}

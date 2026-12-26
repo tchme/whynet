@@ -310,15 +310,17 @@ health: health.RunWith(ctx, markers, options, onStep) -> Result{Steps per area}
 | `transfer.firefox` | Firefox HAR with a QUIC failure |
 | `br.status` | empty (visible recording without page requests), ok, nav_failed, error, unavailable (no Edge, Chrome, Brave or Vivaldi; the evidence says so), off (disabled, or the page itself failed) |
 | `br.requests` / `br.failed` | Observed requests / network failures. Cancelled requests count towards the total only. |
-| `br.problem`, `br.failed_hosts`, `br.worst` | true / up to 3 servers / reset, timeout, dns, refused, eof, cert, tls, quic, other. Ads don't count; nor does a server whose only failures are silent requests while others succeeded |
+| `br.document` | Final top-level request in the recording. `complete` requires a finished 2xx (except 204 and 205) or 304. `denied` means a finished HTTP 403. `incomplete` means neither is confirmed, including headers alone, cancellation or another status. Absent when the request cannot be identified. CDP uses the frame returned by `Page.navigate`. NetLog uses the most recent main frame request. No value proves what was rendered. |
+| `br.main_response` | Set only for a completed successful main response in a visible window. Older recordings may have this flag without a completion observation. |
+| `br.problem`, `br.failed_hosts`, `br.worst` | true / up to 3 servers / reset, timeout, dns, refused, eof, cert, tls, quic, other, http_403. Ads and isolated silent requests on otherwise working servers are excluded. `http_403` records a refused GET for an apparent script when no stronger network failure was observed. CDP checks the script type and main frame ID. NetLog matches the top and frame sites and infers the type from `.js` or `.mjs`. It cannot distinguish same-site frames or prove execution. The list covers the whole recording, including earlier navigations. A later successful script GET for the exact URL clears the finding. A refusal never increments `br.failed`, starts a retry or counts as a delay. |
 | `br.dom_s` / `br.loaded` / `br.slow_load` | Seconds to DOMContentLoaded ("20+" if unobserved) / false when unobserved / true over 8 s. |
 | `br.painted`, `br.paint_s` | First contentful paint observed in the automatic browser / seconds from navigation. |
 | `br.images`, `br.images_total`, `br.images_ok` | Eligible image requests observed / number requested / number received. Excludes ads, browser services and cancellations. |
 | `br.image_time`, `br.last_image_s` | Last successful image arrival observed / seconds from the first request. A partial set of arrivals does not count as a complete load in comparisons. |
 | `br.images_waiting`, `br.images_pending`, `br.images_pending_hosts` | Image requests still open at the end of observation / count / host list. Requests already classified as timeouts are excluded. |
 | `br.blank` | true only when the hidden browser observed an HTML body with no rendered text, common media, controls or document background image at the end of the run. A missing observation never sets it. CSS-only artwork and delayed scripts can still change the page. |
-| `br.antibot` | true: the automated browser got the site's block page (anti-bot check, "turn off VPN") |
-| `br.blocked_page` / `br.page_title` | true: the plain window got such a page / its title |
+| `br.antibot` | An access check marker in the title in either mode, or a restriction marker observed in the automated browser. It does not identify a cause. |
+| `br.blocked_page` / `br.page_title` | A visible window showed an explicit restriction marker / its title. A waiting title alone does not set this flag. |
 | `br.visible` | true: the person used a visible window |
 | `br.late`, `br.late_hosts` | true / servers with a file that took 3 s+ or never answered while their other files came (ads excluded) |
 | `br.late_file`, `br.late_s`, `br.late_phase` | the worst such file (no scheme, no query, long path cut) / its seconds, "+" when still open at the end / queue, dns, connect, tls, wait, answer (visible window: everything before the answer), download, none (no answer) |
