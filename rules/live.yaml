@@ -11,6 +11,10 @@
   confidence: high
   when: {live.internet: partial}
 
+- id: live_partial
+  confidence: high
+  when: {live.router: unmeasured}
+
 - id: live_router_silent
   confidence: likely
   when: {live.router: [silent, none]}
@@ -68,11 +72,11 @@
 
 - id: live_partial
   confidence: high
-  when: {live.beyond: silent}
+  when: {live.beyond: [silent, unmeasured]}
 
 - id: live_partial
   confidence: high
-  when: {live.server: silent}
+  when: {live.server: [silent, unmeasured]}
 
 - id: live_stable
   confidence: high

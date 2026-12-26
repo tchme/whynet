@@ -34,6 +34,7 @@ func TestLiveMatch(t *testing.T) {
 		{with("live.too_short", "true", "live.router", "unstable"), "live_too_short"},
 		{with("live.router", "silent", "live.server", "unstable"), "live_router_silent"},
 		{with("live.router", "none"), "live_router_silent"},
+		{with("live.router", "unmeasured"), "live_partial"},
 		{with("live.router", "unstable", "live.server", "unstable"), "live_wifi"}, // the friend's case
 		{with("live.router", "unstable", "live.router_kind", "cable"), "live_lan"},
 		{with("live.beyond", "unstable", "live.internet", "unstable"), "live_isp"},

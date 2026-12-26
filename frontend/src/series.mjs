@@ -12,7 +12,14 @@ export function resourceBars(files) {
   return files.map(f => ({ left: f.start_ms / end * 100, width: f.ms / end * 100 }));
 }
 
-// Negative samples mean no response or a game in the background. Never join across a gap.
+// live.ChartSeries uses -2 for a skipped measurement and -1 for a real timeout.
+export const UNMEASURED = -2;
+
+export function pingLabel(value, labels, ms) {
+  return value === UNMEASURED ? labels.unmeasured : value === -1 ? labels.lost : ms(value);
+}
+
+// Negative samples mark gaps in the network or game series. Never join across a gap.
 export function segments(values, count, width, y) {
   const parts = [];
   let points = [];

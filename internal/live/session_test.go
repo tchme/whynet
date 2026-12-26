@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -132,7 +133,7 @@ func TestSessionStopsByItself(t *testing.T) {
 	}
 }
 
-// A ping that panics is a lost answer and a note in the report; the session goes on.
+// A ping that panics leaves a missing measurement and an error. The session goes on.
 func TestSessionPanicContained(t *testing.T) {
 	s, err := Start(context.Background(), testEnv(fakeNet{panics: map[netip.Addr]bool{Controls[CtlWorld]: true}}, wifiAdapter, 5), "", nil)
 	if err != nil {
@@ -140,7 +141,7 @@ func TestSessionPanicContained(t *testing.T) {
 	}
 	waitTicks(s, 20)
 	res := s.Finish(context.Background())
-	if !strings.Contains(res.Errors["ping"], "echo broke") || stats(res, CtlWorld).State != "silent" || res.Facts["live.router"] != "stable" {
+	if !strings.Contains(res.Errors["ping"], "echo broke") || stats(res, CtlWorld).State != "unmeasured" || res.Facts["live.router"] != "stable" {
 		t.Errorf("errors %v facts %v", res.Errors, res.Facts)
 	}
 }
@@ -294,7 +295,7 @@ func TestEchoErrorIsNotLoss(t *testing.T) {
 	}
 	<-s.Done()
 	res := s.Finish(t.Context())
-	if l := stats(res, CtlWorld); l.Sent != 0 || l.Lost != 0 || l.State == "stable" || res.Errors["ping"] == "" {
+	if l := stats(res, CtlWorld); l.Sent != 0 || l.Lost != 0 || l.State != "unmeasured" || res.Errors["ping"] == "" {
 		t.Errorf("failed measurement %+v, errors %v", l, res.Errors)
 	}
 	if l := stats(res, CtlRU); l.Sent != 10 || l.Lost != 10 {
@@ -323,5 +324,20 @@ func TestStandInIgnoresLateReply(t *testing.T) {
 	s.inflight.Wait()
 	if s.samples[0][0] != skipRTT {
 		t.Error("old server reply counted against its stand-in")
+	}
+}
+
+func TestMissingPingKeepsTimeSlot(t *testing.T) {
+	var last Progress
+	s := Session{
+		env:   Env{Tick: time.Second, Timeout: time.Second},
+		links: []Link{{ID: Router}}, pingTo: []netip.Addr{ipRouter},
+		samples:  [][]int32{{0, skipRTT, 24000, lostRTT, skipRTT}},
+		running:  running{own: map[string]int{}},
+		onUpdate: func(p Progress) { last = p },
+	}
+	s.update(5)
+	if !slices.Equal(last.New[Router], []float64{0, skipRTT, 24, lostRTT, skipRTT}) || last.Links[0].Ms != skipRTT {
+		t.Errorf("missing ping moved or labelled as loss: %+v", last)
 	}
 }

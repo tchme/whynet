@@ -343,12 +343,12 @@ func writeLinks(w func(string, ...any), t *locales.Texts, res *live.Result) {
 		if l.StandIn.IsValid() {
 			addr += " → " + l.StandIn.String()
 		}
-		if l.State == "silent" {
-			if l.Sent == 0 {
-				w("| %s | %s | %s | — | — | — | — | — |\n", LinkName(t, l.Link), addr, L["unmeasured"])
-			} else {
-				w("| %s | %s | silent | — | — | — | %.1f %% | — |\n", LinkName(t, l.Link), addr, l.LossPct)
-			}
+		switch l.State {
+		case "unmeasured":
+			w("| %s | %s | %s | — | — | — | — | — |\n", LinkName(t, l.Link), addr, L["unmeasured"])
+			continue
+		case "silent":
+			w("| %s | %s | silent | — | — | — | %.1f %% | — |\n", LinkName(t, l.Link), addr, l.LossPct)
 			continue
 		}
 		w("| %s | %s | %s | %s ms | %s ms | %s ms | %.1f %% | %d (%.1f %%) |\n", LinkName(t, l.Link), addr, l.State,

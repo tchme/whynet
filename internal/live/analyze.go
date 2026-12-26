@@ -185,6 +185,8 @@ func analyze(r recording) Result {
 			jitterLimit = 20 // a healthy local link answers in 1-3 ms
 		}
 		switch {
+		case s.Sent == 0:
+			s.State = "unmeasured"
 		case len(all) == 0:
 			s.State = "silent"
 		case s.OwnPct >= 2, l.ID != Beyond && len(ownView) > 0 && s.OwnP95-s.OwnMed >= jitterLimit:
@@ -245,7 +247,7 @@ func analyze(r recording) Result {
 	// 2026-11-17: 77.88.8.8 and 1.1.1.1 at 0.0 ms, the router at 0.5 ms, a trace of one hop).
 	ctl := 0
 	for _, s := range res.Links {
-		if (s.ID == CtlRU || s.ID == CtlWorld) && s.State != "silent" && s.Median < 1 {
+		if (s.ID == CtlRU || s.ID == CtlWorld) && s.Sent > s.Lost && s.Median < 1 {
 			ctl++
 		}
 	}
@@ -496,7 +498,7 @@ func chart(r recording, n int, own, event [][]bool, ft *frameTicks) Chart {
 	for li, l := range r.links {
 		var s ChartSeries
 		for from := 0; from < n; from += per {
-			worst, lost, st := -1.0, false, 0
+			worst, lost, st := float64(skipRTT), false, 0
 			for t := from; t < min(from+per, n); t++ {
 				switch v := r.samples[li][t]; {
 				case v == lostRTT:
@@ -512,7 +514,7 @@ func chart(r recording, n int, own, event [][]bool, ft *frameTicks) Chart {
 				}
 			}
 			if lost {
-				worst = -1
+				worst = lostRTT
 			}
 			s.Ms = append(s.Ms, math.Round(worst*10)/10)
 			s.State = append(s.State, st)

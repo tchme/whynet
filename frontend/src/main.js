@@ -4,7 +4,7 @@ import '@fontsource/golos-text/600.css';
 import '@fontsource/jetbrains-mono/400.css';
 import './style.css';
 import { icon, landscape, logo } from './art';
-import { segments, overviewLink, peakIndex, resourceBars, responseBars } from './series.mjs';
+import { UNMEASURED, pingLabel, segments, overviewLink, peakIndex, resourceBars, responseBars } from './series.mjs';
 
 import { Info, Check, RepeatSiteCheck, CheckInBrowser, FinishBrowser, Report, SaveReport, CopyReport, CheckUpdate, Update,
   SetSiteHistory, SetFavorite, ClearSiteHistory, CompareSuccessful, SecondNetwork, SetLanguage,
@@ -494,7 +494,7 @@ function showSample(i) {
     if (!dot.hidden) dot.style.top = (100 - 100 * v / band.dataset.max) + '%';
   });
   $('elapsed').textContent = clock(Math.floor(i * chart.step));
-  $('ping-value').textContent = ping < 0 ? L.lost : ms(ping);
+  $('ping-value').textContent = pingLabel(ping, L, ms);
   if ($('fps-value')) {
     const f = chart.fps[i];
     $('fps-value').textContent = f == null || f < 0 ? awayText(state.live.view, i) : fill(L.frames_now, { fps: Math.round(f) });
@@ -529,10 +529,11 @@ function lanesSVG(chart, ids, n, w, marks = []) {
     const y = top + li * lh, s = chart.series[id];
     svg += `<rect x="0" y="${y + 3}" width="${w}" height="${lh - 6}" fill="#1f3529"/>`;
     for (let i = 0; i < n; i++) {
-      const lost = s.ms[i] < 0, st = s.state[i];
-      if (!st && !lost) continue;
+      const st = s.state[i];
+      if (!st && s.ms[i] >= 0) continue;
       const own = st === 1;
-      const color = lost ? (own || !st ? '#ff4d3d' : '#ff4d3d55') : (own ? '#f07468' : '#f0746855');
+      const color = s.ms[i] === UNMEASURED ? AWAY_COLOR
+        : s.ms[i] === -1 ? (own || !st ? '#ff4d3d' : '#ff4d3d55') : (own ? '#f07468' : '#f0746855');
       svg += `<rect x="${(i * cw).toFixed(2)}" y="${y + 3}" width="${Math.max(cw, 1.2).toFixed(2)}" height="${lh - 6}" fill="${color}"/>`;
     }
     svg += laneLabel(y, lh, linkName(id));
@@ -587,6 +588,8 @@ function legendHTML(view) {
     <span><span class="lane-key" style="background:#f0746855"></span>${esc(L.legend_repeat)}</span>
     <span><span class="lane-key" style="background:#ff4d3d"></span>${esc(L.legend_lost)}</span>
     <span><span class="lane-key" style="background:#c792ea"></span>${esc(L.legend_lag)}</span>`
+    + (Object.values(state.live.view?.chart.series ?? {}).some(s => s.ms.includes(UNMEASURED))
+      ? `<span><span class="lane-key" style="background:${AWAY_COLOR}"></span>${esc(L.unmeasured)}</span>` : '')
     + (state.live.view?.chart.cpu?.length ? `<span><span class="lane-key" style="background:#4f6a85"></span>${esc(L.legend_cpu)}</span>
     <span><span class="lane-key" style="background:#f0a35e"></span>${esc(L.legend_cpu_busy)}</span>` : '')
     + (state.live.view?.chart.fps?.length ? `<span><span class="lane-key" style="background:${FPS_COLOR}"></span>${esc(L.legend_frames)}</span>
@@ -802,12 +805,13 @@ function chartHover(e) {
   const at = i * v.chart.step, lag = (v.lags || []).find(m => at >= m.at - m.back && at <= m.at + 1);
   tip.innerHTML = `<div class="tt">${esc(time)}</div>` + v.links.map(l => {
     const val = v.chart.series[l.id].ms[i];
-    return `<div class="row"><span><span class="key" style="background:${LINK_COLOR[l.id]}"></span>${esc(l.name)}</span><span>${val < 0 ? esc(L.lost) : ms(val)}</span></div>`;
+    return `<div class="row"><span><span class="key" style="background:${LINK_COLOR[l.id]}"></span>${esc(l.name)}</span><span>${esc(pingLabel(val, L, ms))}</span></div>`;
   }).join('') + (v.chart.cpu?.length ? `<div class="row"><span><span class="key" style="background:#4f6a85"></span>${esc(L.cpu_title)}</span><span>${v.chart.cpu[i] < 0 ? '—' : `${v.chart.cpu[i]} %`}</span></div>` : '')
     + (v.chart.fps?.length ? `<div class="row"><span><span class="key" style="background:${FPS_COLOR}"></span>${esc(L.tip_game)}</span><span>${v.chart.fps[i] < 0 ? esc(awayText(v, i)) : esc(fill(L.frames_now, { fps: Math.round(v.chart.fps[i]) }))}</span></div>` : '')
     + (v.chart.stall?.[i] ? stallTip(v, at) : '')
     + (lag ? `<div class="why lag">${esc(L.tip_lag)} ${esc(lag.time)}: ${esc(lag.text)}</div>` : '')
-    + (blame ? `<div class="why">${fill(esc(L.tip_blame), { link: `<b>${esc(linkName(blame))}</b>` })}</div>` : `<div class="why calm">${esc(L.tip_calm).replace(/:\s*(.+)$/, ': <b>$1</b>')}</div>`);
+    + (blame ? `<div class="why">${fill(esc(L.tip_blame), { link: `<b>${esc(linkName(blame))}</b>` })}</div>` : ids.some(id => v.chart.series[id].ms[i] < 0) ? ''
+      : `<div class="why calm">${esc(L.tip_calm).replace(/:\s*(.+)$/, ': <b>$1</b>')}</div>`);
   tip.hidden = false;
   const bx = box.getBoundingClientRect(), px = e.clientX - bx.left, tw = tip.offsetWidth;
   tip.style.left = `${Math.max(0, px + 14 + tw > bx.width ? px - tw - 14 : px + 14)}px`;

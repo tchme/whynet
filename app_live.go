@@ -241,9 +241,6 @@ func (a *App) liveView(res *live.Result, v rules.Verdict, prev *live.Result) *Li
 	for _, l := range res.Links {
 		lv := LiveLinkView{ID: l.ID, Name: report.LinkName(tx, l.Link), Addr: l.Addr.String(), State: l.State,
 			Median: l.Median, P95: l.P95, Worst: l.Worst, LossPct: l.LossPct, Own: l.Own, Events: l.Events}
-		if l.State == "silent" && l.Sent == 0 {
-			lv.State = "unmeasured"
-		}
 		if l.StandIn.IsValid() {
 			lv.StandIn = l.StandIn.String()
 		}
@@ -318,13 +315,14 @@ func (a *App) compare(before, after *live.Result) *CompareView {
 		cv.Rows = append(cv.Rows, row("row_stalls", float64(before.Frames.StallsTotal), float64(after.Frames.StallsTotal),
 			func(v float64) string { return strconv.Itoa(int(v)) }))
 	}
-	for i := range 2 {
+	// Latencies need a reply. Spike and loss counts need at least one real attempt.
+	for i := range 4 {
 		row := &cv.Rows[i]
-		if b.State == "silent" || b.Sent == b.Lost {
+		if b.Sent == 0 || i < 2 && b.Sent == b.Lost {
 			row.Before = "—"
 			row.Better, row.Worse = false, false
 		}
-		if n.State == "silent" || n.Sent == n.Lost {
+		if n.Sent == 0 || i < 2 && n.Sent == n.Lost {
 			row.After = "—"
 			row.Better, row.Worse = false, false
 		}

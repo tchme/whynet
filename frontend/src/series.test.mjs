@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { segments, overviewLink, peakIndex, resourceBars, responseBars } from './series.mjs';
+import { pingLabel, segments, overviewLink, peakIndex, resourceBars, responseBars } from './series.mjs';
 
 test('history orders the most recent 12 per host and distinguishes 0 ms from no HTTP response', () => {
   const visits = Array.from({length: 16}, (_, n) => ({host: 'example.com', at: 20 - n, http_ms: n - 1}));
@@ -35,4 +35,12 @@ test('prefer the game server, then a responding control, and keep the peak in it
   assert.equal(peakIndex(series.ctl_ru.ms), 1);
   series.server.ms[1] = 45;
   assert.equal(overviewLink(links, series), 'server');
+});
+
+test('a skipped ping leaves a gap at the right time without claiming a packet loss', () => {
+  const values = [0, -2, 24, -1, -2];
+  const labels = { unmeasured: 'missing', lost: 'timeout' };
+  assert.deepEqual(values.map(v => pingLabel(v, labels, x => x + ' ms')),
+    ['0 ms', 'missing', '24 ms', 'timeout', 'missing']);
+  assert.deepEqual(segments(values, values.length, 400, v => v), [['0.0,0.0'], ['200.0,24.0']]);
 });

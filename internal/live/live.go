@@ -100,7 +100,7 @@ type Result struct {
 // LinkStats sums up one link over the session. Times are milliseconds.
 type LinkStats struct {
 	Link
-	State   string  `json:"state"` // stable, unstable, silent
+	State   string  `json:"state"` // stable, unstable, silent, unmeasured
 	Sent    int     `json:"sent"`
 	Lost    int     `json:"lost"`
 	Median  float64 `json:"median_ms"`
@@ -198,6 +198,6 @@ type Chart struct {
 }
 
 type ChartSeries struct {
-	Ms    []float64 `json:"ms"`    // -1: lost
+	Ms    []float64 `json:"ms"`    // -1 lost, -2 unmeasured
 	State []int     `json:"state"` // 0 calm, 1 this link's own trouble, 2 repeated from a nearer link ([]uint8 would be base64 in JSON)
 }

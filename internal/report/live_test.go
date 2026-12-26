@@ -146,7 +146,7 @@ func TestLiveMissingAndSilent(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := liveResult(time.Now())
-	res.Links[2].State = "silent"
+	res.Links[2].State = "unmeasured"
 	res.Links[3].State, res.Links[3].Sent, res.Links[3].Lost, res.Links[3].LossPct = "silent", 10, 10, 100
 	md := LiveMarkdown(res, rules.Verdict{}, tx, true, nil)
 	if !strings.Contains(md, tx.Live["unmeasured"]+" | — | — | — | — | — |") || !strings.Contains(md, "silent | — | — | — | 100.0 % |") {

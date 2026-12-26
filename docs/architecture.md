@@ -347,9 +347,9 @@ Stability check facts (`internal/live/analyze.go`; ids: router, beyond, ctl_ru, 
 
 | Fact | Values |
 |---|---|
-| `live.router`, `live.beyond`, `live.server` | stable, unstable, silent (never answered), none (no such link) |
-| `live.internet` | unstable (both controls), silent (both), stable |
-| `live.<id>_addr`, `_median_ms`, `_p95_ms`, `_loss_pct`, `_own_pct` | the link's address and numbers over the session (own: "по его вине") |
+| `live.router`, `live.beyond`, `live.server` | stable, unstable, silent (all attempts timed out), unmeasured (no usable attempts), none (no such link) |
+| `live.internet` | unstable (coincident spikes on both controls), silent (both timed out), stable, partial (missing or inconsistent evidence) |
+| `live.<id>_addr`, `_median_ms`, `_p95_ms`, `_loss_pct`, `_own_pct` | the link's address and session statistics. Latency requires a reply. Percentages require an attempt. |
 | `live.router_kind` | wifi, cable, other |
 | `live.path_vpn` | true: the default route goes through a VPN adapter on this PC |
 | `live.fake_answers` | true: both internet controls answer in under 1 ms, so a VPN client's TUN on this PC answers pings itself |

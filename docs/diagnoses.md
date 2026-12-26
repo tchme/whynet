@@ -84,6 +84,7 @@ Rules in `rules/live.yaml` (first match wins, nearest link first), texts under `
 | id | Meaning (plain) | Detected by | Tested |
 |---|---|---|---|
 | `live_too_short` | Recorded under 30 s | `live.too_short` | table, analysis |
+| `live_partial` | The evidence is incomplete | Missing router measurements, inconsistent or silent controls, or an unanswered or unmeasured link with no stronger finding | table, `TestControlCoincidence`, `TestUnmeasuredLinkVerdict` |
 | `live_router_silent` | The router never answers pings | `live.router=silent` or no gateway | table, analysis |
 | `live_wifi` | Ping jumps because of the Wi-Fi link (high) | router unstable by itself, wireless | table, analysis (the friend's case: spikes every 60 s, everything behind repeats them) |
 | `live_lan` | The cable link, the network card or the router (likely) | router unstable by itself, cable | table, analysis |

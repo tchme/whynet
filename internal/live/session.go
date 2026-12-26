@@ -46,7 +46,7 @@ type Env struct {
 type LinkNow struct {
 	ID   string  `json:"id"`
 	Addr string  `json:"addr"`
-	Ms   float64 `json:"ms"`  // the latest answer, -1 lost
+	Ms   float64 `json:"ms"`  // the latest answer, -1 lost, -2 unmeasured
 	Own  int     `json:"own"` // its own trouble so far (a running estimate; the final count comes from the analysis)
 }
 
@@ -56,7 +56,7 @@ type Progress struct {
 	Traffic      []TrafficNow         `json:"traffic,omitempty"`
 	Seconds      int                  `json:"seconds"`
 	Links        []LinkNow            `json:"links"`
-	New          map[string][]float64 `json:"new"` // answers since the previous progress, -1 lost
+	New          map[string][]float64 `json:"new"` // answers since the previous progress, -1 lost, -2 unmeasured
 	Lags         int                  `json:"lags"`
 	Game         *GameNow             `json:"game,omitempty"` // frames recorded and a program in front presents them
 }
@@ -519,9 +519,7 @@ func (s *Session) update(t int) {
 			for li, l := range s.links {
 				v := s.samples[li][tt]
 				trouble[li] = s.troubleNow(li, tt)
-				if v != skipRTT {
-					p.New[l.ID] = append(p.New[l.ID], msOf(v))
-				}
+				p.New[l.ID] = append(p.New[l.ID], msOf(v))
 			}
 			// A rough "по его вине" for the live view: trouble while every nearer link was calm.
 			for li, l := range s.links {
@@ -544,7 +542,7 @@ func (s *Session) update(t int) {
 		s.running.emitted = settled
 	}
 	for li, l := range s.links {
-		now := -1.0
+		now := float64(skipRTT)
 		if settled > 0 {
 			now = msOf(s.samples[li][settled-1])
 		}
@@ -580,7 +578,7 @@ func (s *Session) troubleNow(li, t int) bool {
 
 func msOf(v int32) float64 {
 	if v < 0 {
-		return -1
+		return float64(v)
 	}
 	return float64(v/100) / 10
 }

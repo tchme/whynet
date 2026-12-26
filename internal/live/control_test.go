@@ -45,3 +45,36 @@ func TestControlCoincidence(t *testing.T) {
 		}
 	}
 }
+
+// A failed local measurement never proves that the remote endpoint ignored the ping.
+func TestUnmeasuredLinkVerdict(t *testing.T) {
+	rs, err := rules.LoadLive()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, l := range chainLinks("wifi", true) {
+		r := synth(80, 2, chainLinks("wifi", true), bases, nil)
+		for j := range r.samples[i] {
+			r.samples[i][j] = skipRTT
+		}
+		res := analyze(r)
+		got := rules.Match(rs, res.Facts).ID
+		if point := res.Chart.Series[l.ID].Ms[0]; point != skipRTT {
+			t.Errorf("%s: missing measurement rendered as %v", l.ID, point)
+		}
+		if s := stats(res, l.ID); s.State != "unmeasured" || got != "live_partial" {
+			t.Errorf("%s: state %q, sent %d, lost %d, verdict %s", l.ID, s.State, s.Sent, s.Lost, got)
+		}
+	}
+	r := synth(80, 2, chainLinks("wifi", false), bases, nil)
+	for i := range r.samples {
+		for j := range r.samples[i] {
+			r.samples[i][j] = skipRTT
+		}
+	}
+	res := analyze(r)
+	wantFacts(t, res, map[string]string{"live.internet": "partial", "live.fake_answers": ""})
+	if got := rules.Match(rs, res.Facts).ID; got != "live_partial" {
+		t.Fatalf("no working local pings: %s", got)
+	}
+}

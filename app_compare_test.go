@@ -44,3 +44,22 @@ func TestCompareSkipsCutFrames(t *testing.T) {
 		t.Fatalf("a cut recording kept the stalls row: %+v", c)
 	}
 }
+
+func TestUnmeasuredLinkComparison(t *testing.T) {
+	a, err := NewApp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing := live.Result{Links: []live.LinkStats{{Link: live.Link{ID: live.CtlRU}, State: "unmeasured"}}}
+	real := live.Result{Links: []live.LinkStats{{Link: live.Link{ID: live.CtlRU}, State: "unstable", Sent: 20, Lost: 1, Events: 4, LossPct: 5}}}
+	for _, c := range []*CompareView{a.compare(&missing, &real), a.compare(&real, &missing)} {
+		if c == nil || len(c.Rows) != 4 {
+			t.Fatal("expected network comparison")
+		}
+		for _, row := range c.Rows {
+			if row.Better || row.Worse || (row.Before == "—") == (row.After == "—") {
+				t.Errorf("compared a missing measurement: %+v", row)
+			}
+		}
+	}
+}
