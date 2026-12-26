@@ -4,6 +4,7 @@ import '@fontsource/golos-text/600.css';
 import '@fontsource/jetbrains-mono/400.css';
 import './style.css';
 import { icon, landscape, logo } from './art';
+import { harAddress } from './harAddress.mjs';
 import { UNMEASURED, pingLabel, segments, overviewLink, peakIndex, resourceBars, responseBars } from './series.mjs';
 
 import { Info, Check, RepeatSiteCheck, CheckInBrowser, FinishBrowser, Report, SaveReport, CopyReport, CheckUpdate, Update,
@@ -1699,12 +1700,7 @@ async function startCheck(site, visible, repeat = false) {
   if (!site || state.remoteBusy || state.historyBusy || state.phase === 'running' || state.sites.phase === 'running' || $('browser-consent')) return;
   const ui = state.ui;
   if (visible && !await confirmAction('browser-consent', ui.browser_consent_title, ui.browser_consent_risk, ui.browser_consent_open)) return;
-  const prior = repeat && state.phase === 'done' ? {
-    host: state.host, public_name: state.publicName, verdict: state.verdict, steps: state.steps, hosts: state.hosts, slow: state.slow, own: state.own,
-    compare: state.comparison?.rows, compare_note: state.comparison?.note,
-    provider: state.provider, remote: state.remote,
-    history: state.history, can_compare_saved: state.savedAvailable, not_recorded: state.notRecorded,
-  } : null;
+  const prior = repeat ? currentSiteView() : null;
   state.repeating = repeat;
   running(site, visible);
   try {
@@ -1724,6 +1720,17 @@ async function startCheck(site, visible, repeat = false) {
   render();
 }
 
+// A repeat or a HAR recheck can fail after running() has replaced the displayed result.
+function currentSiteView() {
+  if (state.phase !== 'done') return null;
+  return {
+    host: state.host, public_name: state.publicName, verdict: state.verdict, steps: state.steps, hosts: state.hosts, slow: state.slow, own: state.own,
+    compare: state.comparison?.rows, compare_note: state.comparison?.note,
+    provider: state.provider, remote: state.remote,
+    history: state.history, can_compare_saved: state.savedAvailable, not_recorded: state.notRecorded,
+  };
+}
+
 function running(site, visible) {
   Object.assign(state, { phase: 'running', host: site, error: '', details: false, modal: false, reveal: false, hosts: [], slow: [], own: null,
     visible, progress: null, steps: state.blank.map((s, i) => ({ ...s, status: i === 0 ? 'run' : 'wait' })) });
@@ -1741,9 +1748,12 @@ function showView(view) {
 
 // A record pasted, picked or dropped: read it, then compare it with whynet's check (of its site, first, when needed).
 let ownReadPending = false;
+let siteEdits = 0;
+const siteAddress = () => ({ mode: state.mode, value: input.value, edits: siteEdits });
 async function readOwn(read) {
   const m = state.ownModal;
-  if (!m || m.status === 'reading' || ownReadPending) return;
+  if (!m || m.status === 'reading' || ownReadPending || state.mode !== 'site') return;
+  const before = siteAddress();
   ownReadPending = true;
   let info;
   try { info = await read(); }
@@ -1751,15 +1761,27 @@ async function readOwn(read) {
     if (m === state.ownModal) { Object.assign(m, { status: 'warn', msg: err?.message ?? String(err) }); render(); }
     return;
   } finally { ownReadPending = false; }
-  if (m !== state.ownModal || !info?.site) return;
+  if (m !== state.ownModal || !info?.site || state.mode !== 'site') return;
+  const prior = info.recheck ? currentSiteView() : null;
+  const details = state.details;
   if (info.recheck) { state.ownModal = null; running(info.site, false); }
   else { Object.assign(m, { status: 'reading', msg: fill(state.ui.own_reading, info) }); render(); }
+  const pending = state.ownModal;
   try {
     showView(await CompareHAR());
-    Object.assign(state, { ownModal: null, details: true });
+    if (state.ownModal === pending) {
+      const page = harAddress(info, before, siteAddress());
+      if (page) input.value = typed.site = page;
+      state.ownModal = null;
+      if (state.mode === 'site') state.details = true;
+    }
   } catch (err) {
-    if (state.ownModal) Object.assign(state.ownModal, { status: 'warn', msg: err?.message ?? String(err) });
-    else Object.assign(state, { phase: 'idle', error: err?.message ?? String(err), steps: state.blank });
+    if (prior) showView(prior);
+    else if (info.recheck) Object.assign(state, { phase: 'idle', steps: state.blank });
+    if (state.mode === 'site' && state.ownModal === pending) {
+      state.details = details;
+      state.ownModal = Object.assign(m, { status: 'warn', msg: err?.message ?? String(err) });
+    }
   }
   render();
 }
@@ -1826,6 +1848,7 @@ EventsOn('tool-progress', p => {
 const typed = { site: '', live: '', app: '', health: '', tools: '', archives: '' };
 function setMode(mode) {
   typed[state.mode] = input.value;
+  if (mode !== 'site') state.ownModal = null;
   state.health.fromSite = false;
   state.health.traffic = false;
   state.mode = mode;
@@ -1854,6 +1877,7 @@ form.addEventListener('submit', e => {
 
 // In the app mode the field searches the list; typing after a result goes back to the list.
 input.addEventListener('input', () => {
+  if (state.mode === 'site') siteEdits++;
   const ap = state.app;
   if (state.mode !== 'app') return;
   if (ap.phase === 'done') { ap.phase = 'idle'; state.details = false; loadPrograms(); }

@@ -148,6 +148,13 @@ An update could restart a busy window and a delayed HAR import could start a che
 Use the shared busy flag and check the original dialog after awaiting the read. Verified with
 `TestUpdateRespectsActiveCheck` and isolated JavaScript handlers with delayed responses.
 
+After a HAR comparison checked a different page, Repeat and the report used the new address
+while Check and the browser action still read the old input. The window received only the host.
+Pass the normalized `HARPage` address in `HARInfo.page` and apply it only after a successful
+fresh check in site mode, preserving any edits made during the import. A failed recheck now
+restores the previous result and lets the user retry. Verified with `TestHARComparisonUsesSamePage`,
+`frontend/src/harAddress.test.mjs` and isolated handlers using synthetic files and stubbed checks.
+
 ## Site and game evidence
 
 Timeouts looked like dead links, and empty logs or unexplained failures could give an all-clear.
