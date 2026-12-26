@@ -1,5 +1,12 @@
 # Diagnostics after 1.1
 
+## A visible browser check could use the launcher's PID after exit
+
+- **Symptom** A simultaneous timer tick, cancellation or Done signal could trigger a title lookup or close request for a launcher that had already exited.
+- **Cause** The event loop stopped trusting the PID only after selecting the exit notification. A competing ready case could win even after `Wait` returned. Windows can reuse process and window identifiers.
+- **Fix** Keep the original process handle during enumeration and use. Check that the process is still running before enumeration and before each action, then confirm the current window owner. Skip unverified windows and leave any relaunched browser alone.
+- **Verification** A synthetic NetLog session with a completed `Wait` reproduced stale requests for all three competing events. `TestLauncherWindows` covers exit before or during enumeration, owner changes, failed lookups, first-title selection and closing only the launcher's windows. No desktop windows were used in these checks.
+
 ## A late consent dialog test could stop before the browser step
 
 - **Symptom** With concurrent race tests, `TestContentLab` occasionally reported `sni_blocked` in the late consent dialog case. The recorded browser step stayed off.

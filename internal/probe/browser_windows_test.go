@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,6 +13,55 @@ import (
 
 	"golang.org/x/sys/windows"
 )
+
+func TestLauncherWindows(t *testing.T) {
+	const pid = 731
+	for _, tc := range []struct {
+		name                                   string
+		pid                                    uint32
+		exited, exitOnList, exitOnVisit, first bool
+		want                                   []windows.HWND
+	}{
+		{name: "already exited", pid: pid, exited: true},
+		{name: "zero PID"},
+		{name: "exit during enumeration", pid: pid, exitOnList: true},
+		{name: "exit after first window", pid: pid, exitOnVisit: true, want: []windows.HWND{4}},
+		{name: "first title", pid: pid, first: true, want: []windows.HWND{4}},
+		{name: "close all owned", pid: pid, want: []windows.HWND{4, 5}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			live := !tc.exited
+			list := func(id uint32) []windows.HWND {
+				if !live || id != pid {
+					t.Fatal("enumerated for a stale or unknown PID")
+				}
+				live = !tc.exitOnList
+				return []windows.HWND{1, 2, 3, 4, 5}
+			}
+			owner := func(h windows.HWND, current *uint32) (uint32, error) {
+				*current = pid
+				switch h {
+				case 1:
+					*current = pid + 1 // window handle reused
+				case 2:
+					return 0, nil
+				case 3:
+					return 1, windows.ERROR_INVALID_WINDOW_HANDLE
+				}
+				return 1, nil
+			}
+			var visited []windows.HWND
+			visitLauncherWindows(tc.pid, func() bool { return live }, list, owner, func(h windows.HWND) bool {
+				visited = append(visited, h)
+				live = !tc.exitOnVisit
+				return tc.first
+			})
+			if !slices.Equal(visited, tc.want) {
+				t.Fatalf("visited %v, want %v", visited, tc.want)
+			}
+		})
+	}
+}
 
 // browserOf runs the test binary as a parent that starts a sleeping "browser" and says its pid. The
 // returned handle to the browser is opened before the parent dies, so a reused pid cannot fool the test.

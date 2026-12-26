@@ -85,24 +85,63 @@ func browserWindows(pid uint32) []windows.HWND {
 	return enumOut
 }
 
-// windowTitle is the title of the process's first visible window (a browser puts the page title there).
-func windowTitle(pid uint32) string {
-	for _, h := range browserWindows(pid) {
-		buf := make([]uint16, 512)
-		n, _, _ := procGetWindowT.Call(uintptr(h), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
-		if n > 0 {
-			return windows.UTF16ToString(buf[:n])
+// Wait may finish while select serves a timer, Done or cancellation. WithHandle
+// pins the original process for the visit and skips it entirely after Wait.
+func withBrowserWindows(p *os.Process, visit func(windows.HWND) bool) {
+	_ = p.WithHandle(func(h uintptr) {
+		handle := windows.Handle(h)
+		pid, err := windows.GetProcessId(handle)
+		if err != nil {
+			return
+		}
+		alive := func() bool {
+			state, err := windows.WaitForSingleObject(handle, 0)
+			return err == nil && state == uint32(windows.WAIT_TIMEOUT)
+		}
+		visitLauncherWindows(pid, alive, browserWindows, windows.GetWindowThreadProcessId, visit)
+	})
+}
+
+// A window can change owners between enumeration and use. Stop on process
+// exit or when visit returns true. Never pass the all-processes sentinel.
+func visitLauncherWindows(pid uint32, alive func() bool, list func(uint32) []windows.HWND,
+	owner func(windows.HWND, *uint32) (uint32, error), visit func(windows.HWND) bool) {
+	if pid == 0 || !alive() {
+		return
+	}
+	for _, h := range list(pid) {
+		if !alive() {
+			return
+		}
+		var current uint32
+		thread, err := owner(h, &current)
+		if err == nil && thread != 0 && current == pid && visit(h) {
+			return
 		}
 	}
-	return ""
+}
+
+// windowTitle is the title of the process's first visible window (a browser puts the page title there).
+func windowTitle(p *os.Process) string {
+	var title string
+	var buf [512]uint16
+	withBrowserWindows(p, func(h windows.HWND) bool {
+		n, _, _ := procGetWindowT.Call(uintptr(h), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+		if n > 0 {
+			title = windows.UTF16ToString(buf[:n])
+		}
+		return n > 0
+	})
+	return title
 }
 
 // closeWindows asks the process's windows to close, as the close button does.
-func closeWindows(pid uint32) {
+func closeWindows(p *os.Process) {
 	const wmClose = 0x0010
-	for _, h := range browserWindows(pid) {
+	withBrowserWindows(p, func(h windows.HWND) bool {
 		procPostMessage.Call(uintptr(h), wmClose, 0, 0)
-	}
+		return false
+	})
 }
 
 // hideWindow keeps the browser from flashing a console or window.
