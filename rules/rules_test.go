@@ -201,12 +201,18 @@ func TestBrowserAccessTexts(t *testing.T) {
 		if note == "" || strings.Contains(strings.ToLower(d.Explain+d.Advice+note), "vpn") {
 			t.Errorf("%s: a challenge alone cannot identify a VPN problem", lang)
 		}
-		script := tx.Note(map[string]string{
+		fileNote := tx.Note(map[string]string{
 			"br.blank": "true", "br.problem": "true", "br.worst": "http_403", "br.failed_hosts": "assets.example",
 			"br.failed": "0", "br.requests": "2",
 		}, true)
-		if !strings.Contains(script, "403") || !strings.Contains(script, "assets.example") || strings.Contains(script, "{") {
-			t.Errorf("%s: missing script refusal details: %s", lang, script)
+		if !strings.Contains(fileNote, "403") || !strings.Contains(fileNote, "assets.example") || strings.Contains(fileNote, "{") {
+			t.Errorf("%s: missing file refusal details: %s", lang, fileNote)
+		}
+		// In a visible window, a .js URL alone cannot tell what requested the file.
+		file := tx.Diagnoses["browser_script_denied"]
+		script := map[string]string{"ru": "скрипт", "en": "script"}[lang]
+		if strings.Contains(strings.ToLower(file.Title+fileNote), script) || !strings.Contains(strings.ToLower(file.Explain), script) {
+			t.Errorf("%s: mention a possible script only in the explanation", lang)
 		}
 	}
 }

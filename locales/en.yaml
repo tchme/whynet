@@ -203,8 +203,8 @@ diagnoses:
     explain: "The browser received HTTP 403 when it requested the page itself. This status doesn’t explain why the site refused access."
     advice: "Check whether you need to sign in to view this page."
   browser_script_denied:
-    title: "The site denied access to a script"
-    explain: "The server returned HTTP 403 when the browser requested a script. Parts of the page may not work."
+    title: "The server denied access to a file"
+    explain: "During the check, the browser received HTTP 403 for a file. The recording suggests it may have been a script. If the page needs it, some features may not work."
     advice: "Reload the page in your browser and check whether the controls work."
   browser_ok:
     title: "The regular browser window received a response"
@@ -2079,7 +2079,7 @@ notes:
   - {fact: br.antibot=true, text: "The browser saw signs of an access check."}
   - {fact: br.document=denied, text: "The browser received HTTP 403 for the page itself."}
   - {fact: br.document=incomplete, text: "The recording doesn’t confirm that the browser finished receiving the page."}
-  - {fact: br.worst=http_403, text: "The server refused a request for a script (HTTP 403)."}
+  - {fact: br.worst=http_403, text: "The server returned HTTP 403 for a file request."}
   - {fact: br.problem=true, text: "Affected servers — {br.failed_hosts}. Network errors affected {br.failed} of {br.requests} requests."}
   - {fact: br.late=true, text: "Some files from {br.late_hosts} arrived late or never finished. The longest wait was {br.late_file} at {br.late_s} s."}
   - {fact: br.late_phase=dns, text: "Most of the time went into finding the server address."}
