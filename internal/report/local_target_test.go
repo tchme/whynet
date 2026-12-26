@@ -73,14 +73,22 @@ func TestMaskedUnicodeLocalTarget(t *testing.T) {
 	if err != nil || !strings.HasPrefix(host, "xn--") {
 		t.Fatal("expected a normalized site address", host, err)
 	}
-	mask := map[string]string{"ДОМ-ПК": "[computer-name]"}
-	res := &probe.Result{Host: host, Input: input, Mask: mask}
-	for _, s := range []string{FileName(res, true), replacePrivate(mask, host)(input + " " + host)} {
-		if strings.Contains(s, host) || strings.Contains(strings.ToLower(s), "дом-пк") {
-			t.Errorf("local address survived normalization: %q", s)
+	public := strings.TrimSuffix(host, ".local") + ".example.org"
+	for _, kind := range []string{"[computer-name]", "[user-name]"} {
+		mask := map[string]string{"ДОМ-ПК": kind}
+		res := &probe.Result{Host: host, Input: input, Mask: mask}
+		replace := replacePrivate(mask, host)
+		for _, s := range []string{FileName(res, true), replace(input + " " + host)} {
+			if strings.Contains(s, host) || strings.Contains(strings.ToLower(s), "дом-пк") {
+				t.Errorf("%s: local address survived normalization: %q", kind, s)
+			}
 		}
-	}
-	if len(mask) != 1 || !strings.Contains(FileName(res, false), host) {
-		t.Error("export changed the source mask or raw filename")
+		other := &probe.Result{Host: public, Mask: mask}
+		if replace(public) != public || FileName(other, true) != FileName(other, false) {
+			t.Errorf("%s: masked unrelated public name %q", kind, public)
+		}
+		if len(mask) != 1 || mask["ДОМ-ПК"] != kind || !strings.Contains(FileName(res, false), host) {
+			t.Error("export changed the source mask or raw filename")
+		}
 	}
 }

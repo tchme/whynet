@@ -6,7 +6,7 @@ The window and CLI use the same privacy setting for a saved report and its sugge
 
 Masked exports use the check's recorded private values. Computer names match regardless of case, including `.local` and `.lan` addresses and the ASCII form of internationalized names. A matching label inside an unrelated public domain stays readable. Exporting with masking off (CLI `-save -no-hide`) keeps the original target. The CLI `-json` stream is raw diagnostic data. Neither the in-memory check nor existing files are rewritten.
 
-`TestMaskedLocalExportTarget` checks text, JSON keys and values, URL structure and archive reopening in both languages. `TestLocalTargetReportNames` covers the window's three target-based filename suggestions with masking on and off.
+`TestMaskedLocalExportTarget` checks text, JSON keys and values, URL structure and archive reopening in both languages. `TestMaskedUnicodeLocalTarget` covers internationalized names even when a matching Windows login replaces the computer's mask. `TestLocalTargetReportNames` covers the window's three target-based filename suggestions with masking on and off.
 
 ## Opening and comparing
 

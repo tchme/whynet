@@ -304,11 +304,11 @@ func replacePrivate(private map[string]string, host string) func(string) string 
 			continue
 		}
 		values = append(values, value{key, mask})
-		if mask == "[computer-name]" {
-			// probe.Target stores the ASCII form even when the input uses Unicode.
+		if mask == "[computer-name]" || mask == "[user-name]" && key != mask {
+			// A shared PC/login name has only the login mask. Its IDNA form is a host label.
 			ascii, err := idna.Lookup.ToASCII(strings.ToLower(key))
 			if err == nil && ascii != "" && !strings.EqualFold(ascii, key) {
-				values = append(values, value{ascii, mask})
+				values = append(values, value{ascii, "[computer-name]"})
 			}
 		}
 	}
