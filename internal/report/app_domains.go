@@ -47,7 +47,7 @@ func AppDomains(t *locales.Texts, r *probe.AppResult) []*AppTable {
 				v.Rows = append(v.Rows, []string{s.Name, addr, a["name_cache"]})
 			}
 		}
-		if len(v.Rows) == 0 {
+		if r.Capture == "ok" && len(v.Rows) == 0 {
 			v.Summary = []string{a["capture_empty"]}
 		}
 		tables = append(tables, v)
