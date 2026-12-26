@@ -225,20 +225,16 @@
 # explain it, but a second request alone cannot tell why the first one hung.
 - id: page_script
   confidence: likely
-  when: {br.blank: true, br.status: ok, http.status: "200", http.challenge: "!true", res.startup_script: true}
+  when: {br.blank: true, br.status: ok, br.document: "!denied", http.status: "200", http.challenge: "!true", res.startup_script: true}
 
 - id: page_blank
   confidence: likely
   when: {br.blank: true, br.status: ok, br.document: "!denied", http.status: "200", http.challenge: "!true"}
 
-# The page itself takes very long to show, or never shows.
+# A measured delay on a refusal page says nothing about the requested page.
 - id: page_slow
   confidence: likely
-  when: {br.loaded: false}
-
-- id: page_slow
-  confidence: likely
-  when: {br.slow_load: true}
+  when: {br.slow_load: true, br.document: "!denied"}
 
 # The person's own browser record (HAR, "Разобрать мой браузер"): what it stopped itself, what broke
 # or came late there while whynet's clean browser got it. Network verdicts above still win.
@@ -279,6 +275,11 @@
 - id: unknown
   confidence: likely
   when: {br.status: ok, br.document: incomplete}
+
+# A missing DOM event is weaker evidence than a recording or a known response.
+- id: page_slow
+  confidence: likely
+  when: {br.loaded: false}
 
 - id: unknown
   confidence: likely
