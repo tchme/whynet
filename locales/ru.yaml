@@ -2142,7 +2142,7 @@ notes:
   - {fact: br.images=true, info: true, text: "Успешных запросов картинок — {br.images_ok} из {br.images_total}."}
   - {fact: br.image_time=true, info: true, text: "Последняя полученная картинка пришла через {br.last_image_s} с от начала загрузки."}
   - {fact: br.images_waiting=true, info: true, text: "К концу проверки ещё шли запросы картинок к {br.images_pending_hosts} — {br.images_pending}."}
-  - {fact: br.loaded=false, text: "За {br.dom_s} с браузер не закончил подготовку страницы."}
+  - {fact: br.loaded=false, text: "К концу проверки браузер не сообщил о готовности страницы."}
   - {fact: br.blank=true, text: "К концу проверки страница выглядела пустой."}
   - {fact: br.slow_load=true, text: "Подготовка страницы заняла {br.dom_s} с."}
   - {fact: br.blocked_page=true, text: "Сайт показал обычному браузеру страницу «{br.page_title}»."}

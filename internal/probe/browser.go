@@ -240,7 +240,10 @@ func (p *prober) browser(s *Step) {
 		s.Facts["br.visible"] = "true" // a plain window has no page timings: the person saw them
 	case r.DomMs == 0:
 		s.Facts["br.loaded"] = "false"
-		s.Facts["br.dom_s"] = strconv.Itoa(int(browserBudget.Seconds())) + "+"
+		// A refused or unfinished document can end observation before the timeout.
+		if r.document != "denied" && r.document != "incomplete" {
+			s.Facts["br.dom_s"] = strconv.Itoa(int(browserBudget.Seconds())) + "+"
+		}
 		s.Status = "warn"
 	case time.Duration(r.DomMs)*time.Millisecond > slowDOM:
 		s.Facts["br.slow_load"] = "true"
