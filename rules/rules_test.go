@@ -118,6 +118,7 @@ func TestMatch(t *testing.T) {
 		{with("br.status", "ok", "br.worst", "timeout", "res.image_fail_both", "true"), "content_flaky"},
 		{with("br.status", "ok", "br.antibot", "true", "res.image_fail_both", "true", "res.image_alt_clean", "true"), "bot_check"},
 		{with("br.status", "ok", "br.loaded", "false", "br.dom_s", "20+"), "page_slow"},
+		{with("br.status", "ok", "br.loaded", "false", "br.dom_s", "20+", "own.failed", "true"), "own_failed"},
 		{with("br.loaded", "false", "res.worst", "sni"), "content_blocked"},
 		{with("br.status", "ok", "br.blank", "true"), "page_blank"},
 		{with("br.status", "ok", "br.blank", "true", "res.startup_script", "true", "res.retry_file", "example.com/app.js"), "page_script"},
@@ -138,6 +139,17 @@ func TestMatch(t *testing.T) {
 		{forbidden("br.document", "complete", "br.problem", "true"), "unknown"},
 		{forbidden("br.document", "complete", "br.blank", "true"), "unknown"},
 		{forbidden("br.document", "complete", "br.loaded", "false"), "page_slow"},
+		{forbidden("br.document", "complete", "br.slow_load", "true", "br.dom_s", "12.4"), "page_slow"},
+		{forbidden("br.document", "complete", "br.slow_load", "true", "own.failed", "true"), "page_slow"},
+		// A missing DOM event cannot turn an incomplete response or HTTP refusal into a slow page.
+		{forbidden("br.document", "incomplete", "br.loaded", "false"), "unknown"},
+		{forbidden("br.document", "incomplete", "br.loaded", "false", "br.dom_s", "20+"), "unknown"},
+		{forbidden("br.document", "denied", "br.loaded", "false"), "browser_denied"},
+		{forbidden("br.document", "denied", "br.slow_load", "true"), "browser_denied"},
+		{forbidden("br.document", "complete", "br.loaded", "false", "br.worst", "http_403"), "browser_script_denied"},
+		{forbidden("br.document", "incomplete", "br.loaded", "false", "own.failed", "true"), "own_failed"},
+		{forbidden("br.document", "denied", "br.loaded", "false", "transfer.quic", "true"), "quic_transfer"},
+		{forbidden("br.document", "denied", "br.loaded", "false", "res.worst", "sni"), "content_blocked"},
 		{forbidden("br.document", "complete", "res.incomplete", "true"), "unknown"},
 		{forbidden("br.document", "complete", "br.worst", "reset"), "content_flaky"},
 		{forbidden("br.document", "incomplete"), "unknown"},
@@ -149,6 +161,7 @@ func TestMatch(t *testing.T) {
 		{forbidden("br.document", "complete", "br.worst", "http_403", "transfer.quic", "true"), "quic_transfer"},
 		{with("br.status", "ok", "br.document", "denied"), "browser_denied"},
 		{with("br.status", "ok", "br.blank", "true", "br.document", "denied"), "browser_denied"},
+		{with("br.status", "ok", "br.blank", "true", "br.document", "denied", "res.startup_script", "true"), "browser_denied"},
 		{with("br.status", "ok", "br.blank", "true", "br.document", "complete", "br.problem", "true", "br.worst", "http_403"), "page_blank"},
 		{with("br.status", "ok", "br.document", "incomplete", "res.browser_dead", "true"), "unknown"},
 		{with("br.status", "ok", "br.document", "complete", "br.worst", "http_403"), "browser_script_denied"},
@@ -200,6 +213,16 @@ func TestBrowserAccessTexts(t *testing.T) {
 		note := tx.Note(map[string]string{"br.antibot": "true"}, true)
 		if note == "" || strings.Contains(strings.ToLower(d.Explain+d.Advice+note), "vpn") {
 			t.Errorf("%s: a challenge alone cannot identify a VPN problem", lang)
+		}
+		// A compatible rule set can choose page_slow without a measured DOM time.
+		missing := map[string]string{"br.document": "incomplete", "br.loaded": "false"}
+		slow := tx.SiteDiagnosis("page_slow", missing)
+		missingNote := tx.Note(missing, true)
+		if text := slow.Title + slow.Explain + slow.Advice + missingNote; strings.Contains(text, "{") || strings.Contains(text, "20+") {
+			t.Errorf("%s: displayed a missing time: %s", lang, text)
+		}
+		if measured := tx.Note(map[string]string{"br.slow_load": "true", "br.dom_s": "12.4"}, true); !strings.Contains(measured, "12.4") {
+			t.Errorf("%s: missing measured duration: %s", lang, measured)
 		}
 		fileNote := tx.Note(map[string]string{
 			"br.blank": "true", "br.problem": "true", "br.worst": "http_403", "br.failed_hosts": "assets.example",
