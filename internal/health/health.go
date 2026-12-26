@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"whynet/internal/live"
@@ -539,27 +540,55 @@ func proxyAddrs(setting string) []string {
 	return out
 }
 
-// proxyState: ok when any of the addresses accepts a connection, dead when none does.
+// One listener is enough. Disabling the whole setting requires a confirmed
+// local refusal at every address, even when the PC is offline.
 func proxyState(ctx context.Context, addrs []string) string {
-	if len(addrs) == 0 {
+	return dialProxy(ctx, addrs, (&net.Dialer{}).DialContext)
+}
+
+func dialProxy(ctx context.Context, addrs []string, dial func(context.Context, string, string) (net.Conn, error)) string {
+	if len(addrs) == 0 || ctx.Err() != nil {
 		return "unknown"
 	}
+	state := "dead"
 	for _, a := range addrs {
 		cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		conn, err := (&net.Dialer{}).DialContext(cctx, "tcp", a)
+		conn, err := dial(cctx, "tcp", a)
 		cancel()
 		if err == nil {
 			conn.Close()
 			return "ok"
 		}
+		host, _, _ := net.SplitHostPort(a)
+		if !localProxyRefused(host, err) {
+			state = "unknown"
+		}
 	}
 	if ctx.Err() != nil {
 		return "unknown"
 	}
-	return "dead"
+	return state
 }
 
-// pacState fetches the proxy script directly: ok, dead. A file:// script is only checked to exist.
+func localProxyRefused(host string, err error) bool {
+	if !net.ParseIP(host).IsLoopback() && !strings.EqualFold(host, "localhost") {
+		return false
+	}
+	var dns *net.DNSError
+	if errors.As(err, &dns) {
+		return false
+	}
+	var op *net.OpError
+	if errors.As(err, &op) && op.Addr != nil {
+		addr, ok := op.Addr.(*net.TCPAddr)
+		if !ok || !addr.IP.IsLoopback() {
+			return false
+		}
+	}
+	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.Errno(10061)) // WSAECONNREFUSED
+}
+
+// Fetch the script directly. A file:// script is only checked for existence.
 func pacState(ctx context.Context, u string) string {
 	if ctx.Err() != nil {
 		return "unknown"
@@ -593,16 +622,26 @@ func pacState(ctx context.Context, u string) string {
 	}
 	resp, err := (&http.Client{Transport: &http.Transport{DisableKeepAlives: true}}).Do(req)
 	if err != nil {
-		if ctx.Err() != nil {
+		// A failed redirect does not establish that the configured URL is gone.
+		var target *url.Error
+		if errors.As(err, &target) && target.URL != req.URL.String() {
 			return "unknown"
 		}
-		return "dead"
+		if requestCtx.Err() == nil && localProxyRefused(pu.Hostname(), err) {
+			return "dead"
+		}
+		return "unknown"
 	}
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "dead"
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return "ok"
+	case http.StatusNotFound, http.StatusGone:
+		if requestCtx.Err() == nil && resp.Request != nil && resp.Request.Response == nil {
+			return "dead"
+		}
 	}
-	return "ok"
+	return "unknown"
 }
 
 func (c *checker) hosts(s *probe.Step) {
