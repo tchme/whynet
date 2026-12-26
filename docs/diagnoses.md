@@ -2,6 +2,8 @@
 
 Every diagnosis whynet can give: how it is detected and how it is tested. Rules live in `rules/diagnoses.yaml` (order matters: first match wins), texts in `locales/ru.yaml`, fact keys in [architecture.md](architecture.md). "Lab" = `rules/lab_test.go` (fake network with real local servers), "table" = `rules/rules_test.go` (facts straight into rules).
 
+A direct HTTP 403 can coexist with a successful browser request. Headers alone previously allowed a success verdict, a waiting title suggested a VPN restriction and a refused script could be missed. The browser now records completion separately from access markers and file errors. See `TestNetlogFinalDocument`, `TestBrowserFinalDocument`, `TestBrowserForbiddenScript` and `TestBrowserAccessChallenge`. The signed rule format is unchanged. An older bundle missing the new diagnosis IDs fails the vocabulary check, so the app warns and uses its embedded rules.
+
 | id | Meaning (plain) | Detected by | Tested |
 |---|---|---|---|
 | `no_internet` | No internet at all | `local.net=none`; or system DNS failing and no DoH reachable (likely) | table |
@@ -46,9 +48,12 @@ Every diagnosis whynet can give: how it is detected and how it is tested. Rules 
 | `rate_limited` | The site answers "too many requests" to this address, often a shared VPN address (likely) | `http.status=429` | lab; a friend's report replayed: instagram.com through his router VPN, his own browser showed HTTP 429 too |
 | `https_intercepted` | HTTPS intercepted by antivirus/other software (likely) | interceptor marker in the chain | table |
 | `proxy_in_way` | Works directly, but a system proxy is on (likely) | `local.proxy=on`, site ok; placed before the browser rules, since the browser goes through the proxy | table; live: proxy switched on to a dead address, browser `ERR_PROXY_CONNECTION_FAILED` (2026-11-16) |
-| `site_blocks_you` | Even a plain browser window got the site's block page (likely: VPN/proxy) | `br.blocked_page` | table |
-| `bot_check` | The site turns away automated checks; a normal browser will likely open it | `br.antibot`, or TLS ok and `http.challenge` | table; live: ozon.ru (turns away any browser with a debugging port) |
-| `browser_ok` | The person's plain window loaded the page | `br.visible` and `br.status=ok` | table |
+| `site_blocks_you` | A regular browser displayed an explicit access restriction. Its cause is unknown. | `br.blocked_page` | `TestBrowserAccessChallenge` |
+| `bot_check` | Access check observed. Whether the content appeared is unknown. | `br.antibot` in either browser mode, or a direct `http.challenge` with TLS OK and no stronger evidence | `TestBrowserAccessChallenge`, `TestMatch` |
+| `browser_denied` | The browser received HTTP 403 for the document | `br.status=ok` and `br.document=denied` | `TestMatch` |
+| `browser_script_denied` | A file request received HTTP 403. The file appears to be a script. Parts of the page may fail. | `br.status=ok` and `br.worst=http_403` | `TestBrowserAccessChallenge` |
+| `browser_document` | The direct request got HTTP 403 while the browser completed a successful document request. A sign-in page is possible. | `http.status=403` and `br.document=complete` without a blank observation or a stronger finding | `TestMatch` |
+| `browser_ok` | A regular browser received a response. An older recording may not establish completion. | `br.visible`, `br.status=ok` and `br.main_response` | `TestMatch` |
 | `page_slow` | The page shows very late or never (likely) | `br.slow_load` (> 8 s) or `br.loaded=false` | table |
 | `page_script` | Blank page with a pending script (likely) | HTTP 200, blank observation in the hidden browser and an unfinished startup script named by the HTML | `TestBlankPageWithScript` |
 | `page_blank` | Page appeared empty when observed (likely) | HTTP 200 and a blank HTML observation with no stronger diagnosis | `TestMatch`, `TestBlankPageWithScript` |
