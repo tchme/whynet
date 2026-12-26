@@ -244,7 +244,6 @@ func netlogSession(ctx context.Context, exe, dir, host, target string, opts Brow
 	go func() { cmd.Wait(); close(exited) }()
 
 	tail := &netlogTail{path: logPath, p: newNetlogParser(host)}
-	pid := uint32(cmd.Process.Pid)
 	started := time.Now()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -263,7 +262,7 @@ wait:
 				if tail.offset == 0 && time.Now().After(handoff) || tail.finished() {
 					break wait
 				}
-			} else if t := windowTitle(pid); t != "" {
+			} else if t := windowTitle(cmd.Process); t != "" {
 				title = t
 			}
 			if opts.Progress != nil {
@@ -286,7 +285,7 @@ wait:
 	}
 	// Close like the person would (the log is finished on a normal exit), then make sure.
 	if processDone != nil {
-		closeWindows(pid)
+		closeWindows(cmd.Process)
 		select {
 		case <-exited:
 		case <-time.After(8 * time.Second):
