@@ -13,15 +13,15 @@ import (
 )
 
 // LiveFileName is a file name for the report on a stability check.
-func LiveFileName(res *live.Result) string {
+func LiveFileName(res *live.Result, hide bool) string {
 	target := "chain"
 	if res.Server != nil {
 		target = res.Server.IP.String()
 		if res.Server.Name != "" {
 			target = res.Server.Name
 		}
+		target = fileTarget(target, res.Mask, hide)
 	}
-	target = strings.NewReplacer(":", "_", "/", "_", `\`, "_").Replace(target)
 	return fmt.Sprintf("whynet-stability-%s-%s.md", target, res.Started.Format("2006-01-02-150405"))
 }
 

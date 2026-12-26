@@ -43,7 +43,8 @@ func TestPACAndSSIDPrivacy(t *testing.T) {
 
 func TestPrivateValuesAreReplacedAsWholeWords(t *testing.T) {
 	private := map[string]string{"art": "[user-name]", "Иван": "[user-name]", "google": "[user-name]",
-		"ART-PC": "[computer-name]", "95.24.1.2": "95.24.x.x"}
+		"ART-PC": "[computer-name]", "HTTPS": "[computer-name]", "DESK": "[computer-name]", "LAB-PC": "[user-name]",
+		"95.24.1.2": "95.24.x.x", "95.24.1.3": "95.24.x.x"}
 	for _, c := range []struct{ host, in, want string }{
 		{"", `start article C:\Users\art\AppData`, `start article C:\Users\[user-name]\AppData`},
 		{"", `Иванов C:\Users\Иван`, `Иванов C:\Users\[user-name]`},
@@ -51,9 +52,20 @@ func TestPrivateValuesAreReplacedAsWholeWords(t *testing.T) {
 		{"", "art_backup art-old art2", "[user-name]_backup [user-name]-old art2"},
 		{"", "ART-PC ART-PC2", "[computer-name] ART-PC2"},
 		{"", "95.24.1.2:443 195.24.1.2 95.24.1.23", "95.24.x.x:443 195.24.1.2 95.24.1.23"},
+		{"", "95.24.1.2-95.24.1.3 client_95.24.1.2.log", "95.24.x.x-95.24.x.x client_95.24.x.x.log"},
+		{"", "X-Forwarded-For: 95.24.1.2, 95.24.1.3", "X-Forwarded-For: 95.24.x.x, 95.24.x.x"},
 		{"", `"failed\nart" C:%5CUsers%5Cart \u0022art`, `"failed\n[user-name]" C:%5CUsers%5C[user-name] \u0022[user-name]`},
 		{"www.google.com", `www.google.com C:\Users\google`, `www.google.com C:\Users\[user-name]`},
-		{"art-pc.lan", "art-pc.lan", "[user-name]-pc.lan"}, // the address names this computer: no exception for it
+		{"art-pc.lan", "art-pc.lan", "computer-name.lan"}, // the PC name wins over a shorter login
+		{"", "aRt-Pc ART-PC2 pre-ART-PC ART-PC-2", "[computer-name] ART-PC2 pre-ART-PC ART-PC-2"},
+		{"", "ART-PC.example.org cdn.ART-PC.local.example.org", "ART-PC.example.org cdn.ART-PC.local.example.org"},
+		{"", "https://ArT-pC.LoCaL:443/home", "https://computer-name.LoCaL:443/home"},
+		{"", "https://https.home.com", "https://https.home.com"},
+		{"desK.local", "https://desK.local/path", "https://computer-name.local/path"},
+		{"lab-pc.local", "https://lab-pc.local/index", "https://computer-name.local/index"},
+		{"lab-pc.lan", "https://LAB-PC.lan/index", "https://computer-name.lan/index"},
+		{"art.example.org", `art.example.org C:\Users\art\file`, `art.example.org C:\Users\[user-name]\file`},
+		{"", "ArT-pC.local.exe", "[computer-name].local.exe"},
 		{"95.24.1.2", "95.24.1.2", "95.24.x.x"},
 	} {
 		if got := replacePrivate(private, c.host)(c.in); got != c.want {

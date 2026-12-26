@@ -14,6 +14,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"golang.org/x/net/idna"
+
 	"whynet/internal/probe"
 	"whynet/internal/second"
 	"whynet/locales"
@@ -37,9 +39,16 @@ func cell(s string) string {
 }
 
 // FileName is a file name for the report on res, safe on Windows.
-func FileName(res *probe.Result) string {
-	host := strings.NewReplacer(":", "_", "/", "_", `\`, "_").Replace(res.Host)
+func FileName(res *probe.Result, hide bool) string {
+	host := fileTarget(res.Host, res.Mask, hide)
 	return fmt.Sprintf("whynet-%s-%s.md", host, res.Started.Format("2006-01-02-150405"))
+}
+
+func fileTarget(target string, mask map[string]string, hide bool) string {
+	if hide {
+		target = replacePrivate(mask, target)(target)
+	}
+	return strings.NewReplacer(":", "_", "/", "_", `\`, "_").Replace(target)
 }
 
 // Markdown renders a site report. URL fields and URL details in diagnostics are
@@ -288,26 +297,51 @@ func finishReport(text string, r map[string]string, data map[string]any, hide bo
 // replacePrivate replaces the private values standing as whole words: a user called "art" must not
 // break "start". The checked site's own address stays readable when only the user name is part of it.
 func replacePrivate(private map[string]string, host string) func(string) string {
-	keys := slices.DeleteFunc(slices.Sorted(maps.Keys(private)), func(key string) bool { return key == "" })
-	slices.SortStableFunc(keys, func(a, b string) int { return len(b) - len(a) }) // the longest first
-	for _, key := range keys {
-		if key == host || private[key] != "[user-name]" && strings.Contains(strings.ToLower(host), strings.ToLower(key)) {
-			host = "" // the address itself is private: this computer or the person's own server
+	type value struct{ key, mask string }
+	values := make([]value, 0, len(private))
+	for key, mask := range private {
+		if key == "" {
+			continue
+		}
+		values = append(values, value{key, mask})
+		if mask == "[computer-name]" {
+			// probe.Target stores the ASCII form even when the input uses Unicode.
+			ascii, err := idna.Lookup.ToASCII(strings.ToLower(key))
+			if err == nil && ascii != "" && !strings.EqualFold(ascii, key) {
+				values = append(values, value{ascii, mask})
+			}
+		}
+	}
+	slices.SortFunc(values, func(a, b value) int {
+		if len(a.key) != len(b.key) {
+			return len(b.key) - len(a.key) // the longest first
+		}
+		return strings.Compare(a.key, b.key)
+	})
+	protectHost := host != ""
+	for _, v := range values {
+		if end, mask := privateMatch(host, 0, v.key, v.mask); end > 0 && (end == len(host) || mask != "[user-name]") {
+			protectHost = false // the address itself is private
+			break
 		}
 	}
 	return func(s string) string {
 		var b strings.Builder
 	next:
 		for i := 0; i < len(s); {
-			if host != "" && strings.HasPrefix(s[i:], host) && wholeWord(s, i, i+len(host)) {
-				b.WriteString(host)
+			if protectHost && len(s)-i >= len(host) && strings.EqualFold(s[i:i+len(host)], host) && wholeWord(s, i, i+len(host)) {
+				b.WriteString(s[i : i+len(host)])
 				i += len(host)
 				continue
 			}
-			for _, key := range keys {
-				if strings.HasPrefix(s[i:], key) && wholeWord(s, i, i+len(key)) {
-					b.WriteString(private[key])
-					i += len(key)
+			for _, v := range values {
+				if end, mask := privateMatch(s, i, v.key, v.mask); end > 0 {
+					// Brackets denote an IP literal in a URL, not a DNS label.
+					if mask == "[computer-name]" && (strings.EqualFold(host, v.key) || strings.HasSuffix(s[:i], "//") || localSuffix.MatchString(s[end:])) {
+						mask = "computer-name"
+					}
+					b.WriteString(mask)
+					i = end
 					continue next
 				}
 			}
@@ -316,6 +350,49 @@ func replacePrivate(private map[string]string, host string) func(string) string 
 		}
 		return b.String()
 	}
+}
+
+// A PC name can also appear in a local address or an executable basename.
+// Do not match a label inside an unrelated domain or a longer machine name.
+var (
+	localSuffix = regexp.MustCompile(`(?i)^\.(?:local|lan)\.?(?:$|[^\pL\pN._-])`)
+	targetEnd   = regexp.MustCompile(`(?i)^(?:\.(?:local|lan))?(?:\.exe)?\.?(?:$|[^\pL\pN._-])`)
+)
+
+func privateMatch(s string, i int, key, mask string) (int, string) {
+	end := i + len(key)
+	exact := strings.HasPrefix(s[i:], key)
+	if !exact {
+		if mask != "[computer-name]" && mask != "[user-name]" {
+			return 0, ""
+		}
+		// Case-equivalent letters can have different UTF-8 lengths (K and K).
+		end = i
+		for len(key) > 0 {
+			_, n := utf8.DecodeRuneInString(key)
+			_, m := utf8.DecodeRuneInString(s[end:])
+			if !strings.EqualFold(key[:n], s[end:end+m]) {
+				return 0, ""
+			}
+			key = key[n:]
+			end += m
+		}
+	}
+	if !wholeWord(s, i, end) || strings.HasPrefix(s[end:], "://") {
+		return 0, ""
+	}
+	// Windows records only the login mask when the PC and the user share a name.
+	if mask == "[user-name]" {
+		if localSuffix.MatchString(s[end:]) {
+			mask = "[computer-name]"
+		} else if !exact {
+			return 0, ""
+		}
+	}
+	if mask == "[computer-name]" && (i > 0 && strings.ContainsAny(s[i-1:i], ".-_") || !targetEnd.MatchString(s[end:])) {
+		return 0, ""
+	}
+	return end, mask
 }
 
 // An escape before a value ends in a letter or a digit without being a part of the word: \nivan, %5Civan.

@@ -106,10 +106,10 @@ func TestLiveMarkdown(t *testing.T) {
 	if md := LiveMarkdown(res, v, tx, true, nil); !strings.Contains(md, tx.Live["frames_declined"]) || !strings.Contains(md, "not recorded: declined") {
 		t.Error("declined frames: no line why")
 	}
-	if got := LiveFileName(res); got != "whynet-stability-185.25.182.77-2026-11-16-123802.md" {
+	if got := LiveFileName(res, true); got != "whynet-stability-185.25.182.77-2026-11-16-123802.md" {
 		t.Errorf("LiveFileName = %s", got)
 	}
-	if got := LiveFileName(&live.Result{Started: t0}); got != "whynet-stability-chain-2026-11-16-123802.md" {
+	if got := LiveFileName(&live.Result{Started: t0}, true); got != "whynet-stability-chain-2026-11-16-123802.md" {
 		t.Errorf("LiveFileName without a server = %s", got)
 	}
 }

@@ -226,7 +226,7 @@ func run(site string, asJSON, save, hide, browser bool) error {
 		fmt.Printf("\n%s (%s)\n%s\n→ %s\n", d.Title, t.Confidence[v.Confidence], locales.Fill(d.Explain, facts), locales.Fill(d.Advice, facts))
 	}
 	if save {
-		return saveReport(report.FileName(res), report.Markdown(res, v, t, hide))
+		return saveReport(report.FileName(res, hide), report.Markdown(res, v, t, hide))
 	}
 	return nil
 }

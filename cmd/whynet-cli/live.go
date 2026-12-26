@@ -89,7 +89,7 @@ func runLive(server string, dur time.Duration, frames, asJSON, save, hide bool) 
 		fmt.Printf("→ %s\n", locales.Fill(d.Advice, res.Facts))
 	}
 	if save {
-		return saveReport(report.LiveFileName(&res), report.LiveMarkdown(&res, v, t, hide, nil))
+		return saveReport(report.LiveFileName(&res, hide), report.LiveMarkdown(&res, v, t, hide, nil))
 	}
 	return nil
 }

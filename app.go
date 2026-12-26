@@ -579,13 +579,13 @@ func (a *App) report(kind string, hide bool) (md, name string) {
 	case kind == "sites" && a.lastSites != nil:
 		return report.SitesMarkdown(a.lastSites, a.sitesVerdict, a.sitesVerdicts, tx, hide), report.SitesFileName(a.lastSites)
 	case kind == "app" && a.lastApp != nil:
-		return report.AppWithComparison(a.lastApp, a.appVerdict, tx, hide, a.prevApp), report.AppFileName(a.lastApp)
+		return report.AppWithComparison(a.lastApp, a.appVerdict, tx, hide, a.prevApp), report.AppFileName(a.lastApp, hide)
 	case kind == "load" && a.lastLoad != nil:
 		return report.LoadMarkdown(a.lastLoad, a.loadVerdict, tx, hide), report.LoadFileName(a.lastLoad)
 	case kind == "live" && a.lastLive != nil:
-		return report.LiveMarkdown(a.lastLive, a.liveVerdict, tx, hide, a.prevLive), report.LiveFileName(a.lastLive)
+		return report.LiveMarkdown(a.lastLive, a.liveVerdict, tx, hide, a.prevLive), report.LiveFileName(a.lastLive, hide)
 	case kind == "site" && a.last != nil:
-		return report.SiteMarkdown(a.last, a.verdict, tx, hide, a.prevSite, a.remote), report.FileName(a.last)
+		return report.SiteMarkdown(a.last, a.verdict, tx, hide, a.prevSite, a.remote), report.FileName(a.last, hide)
 	}
 	return "", ""
 }

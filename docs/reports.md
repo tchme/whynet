@@ -1,5 +1,13 @@
 # Saved reports and support requests
 
+## Privacy on export
+
+The window and CLI use the same privacy setting for a saved report and its suggested filename. Previously, a site, game server or app name could expose the target in the filename. A different capitalization of the computer name could also bypass masking in the text and embedded JSON.
+
+Masked exports use the check's recorded private values. Computer names match regardless of case, including `.local` and `.lan` addresses and the ASCII form of internationalized names. A matching label inside an unrelated public domain stays readable. Exporting with masking off (CLI `-save -no-hide`) keeps the original target. The CLI `-json` stream is raw diagnostic data. Neither the in-memory check nor existing files are rewritten.
+
+`TestMaskedLocalExportTarget` checks text, JSON keys and values, URL structure and archive reopening in both languages. `TestLocalTargetReportNames` covers the window's three target-based filename suggestions with masking on and off.
+
 ## Opening and comparing
 
 Open **Reports** and choose a local WhyNet Markdown file, or drop one or two `.md` files on the window. Drop onto a particular card to replace it. The HAR import dialog continues to accept browser records separately. Opening a report makes no network requests and leaves current measurements, history, repair plans and undo state intact. Closing the window discards both imported cards.
