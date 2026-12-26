@@ -12,8 +12,8 @@ import (
 )
 
 // AppFileName is a file name for the app check's report, safe on Windows.
-func AppFileName(res *probe.AppResult) string {
-	name := strings.NewReplacer(" ", "_", ":", "_", "/", "_", `\`, "_").Replace(res.Host)
+func AppFileName(res *probe.AppResult, hide bool) string {
+	name := strings.ReplaceAll(fileTarget(res.Host, res.Mask, hide), " ", "_")
 	return fmt.Sprintf("whynet-app-%s-%s.md", name, res.Started.Format("2006-01-02-150405"))
 }
 

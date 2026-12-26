@@ -204,7 +204,7 @@ func runApp(target string, dur time.Duration, withUDP, asJSON, save, hide bool, 
 		}
 	}
 	if save {
-		return saveReport(report.AppFileName(res), report.AppMarkdown(res, v, t, hide))
+		return saveReport(report.AppFileName(res, hide), report.AppMarkdown(res, v, t, hide))
 	}
 	return nil
 }
