@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"os"
@@ -57,14 +58,16 @@ func (a *App) ReadHARFile(path string) (HARInfo, error) {
 	if st.Size() > maxHAR {
 		return HARInfo{}, errors.New(tx.UI["own_big"])
 	}
-	b, err := io.ReadAll(io.LimitReader(f, maxHAR+1))
-	if err != nil {
+	// Reserve space for ReadFrom's final EOF check and the byte that detects an oversized file.
+	var data bytes.Buffer
+	data.Grow(int(st.Size()) + bytes.MinRead + 1)
+	if _, err := data.ReadFrom(io.LimitReader(f, maxHAR+1)); err != nil {
 		return HARInfo{}, errors.New(tx.UI["own_unreadable"])
 	}
-	if len(b) > maxHAR {
+	if data.Len() > maxHAR {
 		return HARInfo{}, errors.New(tx.UI["own_big"])
 	}
-	return a.readHAR(b)
+	return a.readHAR(data.Bytes())
 }
 
 // PickHAR asks for a record file.

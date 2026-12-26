@@ -6,6 +6,7 @@ Run `npm --prefix frontend ci`, `npm --prefix frontend run build`, `node --test 
 
 - [Development](docs/development.md) covers setup, checks, packaging and releases.
 - [Architecture](docs/architecture.md) maps the probes and application data flow.
+- [Implementation decisions](docs/decisions.md) records memory and timing measurements for HAR file imports.
 - [Diagnoses](docs/diagnoses.md) describes the rule set and reproductions.
 - [HTTP/3 transfers](docs/quic-transfer.md) covers comparisons, privacy and empty browser recordings.
 - [App domains](docs/app-domains.md) covers TLS names, DNS evidence and Spotify image checks.
