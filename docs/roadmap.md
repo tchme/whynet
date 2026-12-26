@@ -30,6 +30,15 @@ Subsequent work on the existing checks is documented separately.
 
 Stages 1.3.0 through 1.7.0 were development milestones. Version 2.0.0 is the first public release after 1.2.2.
 
+### 2.8.2 — Local technical build
+
+This unsigned build awaits Windows acceptance, including file selection and cancellation.
+
+- Large [HAR imports](decisions.md) allocate less memory. The address field follows the checked page after a successful import, and the summary and report use consistent timings.
+- Site checks distinguish direct HTTP 403 responses from browser refusals of pages or scripts. Missing page timings stay unknown. WhyNet verifies browser window ownership before reading titles or requesting closure.
+- [App reports](app-domains.md) distinguish unavailable name capture from an empty result.
+- New tests cover HAR privacy, partial site checks and saved monitoring reports across versions. A [fixture generator](../tools/harfixtures/README.md) creates synthetic HAR files.
+
 ### Site comparison
 
 After a site check, choose **Повторить и сравнить**. The app checks the previous input again in a fresh hidden browser. It never changes network settings, imports cookies or replays a HAR. The comparison shows the previous and current verdicts, the start times, DNS/TCP/TLS step durations, HTTP status, first content, page load event, image counts and completion time, failed and total requests, and confirmed stalls. Incomplete image loads are marked as such. A dash means no measurement. A missing load event means the check ended before the event. A difference in timings alone does not establish a cause.
