@@ -160,7 +160,7 @@ func GameLetter(t *locales.Texts, r *live.Result) *Letter {
 		var points []sample
 		for _, b := range r.Buckets {
 			n := -1
-			if s, ok := b.Links[x.ID]; ok && s.Max > 0 {
+			if s, ok := b.Links[x.ID]; ok && !s.NoReplies {
 				n = int(math.Ceil(s.Max))
 			}
 			points = append(points, sample{b.At, n})

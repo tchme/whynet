@@ -179,10 +179,11 @@ type Bucket struct {
 }
 
 type BucketStats struct {
-	Min    float64 `json:"min_ms"`
-	Median float64 `json:"median_ms"`
-	Max    float64 `json:"max_ms"`
-	Lost   int     `json:"lost"`
+	NoReplies bool    `json:"no_replies,omitempty"` // 0 ms is a valid reply on Windows
+	Min       float64 `json:"min_ms"`
+	Median    float64 `json:"median_ms"`
+	Max       float64 `json:"max_ms"`
+	Lost      int     `json:"lost"`
 }
 
 // Chart is the session thinned for drawing: at most maxPoints per link, the worst answer of each

@@ -143,7 +143,7 @@ func TestOwnStep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	br := BrowserResult{Status: "ok", Hosts: []*BrowserHost{{Host: "avatars.dzeninfra.ru", Requests: 5, Failed: 1}},
+	br := BrowserResult{Status: "ok", Hosts: []*BrowserHost{{Host: "avatars.dzeninfra.ru", Requests: 5, Failed: 1, loaded: 4}},
 		files: map[string]fileSeen{"https://privacy-cs.mail.ru/static/cmp.js": {ok: true, ms: 1100}}}
 	res := &Result{Host: "dzen.ru", Steps: []Step{{ID: "browser", Evidence: map[string]any{"browser": br}}}}
 	s := OwnStep(rec, res)
@@ -189,6 +189,7 @@ func TestOwnStep(t *testing.T) {
 func TestHARPage(t *testing.T) {
 	for _, tc := range []struct{ input, page string }{
 		{"ExAmple.ORG.", "https://example.org/"},
+		{"example.org/path?next=https://example.com/a", "https://example.org/path"},
 		{"https://example.org:443/Topic?mode=one#text", "https://example.org/Topic"},
 		{"https://example.org/Topic%2FNext", "https://example.org/Topic%2FNext"},
 		{"https://example.org/Topic/Next", "https://example.org/Topic/Next"},
@@ -213,6 +214,58 @@ func TestHARMultiplePages(t *testing.T) {
 	for _, ref := range []string{"", "c"} {
 		if _, err := ParseHAR([]byte(strings.Replace(data, `"pageref":"b"`, `"pageref":"`+ref+`"`, 1)), Markers{}); !errors.Is(err, ErrHARPages) {
 			t.Fatal(err)
+		}
+	}
+}
+
+func TestHARNeedsNetworkEvidence(t *testing.T) {
+	for _, e := range []map[string]any{
+		{"url": "data:image/png;base64,AAAA", "status": 200},
+		{"url": "https://cdn.example.com/image.png", "error": "net::ERR_ABORTED"},
+		{"url": "https://cdn.example.com/poll", "type": "fetch", "status": 0},
+		{},
+	} {
+		b := harText(t, false, e, e, e, e, e)
+		if rec, err := ParseHAR(b, Markers{}); !errors.Is(err, ErrFewRequests) {
+			t.Errorf("insufficient evidence %v: %+v, %v", e, rec, err)
+		}
+	}
+}
+
+func TestHARComparisonRequiresCompletedResponse(t *testing.T) {
+	const host = "cdn.example.com"
+	const raw = "https://" + host + "/image.jpg"
+	for _, tc := range []struct {
+		status     int
+		done, want bool
+	}{{404, true, false}, {200, false, false}, {200, true, true}, {304, true, true}} {
+		a := newAgg()
+		a.order = []string{"1"}
+		a.lastTs = 2
+		a.reqs["1"] = &cdpReq{host: host, url: raw, method: "GET", kind: "image", start: 1, end: 2, status: tc.status, responded: true, done: tc.done}
+		rec := &OwnRecord{Files: []*OwnFile{{Host: host, URL: raw}, {Host: host, URL: raw + ".other"}}}
+		OwnStep(rec, &Result{Steps: []Step{{Evidence: map[string]any{"browser": a.result()}}}})
+		for i, f := range rec.Files {
+			if w := f.Whynet; w == nil || w.File != (i == 0) || w.OK != tc.want {
+				t.Errorf("status %d, done %t, %s: %+v", tc.status, tc.done, f.URL, w)
+			}
+		}
+	}
+}
+
+func TestHARNoFileMatchAfterRemovingQuery(t *testing.T) {
+	const host, raw = "cdn.example.com", "https://cdn.example.com/file.png"
+	for _, pair := range [][2]string{{raw + "?item=1", raw}, {raw, raw + "?item=2"}} {
+		rec, err := ParseHAR(harText(t, false, padded(map[string]any{"url": pair[0], "type": "image", "status": 404})...), Markers{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := newAgg()
+		a.order = []string{"1"}
+		a.reqs["1"] = &cdpReq{url: pair[1], method: "GET", host: host, kind: "image", done: true, responded: true, status: 200}
+		OwnStep(rec, &Result{Steps: []Step{{Evidence: map[string]any{"browser": a.result()}}}})
+		if w := rec.Files[0].Whynet; w == nil || w.File || w.Loaded != 1 {
+			t.Errorf("expected server-only match for %v, got %+v", pair, w)
 		}
 	}
 }

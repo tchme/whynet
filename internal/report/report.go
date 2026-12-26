@@ -22,7 +22,7 @@ import (
 
 // Version is a variable so a test build can claim to be older and a CI build can carry its commit
 // (1.2.0-4ace281): -ldflags "-X whynet/internal/report.Version=0.1.0".
-var Version = "2.8.0"
+var Version = "2.8.1"
 
 func ruleLabel(t *locales.Texts, revision uint32) string {
 	if revision == 0 {
@@ -192,6 +192,8 @@ func SiteMarkdown(res *probe.Result, v rules.Verdict, t *locales.Texts, hide boo
 }
 
 var (
+	// Profile folders can differ from the login in case, length or spelling.
+	profilePath  = regexp.MustCompile(`(?i)([a-z]:[\\/]users[\\/])[^\\/\r\n:*?"<>|]+([\\/:"\r\n]|$)`)
 	urlAuthority = regexp.MustCompile(`^(?:[A-Za-z][A-Za-z0-9+.-]*:)?//`)
 	embeddedURL  = regexp.MustCompile(`(?i)(?:(?:https?|wss?):)?//[^\s"<>\x60]+`)
 	quotedURL    = regexp.MustCompile(`(?:(?:Location header|parse) )?"(?:[^"\\]|\\.)*"`)
@@ -220,6 +222,9 @@ func maskSiteURL(raw string, input bool) string {
 }
 
 func maskSiteText(text string) string {
+	if strings.Contains(text, ":") {
+		text = profilePath.ReplaceAllString(text, "$1[user-name]$2")
+	}
 	if strings.Contains(text, "@") {
 		text = proxyLogin.ReplaceAllString(text, "$1$2")
 	}
@@ -242,7 +247,8 @@ func finishReport(text string, r map[string]string, data map[string]any, hide bo
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
 	if hide {
-		private := map[string]string{}
+		// A login such as "user" must not rewrite a masked profile path a second time.
+		private := map[string]string{"[user-name]": "[user-name]"}
 		for _, mask := range masks {
 			maps.Copy(private, mask)
 		}

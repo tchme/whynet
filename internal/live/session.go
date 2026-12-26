@@ -338,7 +338,7 @@ func (s *Session) loop(ctx context.Context) {
 func (s *Session) ping(t int) {
 	s.mu.Lock()
 	for li := range s.samples {
-		s.samples[li] = append(s.samples[li], lostRTT)
+		s.samples[li] = append(s.samples[li], skipRTT)
 	}
 	targets := append([]netip.Addr(nil), s.pingTo...)
 	s.mu.Unlock()
@@ -348,12 +348,19 @@ func (s *Session) ping(t int) {
 			defer s.inflight.Done()
 			defer s.guard("ping")
 			r, ok, err := s.env.Echo(ip, 0, s.env.Timeout)
-			if err != nil || !ok || r.Kind != "reply" {
-				return // stays lost
-			}
 			s.mu.Lock()
-			s.samples[li][t] = int32(r.RTT.Microseconds())
-			s.mu.Unlock()
+			defer s.mu.Unlock()
+			if s.pingTo[li] != ip {
+				return // a late answer from the server after switching to its stand-in
+			}
+			switch {
+			case err != nil:
+				s.errs["ping"] = err.Error()
+			case !ok || r.Kind != "reply":
+				s.samples[li][t] = lostRTT
+			default:
+				s.samples[li][t] = int32(r.RTT.Microseconds())
+			}
 		}()
 	}
 }
@@ -465,12 +472,13 @@ func (s *Session) standIn(t int) {
 		return
 	}
 	s.mu.Lock()
-	answered := false
+	answered, missed := false, false
 	for _, v := range s.samples[si][:t] {
 		answered = answered || v >= 0
+		missed = missed || v == lostRTT
 	}
 	s.mu.Unlock()
-	if answered {
+	if answered || !missed {
 		return
 	}
 	alt := s.tracer.lastAnswering()

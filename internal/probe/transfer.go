@@ -27,8 +27,12 @@ type transferCheck struct {
 	sample             transferSample
 }
 
+func transferFailure(failure string) bool {
+	return strings.HasPrefix(failure, "net::ERR_QUIC_") || failure == "net::ERR_HTTP3_PROTOCOL_ERROR" || failure == "NS_ERROR_NET_HTTP3_PROTOCOL_ERROR"
+}
+
 func (c *transferCheck) observe(host, raw, ip, failure string, get bool) {
-	if !strings.HasPrefix(failure, "net::ERR_QUIC_") && failure != "net::ERR_HTTP3_PROTOCOL_ERROR" && failure != "NS_ERROR_NET_HTTP3_PROTOCOL_ERROR" {
+	if !transferFailure(failure) {
 		return
 	}
 	c.failures++

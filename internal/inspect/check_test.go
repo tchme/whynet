@@ -58,6 +58,9 @@ func TestToolOptions(t *testing.T) {
 			t.Errorf("accepted %q", s)
 		}
 	}
+	if ServerHost("example.org/login?next=https://example.com") != "example.org" {
+		t.Fatal("URL in query overrode the page host")
+	}
 	if ServerHost("https://Example.org/folder?private=123#frag") != "example.org" || ServerHost("[2001:4860:4860::8888]") != "2001:4860:4860::8888" {
 		t.Fatal("normalization")
 	}

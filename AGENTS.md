@@ -11,5 +11,7 @@ Run `npm --prefix frontend ci`, `npm --prefix frontend run build`, `node --test 
 - [App domains](docs/app-domains.md) covers TLS names, DNS evidence and Spotify image checks.
 - [Known bugs](docs/bugs.md) records symptoms, fixes and verification.
 - [Diagnostic bugs](docs/bugs-diagnostics.md) covers measurement pitfalls.
-- [2.6.1 corrections](docs/bugs-2.6.1.md) documents recent regressions.
+- [2.6.1 corrections](docs/bugs-2.6.1.md) documents the previous audit.
+- [2.8.1 corrections](docs/bugs-2.8.1.md) covers browser evidence, latency, proxy settings and report privacy.
+- [Roadmap](docs/roadmap.md) lists completed stages and outstanding operator work.
 - [Project guide](CLAUDE.md) lists the remaining topic guides.

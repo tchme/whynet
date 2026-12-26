@@ -94,6 +94,9 @@ func TestArchiveDeltasAndBadFiles(t *testing.T) {
 			t.Fatalf("expected rejection len=%d", len(bad))
 		}
 	}
+	if got := siteRepeat("example.com/return?next=https://example.org/", "example.com"); got != "https://example.com/return" {
+		t.Errorf("repeat without redirect parameters: %q", got)
+	}
 	for _, raw := range []string{"file:///path", "https://user:pass@example.com/", "https://other.com/", "javascript:window.close()", "https://example.com:123/"} {
 		if siteRepeat(raw, "example.com") != "" {
 			t.Fatal(raw)
@@ -124,5 +127,29 @@ func TestArchiveOldVerdictAndCanonicalSubject(t *testing.T) {
 	}
 	if page("https://bob:pass@example.com/").repeat != nil {
 		t.Fatal("accepted credentials")
+	}
+}
+
+func TestArchiveIssuesMatchMeasurements(t *testing.T) {
+	tx, err := locales.Load("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := &probe.AppResult{Result: probe.Result{Started: time.Now()}, Exe: "voice.exe"}
+	card := func(verdict string) *Archive {
+		a, err := ParseArchive([]byte(AppMarkdown(res, rules.Verdict{ID: verdict}, tx, true)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	before := card("app_ok")
+	healthy := card("app_udp_ok")
+	if v := ArchiveTable([2]*Archive{before, healthy}, tx); len(v.Added) != 0 {
+		t.Errorf("healthy UDP listed as a new problem: %v", v.Added)
+	}
+	res.Steps = []probe.Step{{ID: "check", Status: "error"}}
+	if v := ArchiveTable([2]*Archive{before, card("app_ok")}, tx); len(v.Added) != 1 || !strings.Contains(v.Added[0], tx.Tools["archive_error"]) {
+		t.Errorf("missing measurement failure: %v", v.Added)
 	}
 }

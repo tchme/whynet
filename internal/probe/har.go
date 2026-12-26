@@ -51,6 +51,8 @@ type OwnFile struct {
 	Error  string           `json:"error,omitempty"`  // the browser's error, or "HTTP 502"
 	Ad     bool             `json:"ad,omitempty"`
 	Whynet *OwnCompare      `json:"whynet,omitempty"` // nil: whynet's browser never touched this server
+
+	serverOnly bool // a redacted URL or a non-GET cannot identify the same file
 }
 
 // OwnCompare is whynet's own browser on the same file, or failing that, on the same server.
@@ -162,21 +164,21 @@ func ParseHAR(b []byte, m Markers) (*OwnRecord, error) {
 		return nil, ErrNotHAR
 	}
 	rec.Site, rec.PageURL = strings.ToLower(u.Hostname()), noQuery(page)
-	rec.Files = ownFiles(h.Log.Entries, m, &rec.transfer)
+	files, measured := ownFiles(h.Log.Entries, m, &rec.transfer)
+	if measured < minHARRequests {
+		return nil, ErrFewRequests
+	}
+	rec.Files = files
 	return rec, nil
 }
 
 // HARPage identifies a page without the query or fragment. The site probe checks HTTPS on port 443.
 func HARPage(input string) (string, error) {
-	s := strings.TrimSpace(input)
-	if !strings.Contains(s, "://") {
-		s = "https://" + s
-	}
-	u, err := url.Parse(s)
+	u, err := ParseAddress(input)
 	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Port() != "" && u.Port() != "443" {
 		return "", ErrBadInput
 	}
-	host, path, err := Target(s)
+	host, path, err := Target(input)
 	if err != nil {
 		return "", err
 	}
@@ -198,16 +200,17 @@ func SameSite(a, b string) bool {
 }
 
 // ownFiles keeps the requests worth showing: stopped by the browser, failed, unanswered, or late.
-func ownFiles(entries []harEntry, m Markers, transfer *transferCheck) []*OwnFile {
+func ownFiles(entries []harEntry, m Markers, transfer *transferCheck) ([]*OwnFile, int) {
 	type phase struct {
 		name string
 		ms   int64
 	}
 	slowNet := map[string]phase{} // a server's slowest DNS/connect/TLS: files queued behind it (HTTP/2) blame it
 	var out []*OwnFile
+	measured := 0
 	for _, e := range entries {
 		u, err := url.Parse(e.Request.URL)
-		if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
+		if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
 			continue
 		}
 		host := strings.ToLower(u.Hostname())
@@ -219,6 +222,7 @@ func ownFiles(entries []harEntry, m Markers, transfer *transferCheck) []*OwnFile
 		}
 		f := &OwnFile{URL: noQuery(e.Request.URL), Host: host, IP: strings.Trim(e.ServerIP, "[]"), Kind: harKind(e, u),
 			Ms: int64(max(e.Time, 0)), Ad: m.IsAd(host)}
+		f.serverOnly = f.URL != e.Request.URL || e.Request.Method != "GET"
 		switch err := e.Response.Error; {
 		case err == "net::ERR_BLOCKED_BY_CLIENT":
 			f.What, f.Error, f.Ms = "blocked", err, 0
@@ -236,7 +240,9 @@ func ownFiles(entries []harEntry, m Markers, transfer *transferCheck) []*OwnFile
 		case float64(f.Ms) >= lateAfter*1000 && slices.Contains(lateKinds, f.Kind) && f.Kind != "media":
 			f.What, f.Phases = "late", ph
 			f.Phase = mainPhase(ph)
-		default:
+		}
+		measured++
+		if f.What == "" {
 			continue
 		}
 		if !f.Ad {
@@ -267,7 +273,7 @@ func ownFiles(entries []harEntry, m Markers, transfer *transferCheck) []*OwnFile
 		}
 		return int(y.Ms - x.Ms)
 	})
-	return out
+	return out, measured
 }
 
 func (t harTimings) phases() map[string]int64 {
@@ -321,10 +327,10 @@ func OwnStep(rec *OwnRecord, res *Result) Step {
 			hosts[h.Host] = h
 		}
 		for _, f := range rec.Files {
-			if seen, ok := br.files[f.URL]; ok {
+			if seen, ok := br.files[f.URL]; ok && !f.serverOnly {
 				f.Whynet = &OwnCompare{File: true, OK: seen.ok, Ms: seen.ms}
 			} else if h := hosts[f.Host]; h != nil {
-				f.Whynet = &OwnCompare{OK: h.Requests > h.Failed, Loaded: h.Requests - h.Failed, Requests: h.Requests}
+				f.Whynet = &OwnCompare{OK: h.loaded > 0, Loaded: h.loaded, Requests: h.Requests}
 			}
 		}
 	}

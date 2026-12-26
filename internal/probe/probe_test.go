@@ -136,6 +136,7 @@ func TestHTTPKeepsPageAddressOnTLS(t *testing.T) {
 func TestTarget(t *testing.T) {
 	cases := []struct{ in, host, path string }{
 		{"youtube.com", "youtube.com", "/"},
+		{"example.org/login?next=https://example.com/a", "example.org", "/login?next=https://example.com/a"},
 		{"  HTTPS://YouTube.com./watch?v=1 ", "youtube.com", "/watch?v=1"},
 		{"http://example.com:80/a b", "example.com", "/a%20b"},
 		{"президент.рф", "xn--d1abbgf6aiiy.xn--p1ai", "/"},
@@ -155,7 +156,7 @@ func TestTarget(t *testing.T) {
 	if _, err := ResolveServer(context.Background(), "192.0.2.1:27015"); err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range []string{"", "   ", "hello", "http://", "a b.com"} {
+	for _, bad := range []string{"", "   ", "hello", "http://", "a b.com", "ftp://example.org/a", "file://example.org/a"} {
 		if _, _, err := Target(bad); !errors.Is(err, ErrBadInput) {
 			t.Errorf("Target(%q) err = %v, want ErrBadInput", bad, err)
 		}

@@ -466,7 +466,7 @@ func (c *checker) proxy(s *probe.Step) {
 		s.Evidence["error"] = err.Error()
 		s.Facts["health.proxy"], s.Facts["health.proxy_pac"] = "unknown", "unknown"
 	}
-	if on && server != "" {
+	if on {
 		s.Facts["health.proxy"] = proxyState(c.ctx, proxyAddrs(server))
 		s.Facts["health.proxy_server"] = server
 	}
@@ -491,27 +491,47 @@ func (c *checker) proxy(s *probe.Step) {
 	if c.ctx.Err() != nil {
 		s.Status = "error"
 		s.Evidence["error"] = c.ctx.Err().Error()
+	} else if s.Status == "ok" && (s.Facts["health.proxy"] == "unknown" || s.Facts["health.proxy_pac"] == "unknown" || s.Facts["health.winhttp"] == "unknown") {
+		s.Status = "warn"
 	}
 }
 
 // proxyAddrs reads a proxy setting ("host:port", "http=h:p;https=h:p", "socks=h:p", with or
-// without a scheme) into the addresses to try; port 80 when none is given.
+// without a scheme). Never pass credentials to the resolver or diagnose an unparsed list as dead.
 func proxyAddrs(setting string) []string {
 	var out []string
 	for _, part := range strings.FieldsFunc(setting, func(r rune) bool { return r == ';' || r == ' ' }) {
-		if _, v, ok := strings.Cut(part, "="); ok {
+		if key, v, ok := strings.Cut(part, "="); ok && !strings.ContainsAny(key, ":@") {
 			part = v
 		}
-		if _, v, ok := strings.Cut(part, "://"); ok {
+		port := "80"
+		if scheme, v, ok := strings.Cut(part, "://"); ok {
 			part = v
+			switch strings.ToLower(scheme) {
+			case "http":
+			case "https":
+				port = "443"
+			case "socks", "socks4", "socks5":
+				port = "1080"
+			default:
+				return nil
+			}
 		}
-		part = strings.TrimRight(part, "/")
-		if part == "" {
-			continue
+		part = strings.TrimRight(part[strings.LastIndexByte(part, '@')+1:], "/")
+		if net.ParseIP(part) == nil {
+			u, err := url.Parse("//" + part)
+			if err != nil || u.Hostname() == "" || u.Host != part || strings.HasSuffix(part, ":") {
+				return nil
+			}
+			if p := u.Port(); p != "" {
+				if n, err := strconv.ParseUint(p, 10, 16); err != nil || n == 0 {
+					return nil
+				}
+				port = p
+			}
+			part = u.Hostname()
 		}
-		if _, _, err := net.SplitHostPort(part); err != nil {
-			part = net.JoinHostPort(strings.Trim(part, "[]"), "80")
-		}
+		part = net.JoinHostPort(part, port)
 		if !slices.Contains(out, part) {
 			out = append(out, part)
 		}
@@ -544,23 +564,34 @@ func pacState(ctx context.Context, u string) string {
 	if ctx.Err() != nil {
 		return "unknown"
 	}
-	if strings.HasPrefix(strings.ToLower(u), "file:") {
-		pu, err := url.Parse(u)
-		if err != nil {
+	pu, err := url.Parse(u)
+	if err != nil {
+		return "unknown"
+	}
+	if pu.Scheme == "file" {
+		path := filepath.FromSlash(strings.TrimPrefix(pu.Path, "/"))
+		if pu.Host != "" || !filepath.IsAbs(path) || len(filepath.VolumeName(path)) != 2 {
+			return "unknown"
+		}
+		info, err := os.Stat(path)
+		if errors.Is(err, os.ErrNotExist) {
 			return "dead"
 		}
-		if _, err := os.Stat(filepath.FromSlash(strings.TrimPrefix(pu.Path, "/"))); err != nil {
-			return "dead"
+		if err != nil || !info.Mode().IsRegular() {
+			return "unknown"
 		}
 		return "ok"
+	}
+	if pu.Hostname() == "" || (pu.Scheme != "http" && pu.Scheme != "https") {
+		return "unknown"
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(requestCtx, "GET", u, nil)
 	if err != nil {
-		return "dead"
+		return "unknown"
 	}
-	resp, err := (&http.Client{Transport: &http.Transport{Proxy: nil}}).Do(req)
+	resp, err := (&http.Client{Transport: &http.Transport{DisableKeepAlives: true}}).Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "unknown"

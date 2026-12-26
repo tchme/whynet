@@ -36,7 +36,7 @@ func writeUDP(w func(string, ...any), t *locales.Texts, u probe.UDPRecording) {
 		if name == "" {
 			name = "—"
 		}
-		addr := fmt.Sprintf("%s:%d", s.IP, s.Port)
+		addr := probe.ServerAddr(s.IP, s.Port)
 		if s.FakeIP {
 			addr += "; " + a["fakeip"] + " " + orDash(s.RealIP)
 		}
@@ -119,7 +119,7 @@ func AppWithComparison(res *probe.AppResult, v rules.Verdict, t *locales.Texts, 
 			} else if s.Content {
 				name += " (" + a["content"] + ")"
 			}
-			addr := fmt.Sprintf("%s:%d", s.IP, s.Port)
+			addr := probe.ServerAddr(s.IP, s.Port)
 			if s.FakeIP {
 				addr += "; " + a["fakeip"] + " " + orDash(s.RealIP)
 			}

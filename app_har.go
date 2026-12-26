@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"io"
 	"os"
 	"slices"
 	"strconv"
@@ -25,7 +26,12 @@ type HARInfo struct {
 }
 
 // ReadHAR reads a record pasted into the window.
-func (a *App) ReadHAR(text string) (HARInfo, error) { return a.readHAR([]byte(text)) }
+func (a *App) ReadHAR(text string) (HARInfo, error) {
+	if len(text) > maxHAR {
+		return HARInfo{}, errors.New(a.texts().UI["own_big"])
+	}
+	return a.readHAR([]byte(text))
+}
 
 // PasteHAR reads a record from the clipboard.
 func (a *App) PasteHAR() (HARInfo, error) {
@@ -33,18 +39,30 @@ func (a *App) PasteHAR() (HARInfo, error) {
 	if err != nil {
 		return HARInfo{}, err
 	}
-	return a.readHAR([]byte(text))
+	return a.ReadHAR(text)
 }
 
 // ReadHARFile reads a record saved as a file, dropped on the window or picked.
 func (a *App) ReadHARFile(path string) (HARInfo, error) {
 	tx := a.texts()
-	if st, err := os.Stat(path); err == nil && st.Size() > maxHAR {
-		return HARInfo{}, errors.New(tx.UI["own_big"])
-	}
-	b, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return HARInfo{}, errors.New(tx.UI["own_unreadable"])
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() {
+		return HARInfo{}, errors.New(tx.UI["own_unreadable"])
+	}
+	if st.Size() > maxHAR {
+		return HARInfo{}, errors.New(tx.UI["own_big"])
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxHAR+1))
+	if err != nil {
+		return HARInfo{}, errors.New(tx.UI["own_unreadable"])
+	}
+	if len(b) > maxHAR {
+		return HARInfo{}, errors.New(tx.UI["own_big"])
 	}
 	return a.readHAR(b)
 }

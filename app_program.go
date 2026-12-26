@@ -401,7 +401,7 @@ func (a *App) appView(res *probe.AppResult, v rules.Verdict, previous *report.Ap
 func (a *App) udpView(s *probe.UDPServer) AppServerView {
 	tx := a.texts()
 	w, n := tx.App, func(i int) string { return strconv.Itoa(i) }
-	v := AppServerView{Proto: "UDP", Label: s.Label(), Addr: fmt.Sprintf("%s:%d", s.IP, s.Port), Owner: s.Owner, SeenTone: "ok",
+	v := AppServerView{Proto: "UDP", Label: s.Label(), Addr: probe.ServerAddr(s.IP, s.Port), Owner: s.Owner, SeenTone: "ok",
 		Seen: locales.Fill(w["udp_seen"], map[string]string{"sent": n(s.Sent), "recv": n(s.Recv)})}
 	switch {
 	case s.NoReply:
@@ -437,7 +437,7 @@ func (a *App) serverView(s *probe.AppServer) AppServerView {
 	tx := a.texts()
 	w := tx.App
 	n := func(i int) string { return strconv.Itoa(i) }
-	v := AppServerView{Proto: "TCP", Label: s.Label(), Addr: fmt.Sprintf("%s:%d", s.IP, s.Port), Ad: s.Ad, Content: s.Content, Conns: s.Conns,
+	v := AppServerView{Proto: "TCP", Label: s.Label(), Addr: probe.ServerAddr(s.IP, s.Port), Ad: s.Ad, Content: s.Content, Conns: s.Conns,
 		Owner: s.Owner, SeenTone: "ok", Seen: w["seen_ok"]}
 	if s.Name == "" && s.Result == "" {
 		v.Label = v.Addr

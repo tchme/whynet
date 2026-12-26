@@ -65,4 +65,39 @@ func TestCanceledPings(t *testing.T) {
 	}
 }
 
-func echoTest(netip.Addr, time.Duration) (time.Duration, bool) { return 0, false }
+func echoTest(netip.Addr, time.Duration) (time.Duration, bool, error) { return 0, false, nil }
+
+func TestUDPNeedsRealPingEvidence(t *testing.T) {
+	for _, fake := range []bool{false, true} {
+		env := (&lab{}).env(nil, nil, nil, nil)
+		var calls int
+		env.Echo = func(netip.Addr, time.Duration) (time.Duration, bool, error) {
+			calls++
+			if !fake && calls == 1 {
+				return 0, false, context.DeadlineExceeded
+			}
+			if !fake {
+				panic("ICMP unavailable")
+			}
+			return 0, true, nil
+		}
+		s := &probe.UDPServer{IP: "192.0.2.1", FakeIP: fake}
+		if fake {
+			s.IP = "198.18.1.1"
+		}
+		result := probe.CheckApp(t.Context(), env, "demo.exe", nil, probe.UDPRecording{State: "recorded", Servers: []*probe.UDPServer{s}}, time.Minute, nil, nil)
+		if fake && calls != 0 || s.Tries != 0 || s.Lost != 0 || result.Facts()["app.udp_main_ping"] != "" {
+			t.Errorf("fake=%t calls=%d, tries=%d lost=%d ping=%q", fake, calls, s.Tries, s.Lost, result.Facts()["app.udp_main_ping"])
+		}
+	}
+}
+
+func TestUDPTimeoutStillCounts(t *testing.T) {
+	env := (&lab{}).env(nil, nil, nil, nil)
+	env.Echo = echoTest
+	s := &probe.UDPServer{IP: "192.0.2.1"}
+	result := probe.CheckApp(t.Context(), env, "demo.exe", nil, probe.UDPRecording{State: "recorded", Servers: []*probe.UDPServer{s}}, time.Minute, nil, nil)
+	if s.Tries == 0 || s.Lost != s.Tries || result.Facts()["app.udp_main_ping"] != "silent" {
+		t.Errorf("genuine timeouts: %+v", s)
+	}
+}

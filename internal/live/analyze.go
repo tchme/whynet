@@ -14,7 +14,7 @@ const LagBefore = 10 * time.Second
 
 const (
 	lostRTT     = -1 // no answer within the timeout
-	skipRTT     = -2 // not measured (the server's ticks before its stand-in took over)
+	skipRTT     = -2 // not measured (e.g. a local echo error or a switch to a stand-in)
 	minSeconds  = 30
 	maxEpisodes = 200
 	maxPoints   = 900
@@ -185,7 +185,7 @@ func analyze(r recording) Result {
 			jitterLimit = 20 // a healthy local link answers in 1-3 ms
 		}
 		switch {
-		case s.Sent > 0 && len(all) == 0:
+		case len(all) == 0:
 			s.State = "silent"
 		case s.OwnPct >= 2, l.ID != Beyond && len(ownView) > 0 && s.OwnP95-s.OwnMed >= jitterLimit:
 			s.State = "unstable"
@@ -207,10 +207,14 @@ func analyze(r recording) Result {
 		state[s.ID] = s.State
 		f := "live." + s.ID
 		res.Facts[f+"_addr"] = s.Addr.String()
-		res.Facts[f+"_median_ms"] = FmtMs(s.Median)
-		res.Facts[f+"_p95_ms"] = FmtMs(s.P95)
-		res.Facts[f+"_loss_pct"] = fmtPct(s.LossPct)
-		res.Facts[f+"_own_pct"] = fmtPct(s.OwnPct)
+		if s.Sent > s.Lost {
+			res.Facts[f+"_median_ms"] = FmtMs(s.Median)
+			res.Facts[f+"_p95_ms"] = FmtMs(s.P95)
+		}
+		if s.Sent > 0 {
+			res.Facts[f+"_loss_pct"] = fmtPct(s.LossPct)
+			res.Facts[f+"_own_pct"] = fmtPct(s.OwnPct)
+		}
 		if s.ID == Router && s.Kind != "" {
 			res.Facts["live.router_kind"] = s.Kind
 		}
@@ -459,7 +463,7 @@ func buckets(r recording, n int, ft *frameTicks) []Bucket {
 			if len(ms) == 0 && lost == 0 {
 				continue
 			}
-			bs := BucketStats{Lost: lost, Median: median(ms)}
+			bs := BucketStats{Lost: lost, Median: median(ms), NoReplies: len(ms) == 0}
 			if len(ms) > 0 {
 				bs.Min, bs.Max = slices.Min(ms), slices.Max(ms)
 			}

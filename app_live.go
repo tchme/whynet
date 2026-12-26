@@ -241,6 +241,9 @@ func (a *App) liveView(res *live.Result, v rules.Verdict, prev *live.Result) *Li
 	for _, l := range res.Links {
 		lv := LiveLinkView{ID: l.ID, Name: report.LinkName(tx, l.Link), Addr: l.Addr.String(), State: l.State,
 			Median: l.Median, P95: l.P95, Worst: l.Worst, LossPct: l.LossPct, Own: l.Own, Events: l.Events}
+		if l.State == "silent" && l.Sent == 0 {
+			lv.State = "unmeasured"
+		}
 		if l.StandIn.IsValid() {
 			lv.StandIn = l.StandIn.String()
 		}

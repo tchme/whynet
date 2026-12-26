@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -328,6 +330,16 @@ func TestUnreadableHARFile(t *testing.T) {
 	if _, err := a.ReadHARFile(t.TempDir()); err == nil || err.Error() != a.t.UI["own_unreadable"] || err.Error() == "" {
 		t.Fatalf("a folder: %v", err)
 	}
+	path := filepath.Join(t.TempDir(), "oversized.har")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(path, maxHAR+1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ReadHARFile(path); err == nil || err.Error() != a.t.UI["own_big"] {
+		t.Fatalf("oversized file: %v", err)
+	}
 }
 
 // closingApp is an App whose window can be closed through shutdown, as Wails does.
@@ -425,5 +437,20 @@ func TestShutdownCancelsLateSession(t *testing.T) {
 	}
 	if a.running || a.session != nil {
 		t.Errorf("still busy: running %v, session %v", a.running, a.session)
+	}
+}
+
+func TestAppIPv6Display(t *testing.T) {
+	a, err := NewApp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const ip = "2001:db8::1"
+	tcp := a.serverView(&probe.AppServer{IP: ip, Port: 443})
+	udp := a.udpView(&probe.UDPServer{IP: ip, Port: 443})
+	for _, row := range []AppServerView{tcp, udp} {
+		if row.Addr != "[2001:db8::1]:443" || row.Label != row.Addr {
+			t.Errorf("%s address %q, label %q", row.Proto, row.Addr, row.Label)
+		}
 	}
 }

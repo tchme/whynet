@@ -283,7 +283,7 @@ func (a *Archive) card(t *locales.Texts) *ArchiveCard {
 		id := d.Verdict.ID
 		v.Verdict = title(diagnosis[id].Title, w["archive_legacy"])
 		switch id {
-		case "all_ok", "http_reached", "browser_ok", "unknown", "app_ok", "app_download_steady", "sites_ok", "series_ok", "load_close", "live_stable", "watch_quiet", "log_quiet":
+		case "all_ok", "http_reached", "browser_ok", "unknown", "app_ok", "app_udp_ok", "app_download_steady", "sites_ok", "series_ok", "load_close", "live_stable", "watch_quiet", "log_quiet":
 		default:
 			if diagnosis[id].Title != "" {
 				v.issue("verdict."+id, v.Verdict)
@@ -310,7 +310,7 @@ func (a *Archive) card(t *locales.Texts) *ArchiveCard {
 		if a.kind == "health" {
 			v.windowsMetrics(t, step)
 		}
-		if step.Status == "fail" || step.Status == "warn" {
+		if step.Status == "fail" || step.Status == "warn" || step.Status == "error" {
 			v.issue("step."+step.ID+"."+mark, name+" · "+w["archive_"+mark])
 		}
 		if code := step.Facts["http.status"]; step.ID == "http" && len(code) == 3 {

@@ -36,7 +36,7 @@ type BrowserResult struct {
 	Images       *ImageProgress      `json:"images,omitempty"`
 	Hosts        []*BrowserHost      `json:"hosts,omitempty"`
 	Slow         []*SlowFile         `json:"slow,omitempty"` // failed first, then the slowest
-	files        map[string]fileSeen // by address without the query: for comparing with the person's own browser
+	files        map[string]fileSeen // only unredacted GETs can match a file in a sanitized HAR
 }
 
 // ImageProgress is also used in repeat comparisons. Keep it numeric so
@@ -49,14 +49,14 @@ type ImageProgress struct {
 }
 
 type fileSeen struct {
-	ok       bool
-	ms       int64
-	complete bool // a successful retry makes a failed image a poor comparison sample
+	ok bool
+	ms int64
 }
 
 // SlowFile is one file of the page that came late, never came or failed: the thing to name, not just its server.
 type SlowFile struct {
 	staticGET  bool
+	recovered  bool
 	ImageGET   bool             `json:"-"`        // the browser made a GET suitable for a query-free image check
 	StartMs    int64            `json:"start_ms"` // from the first observed page request
 	URL        string           `json:"url"`      // without the query: signed links carry tokens
@@ -72,6 +72,7 @@ type SlowFile struct {
 
 // BrowserHost sums up the requests to one server.
 type BrowserHost struct {
+	loaded        int            // completed successfully, for comparison with the imported recording
 	Host          string         `json:"host"`
 	Requests      int            `json:"requests"`
 	Failed        int            `json:"failed"`
@@ -166,11 +167,11 @@ func (p *prober) browser(s *Step) {
 	for _, f := range r.Slow {
 		// A later successful retry supersedes a failure. A successful but
 		// slow request can supply its own timing evidence.
-		recovered := (f.Error != "" || f.Unfinished) && r.files[f.URL].complete
-		if !recovered {
-			transfer.observe(f.Host, f.URL, f.IP, f.Error, f.staticGET && len(hostsLines(p.hosts, f.Host)) == 0)
+		if f.recovered {
+			continue
 		}
-		if p.image == nil && !recovered && imageCandidate(f) && len(hostsLines(p.hosts, f.Host)) == 0 {
+		transfer.observe(f.Host, f.URL, f.IP, f.Error, f.staticGET && len(hostsLines(p.hosts, f.Host)) == 0)
+		if p.image == nil && imageCandidate(f) && len(hostsLines(p.hosts, f.Host)) == 0 {
 			p.image = f
 		}
 		if f.Host == p.host && f.Unfinished && f.Kind != "media" && (f.Error == "" || f.Error == hungError) {
@@ -182,7 +183,7 @@ func (p *prober) browser(s *Step) {
 	}
 	transfer.record(s)
 	compareTransfer(p.ctx, p.env, transfer.sample, s)
-	r.Slow = r.Slow[:min(len(r.Slow), maxSlow)]
+	r.Slow = slices.Clone(r.Slow[:min(len(r.Slow), maxSlow)])
 	p.browserHosts = r.Hosts
 	s.Facts["br.requests"] = strconv.Itoa(r.Requests)
 	if !r.Visible {
@@ -197,7 +198,7 @@ func (p *prober) browser(s *Step) {
 	// in a feed): the worst one is named. Other errors are the failures below.
 	var late []string
 	for _, f := range r.Slow {
-		if f.Error != "" && f.Error != hungError {
+		if f.recovered || f.Error != "" && f.Error != hungError {
 			continue
 		}
 		if slices.Contains(late, f.Host) {
@@ -564,6 +565,7 @@ func (a *cdpAgg) settled(quiet, sinceLoad time.Duration) bool {
 func (a *cdpAgg) result() BrowserResult {
 	res := BrowserResult{Status: "ok", files: map[string]fileSeen{}}
 	byHost := map[string]*BrowserHost{}
+	lastOK := map[[2]string]int{} // compare method and original URL only in memory
 	bigBytes, bigSecs := map[string]int64{}, map[string]float64{}
 	var first float64
 	for i, id := range a.order {
@@ -571,7 +573,7 @@ func (a *cdpAgg) result() BrowserResult {
 			first = start
 		}
 	}
-	for _, id := range a.order {
+	for i, id := range a.order {
 		r := a.reqs[id]
 		if !r.done && !r.responded && a.lastTs-r.start > hungAfter && slices.Contains(hangKinds, r.kind) {
 			r.failed, r.end = hungError, a.lastTs
@@ -602,12 +604,15 @@ func (a *cdpAgg) result() BrowserResult {
 				end = a.lastTs
 			}
 			key := noQuery(r.url)
-			seen := res.files[key]
-			if !seen.ok {
-				seen.ok, seen.ms = r.failed == "" && (r.done || r.responded), int64((end-r.start)*1000)
+			// A finished transfer may still be an HTTP error. Some logs omit the headers.
+			ok := r.done && r.failed == "" && (!r.responded || r.status >= 200 && r.status < 300 || r.status == 304)
+			if ok {
+				h.loaded++
+				lastOK[[2]string{r.method, r.url}] = i
 			}
-			seen.complete = seen.complete || r.done && r.failed == ""
-			res.files[key] = seen
+			if key == r.url && r.method == "GET" && !res.files[key].ok {
+				res.files[key] = fileSeen{ok: ok, ms: int64((end - r.start) * 1000)}
+			}
 		}
 		h.Bytes += r.bytes
 		if r.kind != "" && !slices.Contains(h.Types, r.kind) {
@@ -639,7 +644,7 @@ func (a *cdpAgg) result() BrowserResult {
 		}
 	}
 	slices.SortStableFunc(res.Hosts, func(x, y *BrowserHost) int { return y.Failed - x.Failed })
-	res.Slow = a.slow(first)
+	res.Slow = a.slow(first, lastOK)
 	return res
 }
 
@@ -648,7 +653,7 @@ var lateKinds = []string{"image", "script", "style", "font", "media"}
 
 // slow lists the files that failed, never answered or took lateAfter or longer, failed first.
 // Call it after result() has marked the hung requests.
-func (a *cdpAgg) slow(first float64) []*SlowFile {
+func (a *cdpAgg) slow(first float64, lastOK map[[2]string]int) []*SlowFile {
 	// HTTP/2 sends every file of a server over one connection: the files queued behind
 	// a connect that took seconds show the wait as "queue". Blame the server's slowest connect.
 	type phase struct {
@@ -665,7 +670,7 @@ func (a *cdpAgg) slow(first float64) []*SlowFile {
 		}
 	}
 	var out []*SlowFile
-	for _, id := range a.order {
+	for i, id := range a.order {
 		r := a.reqs[id]
 		kind := BrowserKinds([]string{r.kind})[0]
 		end := r.end
@@ -674,12 +679,14 @@ func (a *cdpAgg) slow(first float64) []*SlowFile {
 		}
 		secs := end - r.start
 		// Video streams for as long as it plays: its speed is judged elsewhere, only a failure counts.
-		if !slices.Contains(lateKinds, kind) || r.aborted || r.failed == "" && (kind == "media" || secs < lateAfter) {
+		static := slices.Contains(lateKinds, kind)
+		if r.aborted || !static && !transferFailure(r.failed) || r.failed == "" && (kind == "media" || secs < lateAfter) {
 			continue
 		}
 		f := &SlowFile{URL: noQuery(r.url), Host: r.host, IP: r.ip, Kind: kind, StartMs: int64((r.start - first) * 1000), Ms: max(0, int64(secs*1000)),
 			Unfinished: !r.done, Error: r.failed, Phases: r.phases(end)}
-		f.staticGET = r.method == "GET" && r.url == f.URL
+		f.recovered = (f.Error != "" || f.Unfinished) && lastOK[[2]string{r.method, r.url}] > i
+		f.staticGET = static && r.method == "GET" && r.url == f.URL
 		f.ImageGET = kind == "image" && r.imageGET(f.URL)
 		f.Phase = mainPhase(f.Phases)
 		switch {
@@ -699,7 +706,7 @@ func (a *cdpAgg) slow(first float64) []*SlowFile {
 		}
 		return int(y.Ms - x.Ms)
 	})
-	return out[:min(len(out), 3*maxSlow)] // room for the ads the step drops
+	return out // count failures and filter ads before limiting the display table
 }
 
 type cdpMsg struct {

@@ -18,7 +18,8 @@ export function appOptions(ap, exe) {
   const library = !!(!download && steam && ap.library);
   const game = !download && !library && steam && ap.gameEnabled;
   const watch = !download && !library && ap.watch;
-  return { ...(ap.names && !watch && !download ? {names:true} : {}), udp: !download && ap.udp && !watch, watch, compare: ap.compare, download, library, events: !!ap.events && !watch,
+  const names = ap.names && ap.phase !== 'done' && !watch && !download;
+  return { ...(names ? {names:true} : {}), udp: !download && ap.udp && !watch, watch, compare: ap.compare, download, library, events: !!ap.events && !watch,
     timeline: !!(game && gameID(ap) && ap.timeline && !watch),
     gameId: game ? gameID(ap) : '', online: !!(game && gameID(ap) && ap.online) };
 }

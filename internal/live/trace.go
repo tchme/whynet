@@ -37,8 +37,8 @@ func (tr *tracer) round(echo EchoFunc, timeout time.Duration) {
 	limit := tr.limit
 	tr.mu.Unlock()
 	type answer struct {
-		r  Reply
-		ok bool
+		r            Reply
+		ok, measured bool
 	}
 	got := make([]answer, limit+1)
 	var wg sync.WaitGroup
@@ -46,9 +46,9 @@ func (tr *tracer) round(echo EchoFunc, timeout time.Duration) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			defer func() { recover() }() // a failing probe is a lost one
+			defer func() { recover() }()
 			r, ok, err := echo(tr.target, ttl, timeout)
-			got[ttl] = answer{r, ok && err == nil}
+			got[ttl] = answer{r, ok && err == nil, err == nil}
 		}()
 	}
 	wg.Wait()
@@ -68,6 +68,9 @@ func (tr *tracer) round(echo EchoFunc, timeout time.Duration) {
 		tr.limit = dest
 	}
 	for ttl := 1; ttl <= last; ttl++ {
+		if !got[ttl].measured {
+			continue
+		}
 		h := &tr.hops[ttl-1]
 		h.sent++
 		if a := got[ttl]; a.ok {
@@ -83,6 +86,9 @@ func (tr *tracer) round(echo EchoFunc, timeout time.Duration) {
 		// The target never answered: stop two TTLs past the last node that did.
 		lastSeen := 0
 		for ttl := 1; ttl <= limit; ttl++ {
+			if !got[ttl].measured {
+				return // missing measurements cannot establish the trace limit
+			}
 			if got[ttl].ok {
 				lastSeen = ttl
 			}
@@ -136,7 +142,7 @@ func (tr *tracer) result(ctx context.Context, asn func(ctx context.Context, ip s
 	for ttl := 1; ttl <= tr.limit; ttl++ {
 		c := tr.hops[ttl-1]
 		if c.sent == 0 {
-			break
+			continue
 		}
 		h := Hop{TTL: ttl, Addr: "*", Sent: c.sent, Lost: c.sent - len(c.ms)}
 		if a := c.addr(); a.IsValid() {

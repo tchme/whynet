@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -348,10 +347,7 @@ func siteRepeat(raw, host string) string {
 	if raw == "" {
 		raw = host
 	}
-	if !strings.Contains(raw, "://") {
-		raw = "https://" + raw
-	}
-	u, err := url.Parse(raw)
+	u, err := probe.ParseAddress(raw)
 	if err != nil || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") || strings.Contains(raw, "\\") {
 		return ""
 	}

@@ -275,3 +275,53 @@ func TestReadCPU(t *testing.T) {
 		t.Error("the failed read is not kept")
 	}
 }
+
+func TestEchoErrorIsNotLoss(t *testing.T) {
+	env := testEnv(fakeNet{}, wifiAdapter, 5)
+	env.Echo = func(ip netip.Addr, ttl int, timeout time.Duration) (Reply, bool, error) {
+		if ttl == 2 || ttl == 0 && ip == Controls[CtlWorld] {
+			return Reply{}, false, errors.New("early return")
+		}
+		if ttl == 0 && ip == Controls[CtlRU] {
+			return Reply{}, false, nil // a real timeout
+		}
+		return fakeNet{}.echo(ip, ttl, timeout)
+	}
+	env.MaxTicks = 10
+	s, err := Start(t.Context(), env, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-s.Done()
+	res := s.Finish(t.Context())
+	if l := stats(res, CtlWorld); l.Sent != 0 || l.Lost != 0 || l.State == "stable" || res.Errors["ping"] == "" {
+		t.Errorf("failed measurement %+v, errors %v", l, res.Errors)
+	}
+	if l := stats(res, CtlRU); l.Sent != 10 || l.Lost != 10 {
+		t.Errorf("timeouts %+v", l)
+	}
+	if _, ok := res.Buckets[0].Links[CtlWorld]; ok || !res.Buckets[0].Links[CtlRU].NoReplies || res.Buckets[0].Links[Router].NoReplies {
+		t.Errorf("missing, timed out and measured links confused: %+v", res.Buckets)
+	}
+	if len(res.Trace) < 2 || res.Trace[1].TTL != 3 {
+		t.Errorf("trace with a failed second hop %+v", res.Trace)
+	}
+}
+
+func TestStandInIgnoresLateReply(t *testing.T) {
+	wait := make(chan struct{})
+	s := Session{pingTo: []netip.Addr{ipServer}, samples: make([][]int32, 1)}
+	s.env.Echo = func(ip netip.Addr, ttl int, timeout time.Duration) (Reply, bool, error) {
+		<-wait
+		return fakeNet{}.echo(ip, ttl, timeout)
+	}
+	s.ping(0)
+	s.mu.Lock()
+	s.pingTo[0], s.samples[0][0] = ipCore, skipRTT
+	s.mu.Unlock()
+	close(wait)
+	s.inflight.Wait()
+	if s.samples[0][0] != skipRTT {
+		t.Error("old server reply counted against its stand-in")
+	}
+}

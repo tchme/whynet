@@ -22,6 +22,12 @@ Order of work agreed on 2026-12-16. The app stays on Go + Wails: a Rust rewrite 
 | 16 | 2.6.0 — Connectivity during the Windows check | [Eight parallel measurements](windows-measurements.md), one combined result, optional per-app traffic and comparable saved reports. |
 | 17 | 2.6.1 — Diagnostic reliability | [Fifteen audit corrections](bugs-2.6.1.md) covering DNS repairs, masked reports, network sampling and CLI mode selection. |
 
+Subsequent work on the existing checks is documented separately.
+
+- 2.7.0 added [HTTP/3 transfer comparisons and empty browser recording detection](quic-transfer.md).
+- 2.8.0 added [app domains and Spotify cover checks](app-domains.md).
+- The [2.8.1 audit](bugs-2.8.1.md) covers measurement errors, report privacy and repeat checks.
+
 Stages 1.3.0 through 1.7.0 were development milestones. Version 2.0.0 is the first public release after 1.2.2.
 
 ### Site comparison

@@ -2,6 +2,7 @@ package probe
 
 import (
 	"crypto/tls"
+	"net"
 	"net/netip"
 	"slices"
 	"sort"
@@ -294,12 +295,17 @@ func (s *AppServer) Blocked() bool {
 	return s.Result == "sni" || s.Result == "closed" || s.Result == "ip" || s.Result == "open" && s.Troubled()
 }
 
+// ServerAddr formats a TCP or UDP endpoint, including brackets around IPv6.
+func ServerAddr(ip string, port uint16) string {
+	return net.JoinHostPort(ip, strconv.Itoa(int(port)))
+}
+
 // Label is how texts name the server: its name, or its address and port.
 func (s *AppServer) Label() string {
 	if s.Name != "" {
 		return s.Name
 	}
-	return netip.AddrPortFrom(netip.MustParseAddr(s.IP), s.Port).String()
+	return ServerAddr(s.IP, s.Port)
 }
 
 // conn is one connection being followed across reads of the table.

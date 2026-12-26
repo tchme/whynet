@@ -69,7 +69,7 @@ func (s *UDPServer) Label() string {
 	if s.Name != "" {
 		return s.Name
 	}
-	return netip.AddrPortFrom(netip.MustParseAddr(s.IP), s.Port).String()
+	return ServerAddr(s.IP, s.Port)
 }
 
 // UDPRecording is the UDP side of an app check.
@@ -268,14 +268,18 @@ func (p *prober) checkUDP(s *Step, u UDPRecording, cache map[string]string) {
 				srv.ASN, srv.Owner = p.env.ASN(p.ctx, ip)
 			}
 			ipAddr, err := netip.ParseAddr(srv.IP)
-			if p.env.Echo != nil && err == nil && ipAddr.Is4() {
+			if p.env.Echo != nil && !srv.FakeIP && err == nil && ipAddr.Is4() {
 				var rtts []float64
 				for range pingTries {
 					if p.ctx.Err() != nil {
 						break
 					}
+					d, ok, err := p.env.Echo(ipAddr, time.Second)
+					if err != nil {
+						continue
+					}
 					srv.Tries++
-					if d, ok := p.env.Echo(ipAddr, time.Second); ok {
+					if ok {
 						rtts = append(rtts, float64(d.Milliseconds()))
 					} else {
 						srv.Lost++

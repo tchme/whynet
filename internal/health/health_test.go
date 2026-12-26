@@ -477,7 +477,13 @@ func TestProxyAddrs(t *testing.T) {
 		"http=127.0.0.1:8080;https=127.0.0.1:8080": {"127.0.0.1:8080"},
 		"socks=10.0.0.1:1080":                      {"10.0.0.1:1080"},
 		"http://proxy.lan":                         {"proxy.lan:80"},
-		"":                                         nil,
+		"http=alice:p=ss@proxy.test:8080;https=https://bob:p@ss@[::1]:8443": {"proxy.test:8080", "[::1]:8443"},
+		"alice:p=ss@127.0.0.1:8080":                                         {"127.0.0.1:8080"},
+		"alice:pass@":                                                       nil,
+		"bad:99999":                                                         nil,
+		"127.0.0.1:abcd":                                                    nil,
+		"::1":                                                               {"[::1]:80"},
+		"":                                                                  nil,
 	} {
 		if got := proxyAddrs(in); !slices.Equal(got, want) {
 			t.Errorf("proxyAddrs(%q) = %v, want %v", in, got, want)
@@ -578,6 +584,43 @@ func TestValidate(t *testing.T) {
 	} {
 		if err := Validate(a, own); err == nil {
 			t.Errorf("%+v must be refused", a)
+		}
+	}
+}
+
+func TestWorkingProxyWithLogin(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	for _, prefix := range []string{"alice:pass@", "http=http://alice:pass@", "https=alice:p@ss@"} {
+		addr := proxyAddrs(prefix + ln.Addr().String())
+		if len(addr) != 1 || addr[0] != ln.Addr().String() {
+			t.Errorf("wrong endpoint %v", addr)
+			continue
+		}
+		if got := proxyState(t.Context(), addr); got != "ok" {
+			t.Errorf("listening proxy reported %q", got)
+		}
+	}
+}
+
+func TestPACNeedsLocalEvidence(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "local.pac")
+	fileURL := "file:///" + filepath.ToSlash(path)
+	if pacState(t.Context(), fileURL) != "dead" {
+		t.Fatal("missing local file")
+	}
+	if err := os.WriteFile(path, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if pacState(t.Context(), fileURL) != "ok" {
+		t.Fatal("existing local file")
+	}
+	for _, raw := range []string{"file://files.invalid/no-fixture.pac", "file:relative.pac", "file:///bad%xx", "invalid://proxy.invalid/setting"} {
+		if got := pacState(t.Context(), raw); got != "unknown" {
+			t.Errorf("%s became %s", raw, got)
 		}
 	}
 }

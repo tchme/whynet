@@ -132,3 +132,21 @@ func TestMaskedArchivePreservesSchema(t *testing.T) {
 		}
 	}
 }
+
+func TestMaskedWindowsProfilePaths(t *testing.T) {
+	tx, _ := locales.Load("en")
+	res := &probe.Result{Started: time.Now(), Host: "example.com", Input: "example.com", Mask: map[string]string{"user": "[user-name]"}, Steps: []probe.Step{{ID: "local", Status: "ok", Evidence: map[string]any{
+		"error": `open C:\Users\ALICE\AppData\Local\file: denied`,
+		"pac":   "file:///C:/Users/ab/proxy.pac",
+		"home":  `D:\Users\Test User`,
+		"file":  `C:\Users\user\AppData`,
+	}}}}
+	v := rules.Verdict{ID: "all_ok"}
+	md := Markdown(res, v, tx, true)
+	if strings.Contains(md, "ALICE") || strings.Contains(md, "/ab/") || strings.Contains(md, "Test User") || strings.Contains(md, "[[user-name]") || !strings.Contains(md, "[user-name]") {
+		t.Fatal("exposed Windows profile directory")
+	}
+	if raw := Markdown(res, v, tx, false); !strings.Contains(raw, "ALICE") || !strings.Contains(raw, "/ab/") {
+		t.Fatal("modified original evidence")
+	}
+}

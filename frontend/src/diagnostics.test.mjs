@@ -9,6 +9,8 @@ test('extended domain recording is opt-in and limited to normal recordings', () 
   const options = x => appOptions(x, 'Spotify.exe').names;
   assert.equal(options({}), undefined);
   assert.equal(options({names:true}), true);
+  assert.equal(options({names:true,phase:'idle'}), true);
+  assert.equal(options({names:true,phase:'done'}), undefined); // the result screen has no capture checkbox
   assert.equal(options({names:true,watch:true}), undefined);
   assert.equal(options({names:true,download:true}), undefined);
 });

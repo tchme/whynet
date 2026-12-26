@@ -169,7 +169,7 @@ type Env struct {
 	ASN func(ctx context.Context, ip string) (asn, name string)
 	// Echo is one ICMP ping (the app check's UDP servers); nil skips it. The caller sets it
 	// (package live has the ICMP code and imports this package).
-	Echo func(ip netip.Addr, timeout time.Duration) (time.Duration, bool)
+	Echo func(ip netip.Addr, timeout time.Duration) (time.Duration, bool, error)
 }
 
 // DefaultEnv is the real network of this computer.
@@ -203,13 +203,18 @@ func Target(input string) (host, path string, err error) {
 	return parseTarget(input, true)
 }
 
-func parseTarget(input string, site bool) (host, path string, err error) {
+// ParseAddress defaults a bare host to HTTPS even when a path or query contains another URL.
+func ParseAddress(input string) (*url.URL, error) {
 	s := strings.TrimSpace(input)
-	if !strings.Contains(s, "://") {
+	if prefix, _, ok := strings.Cut(s, "://"); !ok || strings.ContainsAny(prefix, "/?#") {
 		s = "https://" + s
 	}
-	u, err := url.Parse(s)
-	if err != nil || u.Hostname() == "" || strings.ContainsAny(u.Hostname(), " \t") {
+	return url.Parse(s)
+}
+
+func parseTarget(input string, site bool) (host, path string, err error) {
+	u, err := ParseAddress(input)
+	if err != nil || u.Hostname() == "" || strings.ContainsAny(u.Hostname(), " \t") || site && u.Scheme != "https" && u.Scheme != "http" {
 		return "", "", ErrBadInput
 	}
 	if port := u.Port(); site && port != "" && port != "443" && !(u.Scheme == "http" && port == "80") {

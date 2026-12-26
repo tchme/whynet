@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"time"
@@ -236,13 +237,17 @@ loop:
 			for id, ip := range targets {
 				ping := p.Pings[id]
 				index := len(ping.Samples)
-				ping.Samples = append(ping.Samples, -1)
+				ping.Samples = append(ping.Samples, skipRTT)
 				inflight++
 				go func() {
-					a := pingAnswer{id, index, -1}
+					a := pingAnswer{id, index, skipRTT}
 					defer func() { recover(); answers <- a }()
 					reply, ok, err := l.env.Echo(ip, 0, timeout)
-					if err == nil && ok && reply.Kind == "reply" {
+					if err != nil {
+						return
+					}
+					a.ms = lostRTT
+					if ok && reply.Kind == "reply" {
 						a.ms = roundLoad(reply.RTT)
 					}
 				}()
@@ -281,6 +286,7 @@ loop:
 		}
 	}
 	for _, ping := range p.Pings {
+		ping.Samples = slices.DeleteFunc(ping.Samples, func(v float64) bool { return v == skipRTT })
 		ping.summarize()
 	}
 	return p

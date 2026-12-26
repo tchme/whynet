@@ -91,3 +91,19 @@ func TestExtraTablesAndReportMasking(t *testing.T) {
 		}
 	}
 }
+
+func TestSupportLetterZeroPing(t *testing.T) {
+	tx, _ := locales.Load("en")
+	game := &live.Result{Started: time.Now(), Seconds: 15,
+		Links: []live.LinkStats{{Link: live.Link{ID: live.Router}, Sent: 3, Lost: 2}},
+		Buckets: []live.Bucket{
+			{Links: map[string]live.BucketStats{live.Router: {Max: 0, Lost: 1}}},
+			{Links: map[string]live.BucketStats{live.Router: {NoReplies: true, Lost: 1}}},
+			{},
+		},
+	}
+	g := GameLetter(tx, game)
+	if len(g.Charts) != 1 || g.Charts[0].Samples[0].Value != 0 || g.Charts[0].Samples[1].Value != -1 || g.Charts[0].Samples[2].Value != -1 {
+		t.Errorf("a measured zero must differ from a missing interval: %+v", g.Charts)
+	}
+}

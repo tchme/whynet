@@ -139,3 +139,17 @@ func TestLivePrivateInputAndEscapedSSID(t *testing.T) {
 		t.Fatal("raw input was changed")
 	}
 }
+
+func TestLiveMissingAndSilent(t *testing.T) {
+	tx, err := locales.Load("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := liveResult(time.Now())
+	res.Links[2].State = "silent"
+	res.Links[3].State, res.Links[3].Sent, res.Links[3].Lost, res.Links[3].LossPct = "silent", 10, 10, 100
+	md := LiveMarkdown(res, rules.Verdict{}, tx, true, nil)
+	if !strings.Contains(md, tx.Live["unmeasured"]+" | — | — | — | — | — |") || !strings.Contains(md, "silent | — | — | — | 100.0 % |") {
+		t.Error("missing probes must be distinct from actual timeouts")
+	}
+}

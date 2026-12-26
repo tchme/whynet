@@ -126,3 +126,26 @@ func TestLoadFailure(t *testing.T) {
 		t.Fatal("failed run inferred a working network")
 	}
 }
+
+func TestLoadSkipsFailedMeasurements(t *testing.T) {
+	l := loadTest{interval: 3 * time.Millisecond, idle: 70 * time.Millisecond}
+	l.env.Echo = func(ip netip.Addr, _ int, _ time.Duration) (Reply, bool, error) {
+		switch ip {
+		case ipISP:
+			panic("ICMP unavailable")
+		case ipCore:
+			return Reply{}, false, context.Canceled
+		default:
+			return Reply{}, false, nil
+		}
+	}
+	p := l.phase(t.Context(), "idle", map[string]netip.Addr{Router: ipRouter, CtlWorld: ipCore, CtlRU: ipISP}, 0)
+	if ping := p.Pings[Router]; ping.Lost == 0 || ping.Lost != len(ping.Samples) {
+		t.Errorf("actual timeouts %+v", ping)
+	}
+	for _, id := range []string{CtlWorld, CtlRU} {
+		if ping := p.Pings[id]; ping.Lost != 0 || len(ping.Samples) != 0 || ping.Enough() {
+			t.Errorf("%s failed measurements counted as loss %+v", id, ping)
+		}
+	}
+}

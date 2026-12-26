@@ -39,7 +39,7 @@ func AppDomains(t *locales.Texts, r *probe.AppResult) []*AppTable {
 	if r.Capture != "" {
 		v := &AppTable{Title: a["capture_names"], Note: a["capture_"+r.Capture], Columns: []string{a["col_server"], a["col_addr"], a["domain_source"]}}
 		for _, s := range r.Servers {
-			addr := fmt.Sprintf("%s:%d", s.IP, s.Port)
+			addr := probe.ServerAddr(s.IP, s.Port)
 			for _, n := range s.SNINames {
 				v.Rows = append(v.Rows, []string{n, addr, a["name_sni"]})
 			}

@@ -54,10 +54,10 @@ type icmpEchoReply struct {
 	Options       ipOptionInformation
 }
 
-// Ping is one echo to ip: its round trip, or false when nothing came back.
-func Ping(ip netip.Addr, timeout time.Duration) (time.Duration, bool) {
+// Ping distinguishes a missing reply from an unavailable measurement.
+func Ping(ip netip.Addr, timeout time.Duration) (time.Duration, bool, error) {
 	r, ok, err := systemEcho(ip, 0, timeout)
-	return r.RTT, err == nil && ok && r.Kind == "reply"
+	return r.RTT, ok && r.Kind == "reply", err
 }
 
 // systemEcho sends one ICMP echo request to ip with the given TTL (0: the system default) and

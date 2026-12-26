@@ -692,11 +692,11 @@ function updateLiveRec() {
 function liveDoneChainHTML(v) {
   const L = state.L;
   return v.links.map(l => {
-    const bad = l.state === 'unstable', silent = l.state === 'silent';
-    const sub = l.stand_in ? fill(L.stand_in, { addr: l.stand_in }) : silent ? L.silent : '';
+    const bad = l.state === 'unstable', missing = l.state === 'unmeasured', silent = missing || l.state === 'silent';
+    const sub = missing ? L.unmeasured : l.stand_in ? fill(L.stand_in, { addr: l.stand_in }) : silent ? L.silent : '';
     return `<li class="${bad ? 'bad' : silent ? 'warn' : ''}"><span class="ico ${bad ? 'fail' : silent ? 'warn' : 'ok'}">${bad ? '!' : silent ? '—' : '✓'}</span>
       <span class="what">${esc(l.name)}<small>${esc(l.addr)}</small></span>
-      <span class="num">${silent ? '' : `${esc(L.usual)} <b>${ms(l.median)}</b><br>${esc(L.up_to)} <b>${ms(l.worst)}</b><br>`}${esc(fill(L.own, { n: l.own }))}</span>
+      <span class="num">${silent ? '' : `${esc(L.usual)} <b>${ms(l.median)}</b><br>${esc(L.up_to)} <b>${ms(l.worst)}</b><br>`}${missing ? '—' : esc(fill(L.own, { n: l.own }))}</span>
       ${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</li>`;
   }).join('') + (v.frames ? framesDoneRow(v.frames) : '');
 }
@@ -742,10 +742,11 @@ function liveDetailsHTML(v) {
   const links = `<div class="table-wrap"><table class="hosts"><thead><tr><th>${esc(L.col_link)}</th><th>${esc(L.col_addr)}</th>
       <th class="num">${esc(L.col_usual)}</th><th class="num">${esc(L.col_p95)}</th><th class="num">${esc(L.col_worst)}</th>
       <th class="num">${esc(L.col_loss)}</th><th class="num">${esc(L.col_own)}</th></tr></thead><tbody>
-      ${v.links.map(l => { const bad = l.state === 'unstable'; return `<tr><td><span class="dot ${bad ? 'bad' : l.state === 'silent' ? 'warn' : 'ok'}"></span>${esc(l.name)}</td>
-        <td class="host">${esc(l.addr)}${l.stand_in ? ` → ${esc(l.stand_in)}` : ''}</td><td class="num">${ms(l.median)}</td>
-        <td class="num ${bad ? 'bad' : ''}">${ms(l.p95)}</td><td class="num ${bad ? 'bad' : ''}">${ms(l.worst)}</td>
-        <td class="num">${num(l.loss_pct)} %</td><td class="num ${bad ? 'bad' : ''}">${l.own}</td></tr>`; }).join('')}</tbody></table></div>`;
+      ${v.links.map(l => { const bad = l.state === 'unstable', missing = l.state === 'unmeasured', silent = missing || l.state === 'silent';
+        return `<tr><td><span class="dot ${bad ? 'bad' : silent ? 'warn' : 'ok'}"></span>${esc(l.name)}</td>
+        <td class="host">${esc(l.addr)}${l.stand_in ? ` → ${esc(l.stand_in)}` : ''}</td><td class="num">${silent ? '—' : ms(l.median)}</td>
+        <td class="num ${bad ? 'bad' : ''}">${silent ? '—' : ms(l.p95)}</td><td class="num ${bad ? 'bad' : ''}">${silent ? '—' : ms(l.worst)}</td>
+        <td class="num">${missing ? '—' : num(l.loss_pct) + ' %'}</td><td class="num ${bad ? 'bad' : ''}">${missing ? '—' : l.own}</td></tr>`; }).join('')}</tbody></table></div>`;
   const trace = v.trace?.length ? `<div class="details-title">${esc(v.trace_title)}</div>
     <div class="table-wrap"><table class="hosts"><thead><tr><th class="num">${esc(L.col_ttl)}</th><th>${esc(L.col_node)}</th><th>${esc(L.col_network)}</th>
       <th class="num">${esc(L.col_loss)}</th><th class="num">${esc(L.col_trace_ms)}</th><th>${esc(L.col_note)}</th></tr></thead><tbody>
@@ -1680,7 +1681,7 @@ function prepareRepeat(r) {
       break;
     case 'health':setMode('health');break;
     case 'app':
-      Object.assign(state.app,{phase:'idle',error:'',compare:false,watch:r.watch,udp:false,online:false,
+      Object.assign(state.app,{phase:'idle',error:'',compare:false,watch:r.watch,udp:false,names:false,online:false,
         gameEnabled:false,game:null,gameQuery:'',timeline:false,library:r.library,events:r.events,download:false,selected:r.target});
       typed.app=r.target;
       setMode('app');

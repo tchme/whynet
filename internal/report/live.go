@@ -261,10 +261,13 @@ func LiveMarkdown(res *live.Result, v rules.Verdict, t *locales.Texts, hide bool
 		for _, bk := range res.Buckets {
 			w("| %s |", bk.At.Format("15:04:05"))
 			for _, l := range res.Links {
-				if s, ok := bk.Links[l.ID]; ok {
-					w(" %s / %s / %s · %d |", live.FmtMs(s.Min), live.FmtMs(s.Median), live.FmtMs(s.Max), s.Lost)
-				} else {
+				switch s, ok := bk.Links[l.ID]; {
+				case !ok:
 					w(" — |")
+				case s.NoReplies:
+					w(" — · %d |", s.Lost)
+				default:
+					w(" %s / %s / %s · %d |", live.FmtMs(s.Min), live.FmtMs(s.Median), live.FmtMs(s.Max), s.Lost)
 				}
 			}
 			if res.CPU != nil {
@@ -339,6 +342,14 @@ func writeLinks(w func(string, ...any), t *locales.Texts, res *live.Result) {
 		addr := l.Addr.String()
 		if l.StandIn.IsValid() {
 			addr += " → " + l.StandIn.String()
+		}
+		if l.State == "silent" {
+			if l.Sent == 0 {
+				w("| %s | %s | %s | — | — | — | — | — |\n", LinkName(t, l.Link), addr, L["unmeasured"])
+			} else {
+				w("| %s | %s | silent | — | — | — | %.1f %% | — |\n", LinkName(t, l.Link), addr, l.LossPct)
+			}
+			continue
 		}
 		w("| %s | %s | %s | %s ms | %s ms | %s ms | %.1f %% | %d (%.1f %%) |\n", LinkName(t, l.Link), addr, l.State,
 			live.FmtMs(l.Median), live.FmtMs(l.P95), live.FmtMs(l.Worst), l.LossPct, l.Own, l.OwnPct)
