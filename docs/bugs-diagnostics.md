@@ -133,6 +133,15 @@
 - **Fix:** Include the consent and advertising domains in the supplemental list.
 - **Verified:** `TestAdList` and the consent timing case in `TestContentLab`. A live repeat got an HTTP 403 challenge, so the ordinary page was only verified in the lab.
 
+## Undo gave no warning when a setting could not be read
+
+After a completed fix, an access error or a missing adapter disabled undo without explaining why.
+`inspectUndo` suppressed every error for completed changes. It now skips only confirmed outside
+changes (`errOverwritten`) and reports the reverse action and read error for the affected setting.
+`TestInspectUndoReportsUnreadableSettingAndAllowsRetry` verifies that the journal bytes and version
+survive both errors and that undo becomes available when access returns.
+`TestInspectUndoReadErrorBlocksOnlyTheSameSetting` checks that independent changes remain available.
+
 ## Windows changes and consent
 
 An older window could undo a newer change because it rebuilt the batch after confirmation.
