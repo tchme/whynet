@@ -8,6 +8,16 @@ Open Site, check the page in a separate window and scroll to the affected conten
 
 The browser and HAR steps count explicit QUIC errors outside known ad hosts. A single error is evidence about that request. Several failures may share one connection. The `quic_transfer` rule reports host names, request count and the number of repeated retransmission timeouts. Neither a 498 response nor a slow request alone triggers it. The cause may be anywhere on the path.
 
+## Site identity over HTTP/3
+
+Different DNS answers and a TCP reset on the system address could trigger `dns_spoofed` even when QUIC verified the site there. The rule checked only the two TCP handshakes. It now excludes `quic.status=ok`, allowing `tcp_cut_h3_ok` to explain the difference between the two protocols. A local hosts entry retains its own priority.
+
+The site probe accepts a successful HTTP/3 handshake only for the selected IP, port 443 and the requested name. Missing or conflicting target evidence leaves the raw handshake in the report with `target_mismatch=true` and sets `quic.status=error`. An open UDP port alone cannot verify the site.
+
+`TestVerifiedQUICContradictsDNSSpoof` compares a verified handshake, a foreign certificate and a reply for the alternative address on loopback. It checks all matching rules. `TestQUICVerifiedTarget` covers missing metadata, IP spelling, host names and ports.
+
+The default build uses the embedded rules. On builds with a [rules publisher](rule-updates.md), an active pack can still carry the previous condition. Publishers should include the updated `dns_spoofed` condition when preparing a pack for this version.
+
 ## Active comparison
 
 `internal/probe/transfer.go` selects at most one eligible HTTPS GET per step. Only static image, script, font or stylesheet paths on port 443 qualify. The test skips query strings, user information and non-public destinations. It sends fresh requests without original headers, cookies or redirects. Only import recordings from trusted sources. A path can itself contain private information.

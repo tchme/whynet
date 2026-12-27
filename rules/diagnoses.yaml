@@ -28,9 +28,10 @@
   confidence: likely
   when: {local.hosts_entry: true, dns.match: differ, tls.status: "!ok", tls.alt: ok}
 
+# A verified HTTP/3 handshake on the system address contradicts DNS substitution.
 - id: dns_spoofed
   confidence: high
-  when: {dns.match: differ, tls.status: "!ok", tls.alt: ok}
+  when: {dns.match: differ, tls.status: "!ok", tls.alt: ok, quic.status: "!ok"}
 
 # The ISP says "no such site" while the independent DNS knows it, and it works (rutracker.org, live).
 - id: dns_blocked

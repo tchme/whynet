@@ -72,6 +72,8 @@ func TestMatch(t *testing.T) {
 		{with("tls.status", "timeout", "tls.control", "failed", "local.dpi_tool", "zapret", "local.dpi_listed", "true"), "dpi_strategy_fails"},
 		{with("tls.status", "eof", "local.dpi_tool", "goodbyedpi"), "dpi_strategy_fails"},
 		// the ordinary way is cut, but the same address answers over HTTP/3 with the site's own certificate
+		{with("dns.match", "differ", "tls.alt", "ok", "tls.status", "reset", "quic.status", "ok"), "tcp_cut_h3_ok"},
+		{with("dns.match", "differ", "tls.alt", "ok", "tcp.status", "timeout", "tls.status", "skip", "quic.status", "ok"), "tcp_cut_h3_ok"},
 		{with("tls.status", "reset", "tls.control", "ok", "quic.status", "ok"), "tcp_cut_h3_ok"},
 		{with("tls.status", "timeout", "tls.control", "closed", "quic.status", "ok"), "tcp_cut_h3_ok"},
 		{with("tls.status", "timeout", "tls.control", "failed", "quic.status", "ok"), "tcp_cut_h3_ok"},
@@ -83,8 +85,10 @@ func TestMatch(t *testing.T) {
 		{with("dns.match", "fakeip", "tls.status", "timeout", "tls.control", "ok", "quic.status", "ok"), "sni_blocked_router"},
 		{with("tls.status", "reset", "tls.control", "ok", "local.dpi_tool", "zapret", "local.dpi_listed", "false", "quic.status", "ok"), "dpi_not_listed"},
 		{with("tls.status", "reset", "tls.control", "ok", "local.dpi_tool", "none", "local.dpi_installed", "true", "quic.status", "ok"), "dpi_off"},
-		{with("dns.match", "differ", "tls.alt", "ok", "tls.status", "reset", "quic.status", "ok"), "dns_spoofed"},
+		{with("local.hosts_entry", "true", "dns.match", "differ", "tls.alt", "ok", "tls.status", "reset", "quic.status", "ok"), "hosts_entry"},
 		// no proof from QUIC: the verdict stays what the ordinary way says
+		{with("dns.match", "differ", "tls.alt", "ok", "tls.status", "reset", "quic.status", "silent", "quic.port", "open"), "dns_spoofed"},
+		{with("dns.match", "differ", "tls.alt", "ok", "tls.status", "reset"), "dns_spoofed"},
 		{with("tls.status", "reset", "tls.control", "ok", "quic.status", "silent"), "sni_blocked"},
 		{with("tls.status", "reset", "tls.control", "ok", "quic.status", "unknown"), "sni_blocked"},
 		{with("tls.status", "reset", "tls.control", "ok", "quic.status", "closed"), "sni_blocked"},
