@@ -55,6 +55,9 @@ func TestFramesStalls(t *testing.T) {
 	if f == nil {
 		t.Fatalf("no frames: %v", res.Facts)
 	}
+	if f.FrontTime != 390*r.tick {
+		t.Errorf("game in front for %v, want %v", f.FrontTime, 390*r.tick)
+	}
 	wantFacts(t, res, map[string]string{"live.frames": "recorded", "live.frames_exe": "game.exe", "live.frames_stalls": "3",
 		"live.frames_stalls_cpu": "1", "live.frames_stalls_net": "0", "live.frames_stalled": "true", "live.frames_cause": "",
 		"live.frames_fps_median": "144", "live.frames_front_pct": "97.5"})
