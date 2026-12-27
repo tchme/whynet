@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -32,6 +33,7 @@ type Archive struct {
 	truncated              bool
 	saved                  archiveData
 	repeat                 *Repeat
+	gameHost               string
 }
 
 // Repeat pre-fills a form. No credentials, permissions or elevated switches
@@ -319,7 +321,7 @@ func (a *Archive) prepare() bool {
 	case len(c.Links) > 0:
 		r.Kind = "live"
 		if c.Input != "" {
-			r.Target = inspect.ServerHost(c.Input)
+			a.gameHost, r.Target = gameRepeat(c.Input)
 			if r.Target == "" {
 				a.repeat = nil
 			}
@@ -335,6 +337,31 @@ func (a *Archive) prepare() bool {
 	}
 	a.kind = r.Kind
 	return r.Kind == "health" || fieldID.MatchString(d.Verdict.ID)
+}
+
+// Compare the ping host, but keep a valid game port for the repeat form.
+func gameRepeat(raw string) (host, target string) {
+	raw = strings.TrimSpace(raw)
+	if len(raw) > 2048 || strings.Contains(raw, "\\") {
+		return "", ""
+	}
+	u, err := probe.ParseAddress(raw)
+	if err != nil || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") ||
+		strings.HasPrefix(u.Host, "[") || strings.HasSuffix(u.Host, ":") {
+		return "", ""
+	}
+	host, err = probe.GameHost(raw)
+	if err != nil || host == "" || inspect.ServerHost(host) != host {
+		return "", ""
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || n == 0 {
+			return "", ""
+		}
+		return host, host + ":" + strconv.FormatUint(n, 10)
+	}
+	return host, host
 }
 
 func samePage(a, b string) bool {

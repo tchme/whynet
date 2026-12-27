@@ -19,16 +19,22 @@ type Server struct {
 	Via  string     `json:"via,omitempty"`  // system, doh (the system DNS gave a fake-ip or nothing)
 }
 
+// GameHost parses a game target without resolving it. A port does not affect ICMP.
+func GameHost(input string) (string, error) {
+	if ip, err := netip.ParseAddr(strings.Trim(strings.TrimSpace(input), "[]")); err == nil && !ip.Is4() && !ip.Is4In6() {
+		return "", ErrIPv6
+	}
+	host, _, err := parseTarget(input, false)
+	return host, err
+}
+
 // ResolveServer turns what the person typed (an IP, a name, even a URL) into one IPv4 address.
 // Behind a fake-ip router the system DNS hands out stand-in addresses that lead to the router's
 // proxy, not to the server; the independent DNS then gives the real one.
 //
 // shortcut: IPv4 only, like the site check's DNS; lift it when a real game server needs IPv6.
 func ResolveServer(ctx context.Context, input string) (Server, error) {
-	if ip, err := netip.ParseAddr(strings.Trim(strings.TrimSpace(input), "[]")); err == nil && !ip.Is4() && !ip.Is4In6() {
-		return Server{}, ErrIPv6
-	}
-	host, _, err := parseTarget(input, false)
+	host, err := GameHost(input)
 	if err != nil {
 		return Server{}, err
 	}

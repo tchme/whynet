@@ -125,7 +125,9 @@ func sameSubject(a, b *Archive, l, r *ArchiveCard) bool {
 		return a.repeat != nil && b.repeat != nil && samePage(a.repeat.Target, b.repeat.Target)
 	case "series", "app":
 		return l.Target != "" && strings.EqualFold(l.Target, r.Target)
-	case "live", "monitor":
+	case "live":
+		return a.repeat != nil && b.repeat != nil && a.gameHost == b.gameHost
+	case "monitor":
 		return a.repeat != nil && b.repeat != nil && l.Target == r.Target
 	}
 	return true
