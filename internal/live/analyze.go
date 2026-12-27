@@ -51,17 +51,6 @@ func nearer(id string) []string {
 	return []string{Router, Beyond}
 }
 
-// farther lists the links behind a link: trouble on a link is real only if it reaches them.
-func farther(id string) []string {
-	switch id {
-	case Router:
-		return []string{Beyond, CtlRU, CtlWorld, Target}
-	case Beyond:
-		return []string{CtlRU, CtlWorld, Target}
-	}
-	return nil
-}
-
 func analyze(r recording) Result {
 	res := Result{Started: r.start, Facts: map[string]string{}}
 	n := 0
@@ -77,10 +66,12 @@ func analyze(r recording) Result {
 	// Spikes and losses per link: a spike is an answer over max(3 × median, median + 50 ms).
 	event := make([][]bool, len(r.links))
 	answered := make([]int, len(r.links))
+	medians := make([]float64, len(r.links))
 	for li := range r.links {
 		ms := answers(r.samples[li])
 		answered[li] = len(ms)
 		med := median(ms)
+		medians[li] = med
 		limit := math.Max(3*med, med+50)
 		event[li] = make([]bool, n)
 		for t, v := range r.samples[li] {
@@ -91,23 +82,58 @@ func analyze(r recording) Result {
 		li, ok := idx[id]
 		return ok && answered[li] > 0 && r.samples[li][t] != skipRTT
 	}
-	// Trouble on a link counts only if it reaches some link behind it: a router that answers its
-	// own pings slowly while it forwards traffic fine is not a problem (the trace rule, on the chain).
+	// A slow reply from the router only implicates the local link if both controls
+	// show the delay at the same tick. A measured timeout also counts.
+	const routerJitterMS = 20
+	delayed := func(li, t int) bool {
+		return event[li][t] || float64(r.samples[li][t])/1000 >= medians[li]+routerJitterMS
+	}
+	sharedDelays, missingDelays, missingEvents := 0, 0, 0
 	confirmed := make([][]bool, len(r.links))
 	for li, l := range r.links {
 		confirmed[li] = make([]bool, n)
+		if answered[li] == 0 {
+			continue
+		}
 		for t := range n {
-			if answered[li] == 0 || !event[li][t] {
-				continue
-			}
-			behind, hit := false, false
-			for _, f := range farther(l.ID) {
-				if measured(f, t) {
-					behind = true
-					hit = hit || event[idx[f]][t]
+			switch l.ID {
+			case Router:
+				if !delayed(li, t) {
+					continue
 				}
+				ru, world := measured(CtlRU, t), measured(CtlWorld, t)
+				if ru && !delayed(idx[CtlRU], t) || world && !delayed(idx[CtlWorld], t) {
+					continue
+				}
+				if !ru || !world {
+					if event[li][t] {
+						missingEvents++
+					}
+					if r.samples[li][t] >= 0 {
+						missingDelays++
+					}
+					continue
+				}
+				confirmed[li][t] = event[li][t]
+				if r.samples[li][t] >= 0 {
+					sharedDelays++
+				}
+			case Beyond:
+				// The intermediate hop can rate-limit its own replies.
+				if !event[li][t] {
+					continue
+				}
+				behind, hit := false, false
+				for _, f := range []string{CtlRU, CtlWorld, Target} {
+					if measured(f, t) {
+						behind = true
+						hit = hit || event[idx[f]][t]
+					}
+				}
+				confirmed[li][t] = !behind || hit
+			default:
+				confirmed[li][t] = event[li][t]
 			}
-			confirmed[li][t] = !behind || hit
 		}
 	}
 	// "По его вине": confirmed trouble while every nearer link was calm.
@@ -136,6 +162,7 @@ func analyze(r recording) Result {
 		return false
 	}
 
+	routerGap := false
 	for li, l := range r.links {
 		s := LinkStats{Link: l}
 		var all, ownView []float64
@@ -168,7 +195,7 @@ func analyze(r recording) Result {
 				s.Own++
 			}
 		}
-		s.Median, s.P95, s.Worst = median(all), percentile(all, 95), slices.Max(append([]float64{0}, all...))
+		s.Median, s.P95, s.Worst = medians[li], percentile(all, 95), slices.Max(append([]float64{0}, all...))
 		s.OwnMed, s.OwnP95 = median(ownView), percentile(ownView, 95)
 		if jn > 0 {
 			s.Jitter = jsum / float64(jn)
@@ -180,16 +207,23 @@ func analyze(r recording) Result {
 		// Unstable: its own trouble on ≥ 2 % of the moments, or answers that wander (p95 far above
 		// the median) while nearer links were calm. An intermediate router (beyond) answers pings
 		// to itself slowly by design, so only its confirmed trouble counts.
-		jitterLimit := 50.0
-		if l.ID == Router {
-			jitterLimit = 20 // a healthy local link answers in 1-3 ms
+		unstable := s.OwnPct >= 2 || l.ID != Beyond && s.OwnP95-s.OwnMed >= 50
+		if l.ID == Router && len(all) > 0 {
+			// Nearest-rank p95 reaches the limit only if more than 5% of all
+			// replies were delayed together. Keep the raw percentiles intact.
+			enough := func(events, delays int) bool {
+				return pct(events, s.Sent) >= 2 || 100*delays > 5*len(all)
+			}
+			unstable = enough(s.Own, sharedDelays)
+			// A gap only matters if the missing controls could change the result.
+			routerGap = !unstable && enough(s.Own+missingEvents, sharedDelays+missingDelays)
 		}
 		switch {
 		case s.Sent == 0:
 			s.State = "unmeasured"
 		case len(all) == 0:
 			s.State = "silent"
-		case s.OwnPct >= 2, l.ID != Beyond && len(ownView) > 0 && s.OwnP95-s.OwnMed >= jitterLimit:
+		case unstable:
 			s.State = "unstable"
 		default:
 			s.State = "stable"
@@ -238,7 +272,7 @@ func analyze(r recording) Result {
 		}
 	case state[CtlRU] == "silent" && state[CtlWorld] == "silent":
 		internet = "silent"
-	case state[CtlRU] == "stable" && state[CtlWorld] == "stable":
+	case state[CtlRU] == "stable" && state[CtlWorld] == "stable" && !routerGap:
 		internet = "stable"
 	}
 	res.Facts["live.internet"] = internet

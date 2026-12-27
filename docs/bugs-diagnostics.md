@@ -196,6 +196,14 @@ Independent spikes looked simultaneous. Disagreeing controls now give a partial 
 Silent links cannot explain a lag or improve a latency comparison. Verified with
 `TestControlCoincidence` and `TestSilentLinkComparison`.
 
+Slow replies from a router alone could blame Wi-Fi or a cable. A rise from 1 to 25 ms
+entered the p95 check without confirmation, while a 90 ms spike counted as confirmed
+when both controls skipped that tick. Compare each delay or loss with both controls
+at the same tick. Keep raw router statistics and require enough shared delays to reach
+p95 across all replies. A gap matters only if it can change the result.
+`TestRouterJitterWithIndependentControls` checks isolated and simultaneous delays,
+timeouts, missing readings, conflicting controls and the p95 boundary.
+
 ## Program recordings
 
 Waiting for elevation consumed recording time. A connected helper could fail before starting ETW.
