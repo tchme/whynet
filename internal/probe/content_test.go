@@ -357,6 +357,91 @@ func TestBrowserForbiddenScript(t *testing.T) {
 	}
 }
 
+func TestBrowserScript503(t *testing.T) {
+	const raw = "https://secret:secret@site.example/app.js?token=secret#secret"
+	for _, tc := range []struct {
+		name, worst string
+		loaded      int
+	}{
+		{"fast", "http_503", 1}, {"noNavigationReply", "http_503", 1}, {"ambiguousFrames", "", 2},
+		{"ok", "", 2}, {"cached", "", 2}, {"unfinished", "", 1}, {"reset", "reset", 1},
+		{"retry", "", 2}, {"retry304", "", 2}, {"differentQuery", "http_503", 2}, {"retryWithoutHeaders", "http_503", 2},
+		{"child", "", 1}, {"beforeDocument", "", 1}, {"cancelled", "", 1}, {"noStatus", "", 2},
+		{"forbidden", "http_403", 1}, {"forbiddenNoReply", "", 1}, {"both", "http_403", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newAgg()
+			a.mainFrame = "main"
+			doc := a.startRequest("page", 1)
+			doc.host, doc.url, doc.frameID, doc.method, doc.kind = "site.example", "https://site.example/", "main", "GET", "document"
+			doc.responded, doc.done, doc.status, doc.end = true, true, 200, 1.04
+			r := a.startRequest("script", 1.1)
+			r.host, r.url, r.frameID, r.method, r.kind = doc.host, raw, "main", "GET", "script"
+			r.responded, r.done, r.status, r.end = true, true, 503, 1.6
+			a.lastTs = r.end
+			switch tc.name {
+			case "noNavigationReply", "ambiguousFrames", "child", "beforeDocument", "forbiddenNoReply":
+				a.mainFrame = ""
+				switch tc.name {
+				case "child":
+					r.frameID = "child"
+				case "beforeDocument":
+					a.order[0], a.order[1] = a.order[1], a.order[0]
+				case "forbiddenNoReply":
+					r.status = 403
+				case "ambiguousFrames":
+					other := a.startRequest("other", 1.7)
+					*other = *doc
+					other.frameID = "child"
+				}
+			case "ok":
+				r.status = 200
+			case "cached":
+				r.status = 304
+			case "unfinished":
+				r.done = false
+			case "cancelled":
+				r.aborted = true
+			case "noStatus":
+				r.responded, r.status = false, 0
+			case "reset":
+				r.failed = "net::ERR_CONNECTION_RESET"
+			case "forbidden":
+				r.status = 403
+			case "both", "retry", "retry304", "differentQuery", "retryWithoutHeaders":
+				next := a.startRequest("retry", 1.7)
+				*next = *r
+				next.start, next.end, next.status = 1.7, 1.9, 200
+				switch tc.name {
+				case "both":
+					next.status = 403
+				case "retry304":
+					next.status = 304
+				case "differentQuery":
+					next.url = strings.Replace(raw, "token=secret", "token=other", 1)
+				case "retryWithoutHeaders":
+					next.responded, next.status = false, 0
+				}
+			}
+			b := a.result()
+			b.DomMs, b.LoadMs = 75, 620
+			p := prober{ctx: t.Context(), host: doc.host, pageOK: true, env: Env{Browser: func(context.Context, string) BrowserResult { return b }}}
+			s := Step{Facts: map[string]string{}, Evidence: map[string]any{}}
+			p.browser(&s)
+			if got := hostOf(b, doc.host).loaded; got != tc.loaded || s.Facts["br.worst"] != tc.worst || (s.Facts["br.problem"] == "true") != (tc.worst != "") {
+				t.Fatalf("loaded %d/%d, expected %d and %q: %v", got, b.Requests, tc.loaded, tc.worst, s.Facts)
+			}
+			if tc.worst == "http_503" && (s.Status != "warn" || b.Failed != 0 || len(p.browserFailed) != 0 ||
+				s.Facts["br.late"] != "" || len(b.Slow) != 1 || b.Slow[0].Error != "HTTP 503" || b.Slow[0].URL != "https://site.example/app.js") {
+				t.Fatalf("incorrect script evidence: %v", s.Facts)
+			}
+			if data, err := json.Marshal(s); err != nil || strings.Contains(string(data), "secret") {
+				t.Fatalf("private data in evidence or unreadable step: %v", err)
+			}
+		})
+	}
+}
+
 // The browser appends to its log while it runs; lines cut mid-way must wait for their end.
 func TestNetlogTail(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "net.json")

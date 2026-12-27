@@ -277,6 +277,10 @@
   confidence: likely
   when: {br.status: ok, br.document: incomplete}
 
+- id: browser_script_unavailable
+  confidence: high
+  when: {br.status: ok, br.worst: http_503}
+
 # A missing DOM event is weaker evidence than a recording or a known response.
 - id: page_slow
   confidence: likely

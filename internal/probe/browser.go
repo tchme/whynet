@@ -169,7 +169,8 @@ func (p *prober) browser(s *Step) {
 		}
 	}
 	var transfer transferCheck
-	var denied []string
+	var refused []string
+	var httpError string
 	// Pick retry candidates before cutting the table. A row of failed thumbnails
 	// must not hide an unfinished script from the sample check.
 	for _, f := range r.Slow {
@@ -178,9 +179,14 @@ func (p *prober) browser(s *Step) {
 		if f.recovered {
 			continue
 		}
-		if f.Kind == "script" && f.Error == scriptForbidden {
+		if f.Kind == "script" && (f.Error == scriptForbidden || f.Error == scriptUnavailable) {
 			// A server answered. Never treat a refusal as a failed transfer or retry it.
-			denied = appendNew(denied, f.Host)
+			refused = appendNew(refused, f.Host)
+			if f.Error == scriptForbidden {
+				httpError = "http_403"
+			} else if httpError == "" {
+				httpError = "http_503"
+			}
 			continue
 		}
 		transfer.observe(f.Host, f.URL, f.IP, f.Error, f.staticGET && len(hostsLines(p.hosts, f.Host)) == 0)
@@ -287,12 +293,12 @@ func (p *prober) browser(s *Step) {
 			}
 		}
 	}
-	if len(failed) > 0 || len(denied) > 0 {
+	if len(failed) > 0 || len(refused) > 0 {
 		p.browserFailed = failed // only network failures go to the server checks
 		if len(failed) == 0 {
-			worst = "http_403"
+			worst = httpError
 		}
-		for _, host := range denied {
+		for _, host := range refused {
 			failed = appendNew(failed, host)
 		}
 		s.Facts["br.problem"] = "true"
@@ -503,8 +509,11 @@ var hangKinds = []string{"document", "stylesheet", "script", "image", "font", "m
 // speedKinds are the request types whose timing measures the network, not the server.
 var speedKinds = []string{"image", "media", "font", "script", "stylesheet"}
 
-const hungError = "net::ERR_TIMED_OUT (no answer while whynet watched)"
-const scriptForbidden = "HTTP 403"
+const (
+	hungError         = "net::ERR_TIMED_OUT (no answer while whynet watched)"
+	scriptForbidden   = "HTTP 403"
+	scriptUnavailable = "HTTP 503"
+)
 
 func newAgg() *cdpAgg { return &cdpAgg{reqs: map[string]*cdpReq{}} }
 
@@ -707,6 +716,25 @@ func (a *cdpAgg) result() BrowserResult {
 	return res
 }
 
+// A recording can end before Page.navigate returns its frame ID. Only a
+// single completed document can identify its subsequent script requests.
+func (a *cdpAgg) scriptFrame() (frame string, from int) {
+	if a.mainFrame != "" {
+		return a.mainFrame, 0
+	}
+	for i, id := range a.order {
+		r := a.reqs[id]
+		if r.kind != "document" {
+			continue
+		}
+		if frame != "" || r.frameID == "" || r.responseState() != "complete" {
+			return "", 0
+		}
+		frame, from = r.frameID, i+1
+	}
+	return frame, from
+}
+
 // lateKinds are the files a person sees missing: an empty block, a page without its styles or fonts.
 var lateKinds = []string{"image", "script", "style", "font", "media"}
 
@@ -720,10 +748,11 @@ func (a *cdpAgg) slow(first float64, lastOK map[[2]string]int) []*SlowFile {
 		ms   int64
 	}
 	slowNet := map[string]phase{}
+	scriptFrame, from := a.scriptFrame()
 	scriptOK := map[string]int{} // a completed transfer alone cannot supersede a script refusal
 	for i, id := range a.order {
 		r := a.reqs[id]
-		if r.pageScript(a.mainFrame) && r.responseState() == "complete" {
+		if r.pageScript(scriptFrame) && r.responseState() == "complete" {
 			scriptOK[r.url] = i
 		}
 		ph := r.phases(r.end)
@@ -749,6 +778,9 @@ func (a *cdpAgg) slow(first float64, lastOK map[[2]string]int) []*SlowFile {
 			}
 			failure = scriptForbidden
 		}
+		if failure == "" && r.status == 503 && r.responded && r.done && i >= from && r.pageScript(scriptFrame) {
+			failure = scriptUnavailable
+		}
 		// Video streams for as long as it plays: its speed is judged elsewhere, only a failure counts.
 		static := slices.Contains(lateKinds, kind)
 		if r.aborted || !static && !transferFailure(failure) || failure == "" && (kind == "media" || secs < lateAfter) {
@@ -756,7 +788,7 @@ func (a *cdpAgg) slow(first float64, lastOK map[[2]string]int) []*SlowFile {
 		}
 		f := &SlowFile{URL: noQuery(r.url), Host: r.host, IP: r.ip, Kind: kind, StartMs: int64((r.start - first) * 1000), Ms: max(0, int64(secs*1000)),
 			Unfinished: !r.done, Error: failure, Phases: r.phases(end)}
-		if failure == scriptForbidden {
+		if failure == scriptForbidden || failure == scriptUnavailable {
 			f.recovered = scriptOK[r.url] > i
 		} else {
 			f.recovered = (f.Error != "" || f.Unfinished) && lastOK[[2]string{r.method, r.url}] > i

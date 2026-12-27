@@ -169,6 +169,11 @@ func TestMatch(t *testing.T) {
 		{with("br.status", "ok", "br.blank", "true", "br.document", "complete", "br.problem", "true", "br.worst", "http_403"), "page_blank"},
 		{with("br.status", "ok", "br.document", "incomplete", "res.browser_dead", "true"), "unknown"},
 		{with("br.status", "ok", "br.document", "complete", "br.worst", "http_403"), "browser_script_denied"},
+		{with("br.status", "ok", "br.worst", "http_503"), "browser_script_unavailable"},
+		{with("br.status", "ok", "br.worst", "http_503", "br.document", "denied"), "browser_denied"},
+		{with("br.status", "ok", "br.worst", "http_503", "br.document", "incomplete"), "unknown"},
+		{with("br.status", "ok", "br.worst", "http_503", "own.failed", "true"), "own_failed"},
+		{with("br.status", "ok", "br.worst", "http_503", "transfer.quic", "true"), "quic_transfer"},
 		// files that came late: where the time went decides the advice; failures outrank lateness
 		{with("br.late", "true", "br.late_phase", "connect"), "content_late_loss"},
 		{with("br.late", "true", "br.late_phase", "tls"), "content_late_loss"},
