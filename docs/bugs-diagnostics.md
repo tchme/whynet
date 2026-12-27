@@ -1,5 +1,12 @@
 # Diagnostics after 1.1
 
+## A visible window reported an empty recording for a literal IP
+
+- **Symptom** Edge loaded a document and its assets at a literal IPv4 address. The visible check counted zero requests. The same loopback server and page produced three requests and a complete document under a test domain.
+- **Cause** The NetLog parser kept the original target when it had no registrable domain. It then rejected every isolation key for that target because the public suffix lookup also fails for IP addresses.
+- **Fix** When that lookup fails, accept only an exact IP literal match between the top site and the target. Continue filtering by the top site so a page can load assets from other hosts. Keep rejecting unrelated IPs, browser background requests and bare public suffixes.
+- **Verification** `TestNetlogIP` reproduced the missing IPv4 and IPv6 records before the fix. In network-disabled Windows Sandbox, an unprivileged Edge 159 session on loopback counted one document, reported an incomplete response on cancellation, then counted the document, CSS and JavaScript on restart. A separate control window survived each session. The live test used IPv4 only.
+
 ## A visible browser check could use the launcher's PID after exit
 
 - **Symptom** A simultaneous timer tick, cancellation or Done signal could trigger a title lookup or close request for a launcher that had already exited.

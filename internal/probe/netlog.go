@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -27,7 +28,7 @@ type netlogParser struct {
 	ready                                 bool
 	urlRequest, start, alive, headers, rd int // source and event type ids from the log's constants
 	errNames                              map[int]string
-	site                                  string // registrable domain of the page under check
+	site                                  string // registrable domain or literal IP of the page under check
 	mainID                                string
 	ignored                               map[int]bool // requests of other top sites: the browser's own traffic
 	agg                                   *cdpAgg
@@ -156,7 +157,11 @@ func (n *netlogParser) result() BrowserResult {
 
 func (n *netlogParser) sameSite(host string) bool {
 	site, err := publicsuffix.EffectiveTLDPlusOne(host)
-	return err == nil && site == n.site
+	if err != nil {
+		// An IP has no registrable domain. Only the exact page IP owns its requests.
+		return host == n.site && net.ParseIP(host) != nil
+	}
+	return site == n.site
 }
 
 // urlKind guesses a request's type from its URL: NetLog has no resource type.

@@ -138,6 +138,30 @@ func TestNetlogParser(t *testing.T) {
 	}
 }
 
+func TestNetlogIP(t *testing.T) {
+	for _, tc := range []struct {
+		host, top string
+		want      int
+	}{
+		{"127.0.0.1", "127.0.0.1", 4},
+		{"2001:db8::1", "[2001:db8::1]", 4},
+		{"127.0.0.1", "127.1.0.1", 0},
+		{"127.0.0.1", "other.test", 0},
+		{"127.0.0.1", "[::ffff:127.0.0.1]", 0},
+		{"com", "com", 0}, // no blanket fallback for hosts without a registrable domain
+	} {
+		n := newNetlogParser(tc.host)
+		log := strings.ReplaceAll(testNetlog, "https://ozon.ru", "https://"+tc.top)
+		for _, line := range strings.Split(log, "\n") {
+			n.line([]byte(line))
+		}
+		r := n.result()
+		if r.Requests != tc.want || r.MainResponse != (tc.want > 0) || hostOf(r, "edge.microsoft.com") != nil {
+			t.Errorf("target %q, top %q: requests=%d main=%t, want %d requests", tc.host, tc.top, r.Requests, r.MainResponse, tc.want)
+		}
+	}
+}
+
 func TestNetlogFinalDocument(t *testing.T) {
 	lines := strings.Split(testNetlog, "\n")
 	start, headers, end := lines[3], lines[4], lines[6]
