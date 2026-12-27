@@ -206,6 +206,10 @@ diagnoses:
     title: "The server denied access to a file"
     explain: "During the check, the browser received HTTP 403 for a file. The recording suggests it may have been a script. If the page needs it, some features may not work."
     advice: "Reload the page in your browser and check whether the controls work."
+  browser_script_unavailable:
+    title: "A page file was unavailable"
+    explain: "The server returned HTTP 503 for a file that appears to be a script. Some features may not work if the page depends on it."
+    advice: "Wait a moment, reload the page and check the feature you need."
   browser_ok:
     title: "The regular browser window received a response"
     explain: "The site responded to the page request in this window. A response alone can’t confirm that all the content appeared."
@@ -2089,6 +2093,7 @@ notes:
   - {fact: br.document=denied, text: "The browser received HTTP 403 for the page itself."}
   - {fact: br.document=incomplete, text: "The recording doesn’t confirm that the browser finished receiving the page."}
   - {fact: br.worst=http_403, text: "The server returned HTTP 403 for a file request."}
+  - {fact: br.worst=http_503, text: "The server returned HTTP 503 for a file request."}
   - {fact: br.problem=true, text: "Affected servers — {br.failed_hosts}. Network errors affected {br.failed} of {br.requests} requests."}
   - {fact: br.late=true, text: "Some files from {br.late_hosts} arrived late or never finished. The longest wait was {br.late_file} at {br.late_s} s."}
   - {fact: br.late_phase=dns, text: "Most of the time went into finding the server address."}

@@ -1,5 +1,12 @@
 # Diagnostics after 1.1
 
+## A fast HTTP 503 for a script could leave the page marked healthy
+
+- **Symptom** The page returned HTTP 200, the DOM was ready in 75 ms and a script returned HTTP 503 in 500 ms. Only one of two files counted as loaded, yet the summary was `all_ok`.
+- **Cause** The response finished below the delay threshold without a transport error. Only HTTP 403 had a separate path from script responses to browser facts.
+- **Fix** Keep a completed HTTP 503 for a script GET as file evidence. A later successful script GET for the exact URL clears the finding. The rule reports a file problem and leaves its effect on the page open.
+- **Verification** `TestBrowserScript503` covers frame selection, cancellation, resets, 304, separate query strings, retries and masking. `TestScript503Summary` checks both languages and the absence of an extra request in the loopback lab. `TestMatch` covers rule priority.
+
 ## A visible window reported an empty recording for a literal IP
 
 - **Symptom** Edge loaded a document and its assets at a literal IPv4 address. The visible check counted zero requests. The same loopback server and page produced three requests and a complete document under a test domain.
