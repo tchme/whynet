@@ -136,10 +136,7 @@ func (r *Result) Confirms(a Action) bool {
 	case "hosts_comment":
 		return r.ActiveHostLines != nil && len(a.Lines) > 0 && !slices.ContainsFunc(a.Lines, func(line string) bool { return r.ActiveHostLines[line] })
 	case "dns_source":
-		servers, _ := r.Evidence("health_dns", "servers").([]dnsServer)
-		return a.Value == "dhcp" && slices.ContainsFunc(servers, func(s dnsServer) bool {
-			return s.index == a.Index && s.Adapter == a.Adapter && s.automatic && !s.Manual && s.Ms > 0 && s.Error == ""
-		}) && !slices.ContainsFunc(servers, func(s dnsServer) bool { return s.index == a.Index && s.Manual })
+		return r.confirmsDNS(a)
 	case "service_start":
 		return a.Value == "Dnscache" && f["health.dnscache"] == "running"
 	case "tcp_global":
@@ -161,6 +158,43 @@ func (r *Result) Confirms(a Action) bool {
 		}
 	case "time_resync":
 		return f["health.clock_off"] == "false"
+	}
+	return false
+}
+
+func (r *Result) confirmsDNS(a Action) bool {
+	if a.Value != "dhcp" || a.Index == 0 || a.Adapter == "" {
+		return false
+	}
+	var servers []dnsServer
+	var runs []DNSRun
+	for _, step := range r.Steps {
+		if !slices.Contains([]string{"", "ok", "warn"}, step.Status) {
+			continue
+		}
+		switch step.ID {
+		case "health_dns":
+			servers, _ = step.Evidence["servers"].([]dnsServer)
+		case "health_dns_series":
+			runs, _ = step.Evidence["resolvers"].([]DNSRun)
+		}
+	}
+	if slices.ContainsFunc(servers, func(s dnsServer) bool { return s.index == a.Index && s.Manual }) {
+		return false
+	}
+	for _, s := range servers {
+		if s.index != a.Index || s.Adapter != a.Adapter || !s.automatic || s.Ms <= 0 || s.Error != "" {
+			continue
+		}
+		if !ipv4Resolver(s.Server) {
+			continue
+		}
+		// DNSRun.Index is a display number. The series is keyed by resolver address.
+		for _, run := range runs {
+			if run.Address == s.Server && run.WithStats().Replies > 0 {
+				return true
+			}
+		}
 	}
 	return false
 }

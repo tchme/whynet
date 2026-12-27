@@ -26,7 +26,17 @@ type HealthBatch struct {
 	Declined    bool               `json:"declined,omitempty"` // the administrator prompt was refused
 	States      map[string]string  `json:"finding_states,omitempty"`
 	BeforeFacts map[string]string  `json:"-"`
+	Fixed       int                `json:"-"`
+	Total       int                `json:"-"`
 	UndoIssues  []health.UndoIssue `json:"undo_issues,omitempty"`
+}
+
+// FixSummary uses the findings that belonged to this batch, including when a later repair ran.
+func (bt HealthBatch) FixSummary(t *locales.Texts) string {
+	if bt.Undo || bt.Total == 0 {
+		return ""
+	}
+	return locales.Fill(t.Health["after_head"], map[string]string{"done": strconv.Itoa(bt.Fixed), "total": strconv.Itoa(bt.Total)})
 }
 
 // The IPv6 setting and the dual-stack table are two views of the same
@@ -160,6 +170,8 @@ func HealthFixStates(before, after *health.Result, previous, current []rules.Rul
 			states[f.ID] = "fixed"
 		case slices.ContainsFunc(current, func(r rules.Rule) bool { return r.ID == f.ID }):
 			states[f.ID] = "left"
+		case f.Fix == "dns_auto" && !verified:
+			// Switching to DHCP clears the manual DNS finding even when no name resolves.
 		case after.Steps[i].Status == "warn" && !verified:
 			// An unchecked pin still present in hosts can make the stale rule disappear.
 		default:
@@ -315,6 +327,9 @@ func HealthMarkdown(res *health.Result, finds []rules.Rule, batches []HealthBatc
 			title = h["undo"]
 		}
 		w("\n## %s\n\n", title)
+		if summary := bt.FixSummary(t); summary != "" {
+			w("%s\n\n", summary)
+		}
 		before := bt.BeforeFacts
 		if before == nil {
 			before = facts

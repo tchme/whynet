@@ -227,6 +227,7 @@ func dnsResults(t *locales.Texts, d []health.DNSRun, v *AppTable, local bool) st
 	v.Note += " " + h["n_dns_note"]
 	var ok, all, timeouts int
 	for _, r := range d {
+		r = r.WithStats()
 		server := "#" + strconv.Itoa(r.Index)
 		if local && r.Address != "" {
 			server += " · " + r.Address

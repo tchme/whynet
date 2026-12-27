@@ -111,6 +111,11 @@ func queryOnce(conn net.Conn, id uint16) string {
 const dnsRounds = 5
 const dnsSeriesLimit = 4
 
+func ipv4Resolver(address string) bool {
+	ip, err := netip.ParseAddr(address)
+	return err == nil && ip.Is4() && !ip.IsUnspecified() && !ip.IsMulticast()
+}
+
 type DNSRun struct {
 	Index    int          `json:"number"`
 	Address  string       `json:"-"`
@@ -118,6 +123,21 @@ type DNSRun struct {
 	Replies  int          `json:"replies"`
 	Timeouts int          `json:"timeouts"`
 	Worst    int64        `json:"slowest_reply_ms"`
+}
+
+// WithStats derives a consistent summary from the observed attempts without changing the saved evidence.
+func (r DNSRun) WithStats() DNSRun {
+	r.Replies, r.Timeouts, r.Worst = 0, 0, 0
+	for _, a := range r.Attempts {
+		switch a.State {
+		case "ok":
+			r.Replies++
+			r.Worst = max(r.Worst, a.MS)
+		case "timeout":
+			r.Timeouts++
+		}
+	}
+	return r
 }
 
 func dnsSeries(ctx context.Context, env networkEnv, ads []probe.Adapter, s *probe.Step) {
@@ -164,15 +184,8 @@ func dnsSeries(ctx context.Context, env networkEnv, ads []probe.Adapter, s *prob
 			}
 			ms := max(1, time.Since(at).Milliseconds())
 			d.Attempts = append(d.Attempts, NetAttempt{state, ms})
-			switch state {
-			case "ok":
-				d.Replies++
-				d.Worst = max(d.Worst, ms)
-			case "timeout":
-				d.Timeouts++
-			}
 		}
-		return d
+		return d.WithStats()
 	})
 	var ok, attempts, unstable, timeouts, silent int
 	for _, r := range rows {
