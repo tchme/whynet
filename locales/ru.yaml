@@ -866,14 +866,17 @@ live:
   wifi_line: Сигнал Wi-Fi {signal} %, диапазон {band} ГГц.
   periodic: Скачки повторяются примерно раз в {s} секунд — так выглядит фоновый поиск сетей Windows.
   lags_title: Отметки «лагнуло»
-  lag_short_network: "скачок за {ago} с до отметки ({link})"
-  lag_short_loss: "нет ответа в {at} ({link})"
+  lag_before: "за {s} с до отметки"
+  lag_at: "в момент отметки"
+  lag_after: "через {s} с после отметки"
+  lag_short_network: "скачок {when} ({link})"
+  lag_short_loss: "нет ответа {when} ({link})"
   lag_short_calm: за 10 с до отметки скачков не было
   ghz: ГГц
   mbps: Мбит/с
   lags_line: "Отметки «лагнуло»: {n}."
-  lag_network: "Отметка в {time} — за {ago} с до неё скакала сеть ({link}). Максимальный пинг по всем звеньям — {worst} мс."
-  lag_loss: "Отметка в {time}. В {at} не пришёл ответ на пинг ({link})."
+  lag_network: "Отметка в {time}. Пинг подскочил {when} ({link}). Максимальный пинг по всем звеньям — {worst} мс."
+  lag_loss: "Отметка в {time}. Ответ на пинг не пришёл {when} ({link})."
   lag_elsewhere: "{ms} мс на другом звене"
   brief_title: "Сеть в целом стабильна, но были краткие сбои"
   brief_loss: "За {live.seconds} с часть пингов осталась без ответа. Потери были редкими."
