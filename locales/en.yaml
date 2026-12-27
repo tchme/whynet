@@ -979,7 +979,7 @@ app_diagnoses:
     advice: "Check whether the router routes these names through the VPN and whether that connection is working."
   app_blocked_name:
     title: "Connections may be filtered by server name"
-    explain: "The servers for {host} ({app.blocked_hosts}) answer, but connections drop as soon as the server name is sent."
+    explain: "The servers for {host} ({app.sni_hosts}) answer, but connections drop as soon as the server name is sent."
     advice: "Compare on a different connection and check whether your network policies apply to these names."
   app_blocked_maybe:
     title: "The app’s connections may be blocked"

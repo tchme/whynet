@@ -176,7 +176,7 @@ func (p *prober) checkApp(s *Step, servers []*AppServer) {
 	}
 	wg.Wait()
 
-	var blocked, troubled []string
+	var blocked, troubled, byName []string
 	f := map[string]bool{}
 	allFake := true
 	checked := 0
@@ -204,7 +204,7 @@ func (p *prober) checkApp(s *Step, servers []*AppServer) {
 		allFake = allFake && srv.FakeIP
 		switch srv.Result {
 		case "sni":
-			f["app.sni"] = true
+			byName = append(byName, srv.Name)
 		case "ip":
 			f["app.unreachable"] = true
 		default: // closed, or the program's own trouble on a server whose name can't be tested
@@ -225,6 +225,10 @@ func (p *prober) checkApp(s *Step, servers []*AppServer) {
 	s.Facts["app.checked"] = strconv.Itoa(checked)
 	if len(troubled) > 0 {
 		s.Facts["app.trouble_hosts"] = shortList(troubled)
+	}
+	if len(byName) > 0 {
+		s.Facts["app.sni"] = "true"
+		s.Facts["app.sni_hosts"] = shortList(byName)
 	}
 	switch {
 	case len(blocked) > 0:
@@ -281,6 +285,12 @@ func (p *prober) checkAppServer(s *AppServer, gameTCP string) {
 	if _, err := p.handshakeAt(addr, s.Name, true); err != nil {
 		switch cls := tlsClass(err); cls {
 		case "reset", "timeout", "eof", "error":
+			s.Detail = cls + ": " + err.Error()
+			// A shared address can reject a guessed name. Only compare the app's own SNI with a different name.
+			if s.NameFrom != "sni" || strings.EqualFold(strings.TrimSuffix(s.Name, "."), controlSNI) {
+				s.Result = "open"
+				return
+			}
 			_, cerr := p.handshakeAt(addr, controlSNI, true)
 			switch c := tlsClass(cerr); {
 			case cerr == nil || c == "alert":
@@ -290,7 +300,6 @@ func (p *prober) checkAppServer(s *AppServer, gameTCP string) {
 			default:
 				s.Result = "ip" // cut with any name: blocked by address, or broken
 			}
-			s.Detail = cls + ": " + err.Error()
 		default:
 			s.Result, s.Detail = "open", cls // the server itself refuses that name: it answers
 		}

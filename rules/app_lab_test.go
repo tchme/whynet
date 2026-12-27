@@ -24,7 +24,8 @@ func TestAppLab(t *testing.T) {
 		"203.0.113.1:443":  good.Listener.Addr().String(),
 		"203.0.113.2:443":  dpi,
 		"203.0.113.3:5222": balancer, // a program's own port
-		"198.18.0.7:443":   dpi,      // behind a fake-ip router
+		"203.0.113.4:443":  dpiServer(t, cert, "cohost.test", false),
+		"198.18.0.7:443":   dpi, // behind a fake-ip router
 		// 203.0.113.9:2053 and the ad server are black holes
 	}}
 	env := l.env(nil, nil, []string{"203.0.113.2"}, nil)
@@ -35,6 +36,8 @@ func TestAppLab(t *testing.T) {
 	srv := func(ip string, port uint16, conns, stuck, cut int) *probe.AppServer {
 		return &probe.AppServer{IP: ip, Port: port, FakeIP: ip[:7] == "198.18.", Conns: conns, Stuck: stuck, Cut: cut, Open: conns - stuck - cut}
 	}
+	observed := srv("203.0.113.2", 443, 4, 0, 4)
+	observed.Name, observed.NameFrom, observed.SNINames = "example.com", "sni", []string{"example.com"}
 	cases := []struct {
 		name    string
 		servers []*probe.AppServer
@@ -43,7 +46,9 @@ func TestAppLab(t *testing.T) {
 	}{
 		{"no connections", nil, nil, "app_no_traffic"},
 		{"all fine", []*probe.AppServer{srv("203.0.113.1", 443, 3, 0, 0)}, nil, "app_ok"},
-		{"cut by name, named by its certificate", []*probe.AppServer{srv("203.0.113.1", 443, 2, 0, 0), srv("203.0.113.2", 443, 4, 0, 4)}, nil, "app_blocked_name"},
+		{"app saw cuts, only a certificate guess", []*probe.AppServer{srv("203.0.113.1", 443, 2, 0, 0), srv("203.0.113.2", 443, 4, 0, 4)}, nil, "app_blocked_maybe"},
+		{"observed SNI among other failures", []*probe.AppServer{observed, srv("203.0.113.4", 443, 3, 0, 3), srv("203.0.113.9", 2053, 2, 2, 0)},
+			map[string]string{"203.0.113.4": "cohost.test"}, "app_blocked_name"},
 		{"cut, the name can't be learned", []*probe.AppServer{srv("203.0.113.3", 5222, 3, 0, 3)}, nil, "app_blocked_maybe"},
 		{"silent on its port", []*probe.AppServer{srv("203.0.113.9", 2053, 2, 2, 0)}, nil, "app_unreachable"},
 		{"cut behind a fake-ip router", []*probe.AppServer{srv("198.18.0.7", 443, 3, 0, 3)}, nil, "app_router_path"},
@@ -54,6 +59,9 @@ func TestAppLab(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			res := probe.CheckApp(context.Background(), env, "Test.exe", c.servers, probe.UDPRecording{State: "off"}, 20*time.Second, c.cache, nil)
+			if f := res.Facts(); c.want == "app_blocked_name" && (f["app.sni_hosts"] != "example.com" || f["app.blocked_hosts"] != "example.com, cohost.test, 203.0.113.9:2053") {
+				t.Errorf("name-specific and overall failures: %v", f)
+			}
 			if got := rules.Match(rs, res.Facts()); got.ID != c.want {
 				t.Errorf("verdict %s, want %s; facts %v", got.ID, c.want, res.Facts())
 				for _, s := range res.Servers {
