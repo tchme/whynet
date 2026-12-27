@@ -105,6 +105,15 @@ func (h *healthState) batch(after *health.Result, finds []rules.Rule, outs []hea
 		bt.BeforeFacts = before.Facts()
 		if !undo {
 			bt.States = report.HealthFixStates(before, after, previous, finds, outs)
+			for _, f := range previous {
+				if f.Fix == "" || bt.States[f.ID] == "" {
+					continue
+				}
+				bt.Total++
+				if bt.States[f.ID] == "fixed" {
+					bt.Fixed++
+				}
+			}
 		}
 	}
 	return bt, previous
@@ -338,18 +347,12 @@ func (a *App) renderHealth(h *healthState) *HealthView {
 		}
 		return fv
 	}
-	problems, advice, fixed, total := 0, 0, 0, 0
+	problems, advice := 0, 0
 	uncertain := false
 	for _, f := range previous {
 		state := bt.States[f.ID]
 		if state == "" {
 			continue
-		}
-		if f.Fix != "" {
-			total++
-			if state == "fixed" {
-				fixed++
-			}
 		}
 		uncertain = uncertain || state == "unconfirmed" || state == "gone"
 		if state == "left" || state == "unconfirmed" && slices.ContainsFunc(finds, func(r rules.Rule) bool { return r.ID == f.ID }) {
@@ -357,6 +360,15 @@ func (a *App) renderHealth(h *healthState) *HealthView {
 		}
 		fv := view(f, bt.BeforeFacts)
 		fv.State, fv.Tag = state, H["tag_"+state]
+		if f.Fix == "dns_auto" {
+			// The original advice promises a future switch and describes the pre-check.
+			fv.Text = H["after_none"]
+			for _, o := range bt.Outcomes {
+				if o.OK && o.Action.ID == "dns_source" && o.Action.Value == "dhcp" && o.Action.Adapter == bt.BeforeFacts["health.dns_manual_adapter"] {
+					fv.Text = report.HealthOutcomeText(tx, o, bt.BeforeFacts)
+				}
+			}
+		}
 		v.Finds = append(v.Finds, fv)
 	}
 	for _, f := range finds {
@@ -391,8 +403,8 @@ func (a *App) renderHealth(h *healthState) *HealthView {
 		v.Head = locales.Fill(H["undone_part"], map[string]string{"done": strconv.Itoa(ok), "total": strconv.Itoa(len(bt.Outcomes))})
 	case mode == "undo":
 		v.Head = H["undone"]
-	case mode == "fix" && total > 0:
-		v.Head = locales.Fill(H["after_head"], map[string]string{"done": strconv.Itoa(fixed), "total": strconv.Itoa(total)})
+	case mode == "fix" && bt.Total > 0:
+		v.Head = bt.FixSummary(tx)
 	case mode == "fix" && failed:
 		v.Head = H["cleanup_unconfirmed"]
 	case mode == "fix":
@@ -411,7 +423,7 @@ func (a *App) renderHealth(h *healthState) *HealthView {
 	switch {
 	case problems > 0:
 		v.Tone = "bad"
-	case advice > 0 || incomplete || failed || uncertain || fixed != total || len(issues) > 0:
+	case advice > 0 || incomplete || failed || uncertain || bt.Fixed != bt.Total || len(issues) > 0:
 		v.Tone = "warn"
 	default:
 		v.Tone = "ok"

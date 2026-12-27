@@ -67,6 +67,7 @@ const (
 	slowLinkMbps = 100             // a wired link at this speed or less
 	weakWiFiPct  = 40
 	dnsSlow      = 500 * time.Millisecond
+	dnsQueryWait = 1500 * time.Millisecond
 	pinCap       = 400              // hosts names tested at most
 	pinJudgeWait = 10 * time.Second // asking public DNS about the failed ones, all together
 )
@@ -355,9 +356,15 @@ func (c *checker) dns(s *probe.Step, samples <-chan []DNSRun) {
 		}
 	})
 	finishDNS(s, servers, fixes, <-samples, func(ip string) bool {
-		_, err := queryDNS(c.ctx, ip)
-		return err == nil
+		return dhcpAnswers(c.ctx, ip, lookupOnce)
 	})
+}
+
+// Negative replies prove the configured server is alive. A replacement must resolve the control name.
+func dhcpAnswers(ctx context.Context, ip string, lookup func(context.Context, string) string) bool {
+	qctx, cancel := context.WithTimeout(ctx, dnsQueryWait)
+	defer cancel()
+	return qctx.Err() == nil && lookup(qctx, ip) == "ok" && qctx.Err() == nil
 }
 
 func finishDNS(s *probe.Step, servers []dnsServer, fixes []dnsFix, runs []DNSRun, answers func(string) bool) {
@@ -368,8 +375,12 @@ func finishDNS(s *probe.Step, servers []dnsServer, fixes []dnsFix, runs []DNSRun
 		return
 	}
 	for _, sv := range servers {
-		if sv.Error != "" && (slices.ContainsFunc(runs, func(r DNSRun) bool { return r.Address == sv.Server && r.Replies > 0 }) ||
-			slices.ContainsFunc(servers, func(other dnsServer) bool { return other.Server == sv.Server && other.Ms > 0 })) {
+		if sv.Error == "" {
+			continue
+		}
+		if slices.ContainsFunc(runs, func(r DNSRun) bool {
+			return r.Address == sv.Server && (r.Replies > 0 || r.WithStats().Replies > 0)
+		}) || slices.ContainsFunc(servers, func(other dnsServer) bool { return other.Server == sv.Server && other.Ms > 0 }) {
 			s.Facts["health.dns"] = "unknown"
 			s.Facts["health.dns_conflict"] = "true"
 			s.Status = "warn"
@@ -381,7 +392,7 @@ func finishDNS(s *probe.Step, servers []dnsServer, fixes []dnsFix, runs []DNSRun
 			continue
 		}
 		for _, ip := range d.DHCP {
-			if net.ParseIP(ip).To4() == nil || slices.Contains(d.Manual, ip) || !answers(ip) {
+			if !ipv4Resolver(ip) || slices.Contains(d.Manual, ip) || !answers(ip) {
 				continue
 			}
 			s.Facts["health.dns_manual_dead"] = "true"
@@ -401,13 +412,13 @@ func (d dnsFix) confirmed(servers []dnsServer, runs []DNSRun) bool {
 		return false
 	}
 	for _, ip := range d.Manual {
-		if net.ParseIP(ip).To4() == nil || !slices.ContainsFunc(servers, func(s dnsServer) bool {
+		if !ipv4Resolver(ip) || !slices.ContainsFunc(servers, func(s dnsServer) bool {
 			return s.index == d.Index && s.Adapter == d.Adapter && s.Server == ip && s.Manual && s.Error != ""
 		}) {
 			return false
 		}
 		if !slices.ContainsFunc(runs, func(r DNSRun) bool {
-			return r.Address == ip && len(r.Attempts) == dnsRounds && r.Timeouts == dnsRounds
+			return r.Address == ip && len(r.Attempts) == dnsRounds && r.Timeouts == dnsRounds && r.WithStats().Timeouts == dnsRounds
 		}) {
 			return false
 		}
@@ -447,7 +458,7 @@ func queryDNS(ctx context.Context, server string) (time.Duration, error) {
 	}}
 	var err error
 	for try := range 3 {
-		qctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+		qctx, cancel := context.WithTimeout(ctx, dnsQueryWait)
 		t := time.Now()
 		_, err = r.LookupNetIP(qctx, "ip4", fmt.Sprintf("whynet-%d-%d.example.com", t.UnixNano()%1e6, try))
 		cancel()
