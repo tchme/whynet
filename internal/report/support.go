@@ -95,6 +95,14 @@ func MonitorLetter(t *locales.Texts, r *inspect.Result) *Letter {
 			answered++
 		}
 		if len(periods) < 8 {
+			if e.RecoveryGap() {
+				misses := when(e.Start)
+				if e.Last > e.Start {
+					misses += " – " + when(e.Last)
+				}
+				periods = append(periods, misses+" ("+w["ev_external_restored"]+" · "+when(*e.Restored)+")")
+				continue
+			}
 			last := w["letter_open"]
 			if e.Restored != nil {
 				last = when(*e.Restored)
