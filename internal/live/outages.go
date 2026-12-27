@@ -28,6 +28,12 @@ type Incident struct {
 	World    Reach  `json:"world"`
 	DNS      Reach  `json:"dns"`
 }
+
+// The first reply can be known even when some intervening seconds were not measured.
+func (i Incident) RecoveryGap() bool {
+	return i.Restored != nil && *i.Restored-i.Start > i.Checks
+}
+
 type Minute struct {
 	Router Reach `json:"router"`
 	RU     Reach `json:"ru"`
@@ -171,16 +177,18 @@ func (m *monitorTracker) observe(x MonitorTick, local bool) {
 	case both && x.DNS == "miss":
 		kind = "dns"
 	}
-	if m.open != 0 {
-		i := &m.Incidents[m.open-1]
-		recovered := i.Kind == "external" && (x.RU == "ok" || x.World == "ok") || i.Kind == "dns" && x.DNS == "ok"
-		if recovered {
+	if n := len(m.Incidents); n > 0 && !m.Truncated {
+		i := &m.Incidents[n-1]
+		// An unknown tick ends the run of misses but the next reply can still close it.
+		nearby := i.Kind == "external" && i.Restored == nil && x.Seconds-i.Last <= 2
+		switch {
+		case nearby && (x.RU == "ok" || x.World == "ok"), m.open != 0 && i.Kind == "dns" && x.DNS == "ok":
 			at := x.Seconds
 			i.Restored = &at
 			m.open = 0
-		} else if i.Kind == "dns" && both && (x.DNS == "" || x.DNS == "unknown") {
+		case i.Kind == "dns" && both && (x.DNS == "" || x.DNS == "unknown"):
 			return // a skipped DNS check cannot establish recovery
-		} else if kind != i.Kind {
+		case kind != i.Kind, kind == "external" && x.Seconds-i.Last > 1:
 			m.open = 0
 		}
 	}

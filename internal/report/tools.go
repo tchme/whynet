@@ -76,7 +76,9 @@ func ToolTable(r *inspect.Result, v rules.Verdict, t *locales.Texts) *ToolView {
 			end, dur := "—", "—"
 			if e.Restored != nil {
 				end = when(*e.Restored)
-				dur = "≈ " + n(*e.Restored-e.Start) + " " + w["seconds"]
+				if !e.RecoveryGap() {
+					dur = "≈ " + n(*e.Restored-e.Start) + " " + w["seconds"]
+				}
 			}
 			view.Rows = append(view.Rows, []string{when(e.Start), end, dur, w["kind_"+e.Kind], reach(e.Router), reach(e.RU), reach(e.World), reach(e.DNS)})
 		}

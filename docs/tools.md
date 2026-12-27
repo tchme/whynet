@@ -14,6 +14,12 @@ Choose 15, 60 or 180 minutes, or run `whynet-cli -monitor 15`. Ctrl+C ends the C
 
 The result includes start and recovery times, approximate duration, per-target replies and attempts, unknown counts, evidence of very fast local replies and any recurring interval. An isolated failed echo can reflect ICMP filtering.
 
+### Recovery after an unavailable sample
+
+The tracker used to forget an external incident as soon as a tick was unavailable. If a whole tick was absent, it could count the skipped second toward a continuous interval instead. A reply from either external control now records recovery up to two seconds after the last paired miss. A fresh pair of misses after an unknown or skipped tick starts a separate incident. A longer pause leaves the previous recovery unobserved.
+
+The table omits duration when the observed failures do not cover the interval. The support request lists the observed misses and the later reply separately. The JSON fields `last_seen_s`, `checks` and `restored_s` keep their existing meanings. `TestRecoveryAfterUnknownSample` checks the time boundary, repeated loss and a separate DNS failure. `TestMonitorRecoveryEvidence` checks both languages across midnight.
+
 ## Optional observations (2.5.0)
 
 The default monitor still uses only the original controls. `whynet-cli -monitor 60 -correlate -traffic example.org` illustrates the three independent options.
