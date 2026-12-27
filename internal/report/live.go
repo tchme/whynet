@@ -3,11 +3,11 @@ package report
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"whynet/internal/live"
 	"whynet/locales"
@@ -112,11 +112,26 @@ func LiveExtras(t *locales.Texts, res *live.Result, verdict string) []string {
 	return out
 }
 
-// LagText describes a "лагнуло" mark: the jump nearest before it, or none within 10 s. short is
-// the window's one-liner; names maps link ids to their names. No conclusion is drawn from a mark.
+// AgoS is positive for an event before the mark and negative for an early keypress.
+func lagDirection(ago float64) string {
+	if ago > 0 {
+		return "before"
+	}
+	if ago < 0 {
+		return "after"
+	}
+	return "at"
+}
+
+func lagMissedReply(m live.LagMark) bool {
+	// A reply from a different link cannot stand in for the one that timed out.
+	return m.Lost || (!m.HasReply && m.WorstMs == 0)
+}
+
+// LagText describes the network event nearest a "лагнуло" mark, if any.
+// The chart uses the short form. No conclusion is drawn from a mark.
 func LagText(t *locales.Texts, m live.LagMark, names map[string]string, short bool) string {
-	vars := map[string]string{"time": m.At.Format("15:04:05"), "link": names[m.Link], "worst": live.FmtMs(m.WorstMs),
-		"ago": t.Decimal(strconv.FormatFloat(m.AgoS, 'f', -1, 64))}
+	vars := map[string]string{"time": m.At.Format("15:04:05"), "link": names[m.Link], "worst": live.FmtMs(m.WorstMs)}
 	prefix := "lag_"
 	if short {
 		prefix = "lag_short_"
@@ -124,11 +139,12 @@ func LagText(t *locales.Texts, m live.LagMark, names map[string]string, short bo
 	key := "calm"
 	if m.Spike {
 		key = "network"
-		// An unrelated link's reply is not a latency spike on the link that timed out.
-		if m.Lost || (!m.HasReply && m.WorstMs == 0) {
+		if lagMissedReply(m) {
 			key = "loss"
-			vars["at"] = m.At.Add(-time.Duration(m.AgoS * float64(time.Second))).Format("15:04:05")
 		}
+		vars["when"] = locales.Fill(t.Live["lag_"+lagDirection(m.AgoS)], map[string]string{
+			"s": t.Decimal(strconv.FormatFloat(math.Abs(m.AgoS), 'f', -1, 64)),
+		})
 	}
 	s := locales.Fill(t.Live[prefix+key], vars)
 	if m.Stall {
@@ -250,8 +266,19 @@ func LiveMarkdown(res *live.Result, v rules.Verdict, t *locales.Texts, hide bool
 					worst = locales.Fill(L["lag_elsewhere"], map[string]string{"ms": live.FmtMs(m.WorstMs)})
 				}
 			}
-			w("- %s: network jumped within 10 s before the mark: %v; seconds before: %v; link: %s; worst: %s; CPU max: %s",
-				m.At.Format("15:04:05"), m.Spike, m.AgoS, cmp.Or(m.Link, "-"), worst, cpuCell(m.CPU))
+			event := "none"
+			if m.Spike {
+				event = "spike"
+				if lagMissedReply(m) {
+					event = "missed reply"
+				}
+				if m.AgoS != 0 {
+					event += fmt.Sprintf(" %v s", math.Abs(m.AgoS))
+				}
+				event += " " + lagDirection(m.AgoS) + " mark"
+			}
+			w("- %s: network event: %s; link: %s; worst: %s; CPU max: %s",
+				m.At.Format("15:04:05"), event, cmp.Or(m.Link, "-"), worst, cpuCell(m.CPU))
 			if res.Frames != nil {
 				w("; game frame stall: %v", m.Stall)
 				if m.Stall {

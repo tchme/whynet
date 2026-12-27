@@ -68,7 +68,7 @@ func TestLiveMarkdown(t *testing.T) {
 	v := rules.Verdict{ID: "live_wifi", Confidence: "high"}
 	md := LiveMarkdown(res, v, tx, true, liveResult(t0.Add(-time.Hour)))
 	for _, want := range []string{tx.Live["report_title"], tx.Live["report_prompt"], tx.LiveDiagnoses["live_wifi"].Title,
-		"обычно 2.0 мс", "Роутер · Wi-Fi", "раз в 60 секунд", "Отметка в 12:39:11 — за 2,5 с до неё скакала сеть (Роутер · Wi-Fi). Максимальный пинг по всем звеньям — 412 мс.", "Отметка в 12:40:52 — за 10 секунд до неё сеть не скакала.",
+		"обычно 2.0 мс", "Роутер · Wi-Fi", "раз в 60 секунд", "Отметка в 12:39:11. Пинг подскочил за 2,5 с до отметки (Роутер · Wi-Fi). Максимальный пинг по всем звеньям — 412 мс.", "Отметка в 12:40:52 — за 10 секунд до неё сеть не скакала.",
 		tx.Live["note_rate_limited"], "…и ещё 250.", tx.Live["report_compare"], "[wifi-name]", "95.24.x.x", "````json",
 		"Ещё у игры (cs2.exe) замирала картинка: замираний — 260, самый долгий кадр — 512 мс.", "## " + tx.Live["report_frames"],
 		"game: cs2.exe", "60 more not listed", "У игры за 1,5 с до отметки замер кадр — на 180 мс.", "game frame stall: true (1.5 s before, 180 ms)",
