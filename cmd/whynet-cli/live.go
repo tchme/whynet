@@ -81,7 +81,7 @@ func runLive(server string, dur time.Duration, frames, asJSON, save, hide bool) 
 			return err
 		}
 	} else {
-		d := t.LiveDiagnoses[v.ID]
+		d := report.LiveDiagnosis(t, &res, v.ID)
 		fmt.Printf("\n%s (%s)\n%s\n", d.Title, t.Confidence[v.Confidence], locales.Fill(d.Explain, res.Facts))
 		for _, x := range report.LiveExtras(t, &res, v.ID) {
 			fmt.Println(x)

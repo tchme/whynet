@@ -215,7 +215,7 @@ func (a *App) MarkLag() {
 
 func (a *App) liveView(res *live.Result, v rules.Verdict, prev *live.Result) *LiveView {
 	tx := a.texts()
-	d := tx.LiveDiagnoses[v.ID]
+	d := report.LiveDiagnosis(tx, res, v.ID)
 	tone := liveTones[v.ID]
 	if tone == "" {
 		tone = "bad"

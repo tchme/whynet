@@ -301,7 +301,9 @@ func analyze(r recording) Result {
 				e.Seconds += r.tick.Seconds()
 				if v := r.samples[li][t]; v == lostRTT {
 					e.Lost++
+					res.Facts["live.episode_loss"] = "true" // includes episodes beyond the report cap
 				} else {
+					e.HasReply = true
 					e.WorstMs = math.Max(e.WorstMs, float64(v)/1000)
 				}
 			}
@@ -356,10 +358,12 @@ func analyze(r recording) Result {
 			m.AgoS = math.Round(float64(mark-best)*r.tick.Seconds()*10) / 10
 			for li, l := range r.links {
 				if v := r.samples[li][best]; v >= 0 {
+					m.HasReply = true
 					m.WorstMs = math.Max(m.WorstMs, float64(v)/1000)
 				}
 				if own[li][best] && m.Link == "" {
 					m.Link = l.ID // the nearest link that caused it
+					m.Lost = r.samples[li][best] == lostRTT
 				}
 			}
 		}

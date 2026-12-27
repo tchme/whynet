@@ -282,6 +282,9 @@ func (a *Archive) card(t *locales.Texts) *ArchiveCard {
 	if a.kind != "health" {
 		id := d.Verdict.ID
 		v.Verdict = title(diagnosis[id].Title, w["archive_legacy"])
+		if a.kind == "live" && id == "live_stable" && c.Spikes > 0 {
+			v.Verdict = t.Live["brief_title"]
+		}
 		switch id {
 		case "all_ok", "http_reached", "browser_ok", "unknown", "app_ok", "app_udp_ok", "app_download_steady", "sites_ok", "series_ok", "load_close", "live_stable", "watch_quiet", "log_quiet":
 		default:

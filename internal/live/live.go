@@ -153,6 +153,8 @@ type LagMark struct {
 	Spike     bool      `json:"spike"`                 // the network jumped within 10 s before the mark (or 1 s after)
 	AgoS      float64   `json:"ago_s,omitempty"`       // how long before the mark it jumped (negative: after)
 	Link      string    `json:"link,omitempty"`        // the link that caused that jump
+	Lost      bool      `json:"lost,omitempty"`        // that link missed its reply
+	HasReply  bool      `json:"has_reply,omitempty"`   // any link answered, even in 0 ms
 	WorstMs   float64   `json:"worst_ms,omitempty"`    // the worst answer at that moment, any link
 	CPU       int       `json:"cpu_max_pct"`           // the highest CPU load over the same 10 s before (1 s after); -1 not measured
 	Stall     bool      `json:"stall,omitempty"`       // the game's frames stalled in the same window
@@ -162,11 +164,12 @@ type LagMark struct {
 
 // Episode is a spell of trouble one link caused: consecutive ticks with its own spikes or losses.
 type Episode struct {
-	At      time.Time `json:"at"`
-	Link    string    `json:"link"`
-	Seconds float64   `json:"seconds"`
-	WorstMs float64   `json:"worst_ms"` // 0 when every answer in it was lost
-	Lost    int       `json:"lost"`
+	At       time.Time `json:"at"`
+	Link     string    `json:"link"`
+	Seconds  float64   `json:"seconds"`
+	HasReply bool      `json:"has_reply,omitempty"` // this link answered during the episode
+	WorstMs  float64   `json:"worst_ms,omitempty"`
+	Lost     int       `json:"lost"`
 }
 
 // Bucket is a slice of the session: per link, the best, median and worst answer and the losses.
