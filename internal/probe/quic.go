@@ -136,6 +136,16 @@ func (p *prober) startQUIC() {
 	}()
 }
 
+// A successful handshake only verifies the selected address and site name.
+func (t QUICTry) matchesTarget(ip, host string) bool {
+	addr, _ := t.Evidence["addr"].(string)
+	sni, _ := t.Evidence["sni"].(string)
+	target, ipErr := netip.ParseAddr(ip)
+	peer, addrErr := netip.ParseAddrPort(addr)
+	return ipErr == nil && addrErr == nil && peer == netip.AddrPortFrom(target, 443) &&
+		host != "" && strings.EqualFold(strings.TrimSuffix(sni, "."), host)
+}
+
 // quic takes the background attempt's answer.
 func (p *prober) quic(s *Step) {
 	if p.quicDone == nil {
@@ -169,6 +179,9 @@ func (p *prober) quic(s *Step) {
 	}
 	s.Status = "skip" // nothing to say: no HTTP/3 here, as far as anyone can tell
 	switch {
+	case t.Class == "ok" && !t.matchesTarget(p.ip, p.host):
+		t.Class = "error"
+		s.Evidence["target_mismatch"] = true
 	case t.Class == "ok":
 		s.Status = "ok"
 	case t.Class == "timeout" && (t.Port == "open" || p.h3Offered):

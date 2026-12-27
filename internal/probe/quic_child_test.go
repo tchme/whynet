@@ -68,8 +68,8 @@ func TestQUICOptional(t *testing.T) {
 		{"working unadvertised HTTP/3", true, false, "ok", "", "ok", "ok"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p := &prober{pageOK: tc.page, h3Offered: tc.offered, quicDone: make(chan QUICTry, 1), quicStop: func() {}}
-			p.quicDone <- QUICTry{Class: tc.class, Port: tc.port, Evidence: map[string]any{"ms": 168}}
+			p := &prober{ip: "192.0.2.1", host: "example.com", pageOK: tc.page, h3Offered: tc.offered, quicDone: make(chan QUICTry, 1), quicStop: func() {}}
+			p.quicDone <- QUICTry{Class: tc.class, Port: tc.port, Evidence: map[string]any{"ms": 168, "addr": p.ip + ":443", "sni": p.host}}
 			s := Step{Facts: map[string]string{}, Evidence: map[string]any{}}
 			p.quic(&s)
 			if s.Status != tc.status || s.Facts["quic.status"] != tc.measurement || s.Facts["quic.port"] != tc.port ||
