@@ -20,12 +20,14 @@ The first card is the reference for the second. Use **Swap reports** to reverse 
 | --- | --- |
 | Site | Validated public host and page path, without credentials, query or fragment |
 | Popular sites, Windows | The corresponding check with the current built-in configuration |
-| Games | Public server if present and the timeline option |
+| Games | Public server with its optional game port and the timeline option |
 | Latency under load | 16, 64 or 256 MiB budget |
 | App | Executable basename for the running program, library scrolling, background recording or event correlation when available |
 | Connection monitoring | Requested minutes, optional public endpoint and event correlation |
 | Windows events | One or 24 hours |
 | Server test | Public host and number of attempts |
+
+Game reports used to lose both comparison and repeat when a port such as `27015` failed the HTTPS server check. The viewer now parses the game address offline and checks the public host separately. ICMP comparisons use the normalized host alone. The repeat form keeps ports from 1 to 65535 and drops URL paths, queries and fragments. `TestGameArchiveTargetWithPort` checks both languages, mixed port formats and blocked targets.
 
 The viewer never replays account data, HAR requests or a repair action. It cannot restore redacted AppIDs. FPS, UDP, transfer counters and online artwork checks require a fresh selection. Changing the language rerenders the comparison with the bundled labels and preserves the original report text.
 
