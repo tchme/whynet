@@ -290,14 +290,15 @@ func TestAppMarkdown(t *testing.T) {
 			Steps: []probe.Step{
 				{ID: "local", Status: "ok", Facts: map[string]string{"local.net": "ok", "local.dpi_tool": "none"},
 					Evidence: map[string]any{"public": map[string]string{"ip": "95.24.13.7", "isp": "CORBINA-AS", "asn": "AS8402", "country": "RU"}}},
-				{ID: "record", Status: "warn", Facts: map[string]string{"app.servers": "2", "app.cut": "1"}},
-				{ID: "check", Status: "fail", Facts: map[string]string{"app.blocked": "true", "app.sni": "true", "app.blocked_hosts": "discord.gg"}},
+				{ID: "record", Status: "warn", Facts: map[string]string{"app.servers": "3", "app.cut": "2"}},
+				{ID: "check", Status: "fail", Facts: map[string]string{"app.blocked": "true", "app.sni": "true", "app.sni_hosts": "discord.gg", "app.blocked_hosts": "discord.gg, cohost.test"}},
 			},
 			Mask: map[string]string{"95.24.13.7": "95.24.x.x"}},
 		Exe: "Discord.exe", Seconds: 23.6,
 		Servers: []*probe.AppServer{
-			{IP: "198.18.0.95", Port: 443, FakeIP: true, RealIP: "162.159.135.234", Conns: 4, Cut: 4, Name: "discord.gg", NameFrom: "cert",
+			{IP: "198.18.0.95", Port: 443, FakeIP: true, RealIP: "162.159.135.234", Conns: 4, Cut: 4, Name: "discord.gg", NameFrom: "sni", SNINames: []string{"discord.gg"},
 				ASN: "AS13335", Owner: "Cloudflare", Checked: true, Result: "sni", Detail: "reset: connection reset", PingMs: 31, PingTLS: true},
+			{IP: "203.0.113.7", Port: 443, Conns: 1, Cut: 1, Name: "cohost.test", NameFrom: "cert", Checked: true, Result: "open", Detail: "eof: EOF"},
 			{IP: "149.154.167.51", Port: 443, Conns: 2, Open: 2, Checked: true, Result: "open", PingMs: 40, Lost: 3, Tries: 5, DPIName: "false", DPIIP: "true"},
 		},
 	}
@@ -305,7 +306,8 @@ func TestAppMarkdown(t *testing.T) {
 	md := AppMarkdown(res, v, tx, true)
 	for _, want := range []string{tx.App["ai_prompt"], "- Программа: Discord (`Discord.exe`)", "записано 24 с",
 		tx.AppDiagnoses["app_blocked_name"].Title, "— discord.gg — отвечают", "95.24.x.x",
-		"| discord.gg | предположение по сертификату | 198.18.0.95:443; через прокси роутера (fake-ip), настоящий адрес 162.159.135.234 | AS13335 Cloudflare | соединений 4: оборвано сразу 4",
+		"| discord.gg | SNI программы | 198.18.0.95:443; через прокси роутера (fake-ip), настоящий адрес 162.159.135.234 | AS13335 Cloudflare | соединений 4: оборвано сразу 4",
+		"| cohost.test | предположение по сертификату | 203.0.113.7:443 |", "отвечает (имя не проверить) (eof: EOF)",
 		"| — | имя неизвестно | 149.154.167.51:443 |", "потери 3 из 5", "имя в списках: false; адрес в ipset: true; порт в Game Filter: нет",
 		"### 2. Запись соединений программы", "````json"} {
 		if !strings.Contains(md, want) {
@@ -319,6 +321,14 @@ func TestAppMarkdown(t *testing.T) {
 	}
 	if got := AppFileName(res, true); got != "whynet-app-Discord-2026-11-16-230500.md" {
 		t.Errorf("AppFileName = %s", got)
+	}
+	en, err := locales.Load("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	english := AppMarkdown(res, v, en, true)
+	if !strings.Contains(english, "Discord (discord.gg) answer") || !strings.Contains(english, "| cohost.test | inferred from certificate |") {
+		t.Error("English report must separate the confirmed SNI from the certificate guess")
 	}
 }
 func TestQUICTransferReport(t *testing.T) {

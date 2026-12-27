@@ -9,6 +9,14 @@
 
 The helper uses IPv4 raw sockets in IP-level mode. It keeps no packet files or URLs. The report contains hostnames. TCP sampling can miss short connections. Only a complete SNI extension in the first segment is parsed. Existing sockets, QUIC, IPv6, fragmented names, tunnels and encrypted ClientHello may hide the intended name. If raw sockets are unavailable, DNS matches can still be returned. Recording UDP as well can prompt twice.
 
+## Evidence for filtering by name
+
+On a shared address, a server could reject the name inferred from its certificate, a DNS cache entry or a PTR record while accepting the name the app used. The check compared every rejected name with a control and could report filtering with high confidence. Retrying the control name itself could produce the same false result.
+
+The check keeps the name source, TCP measurements and TLS failure detail. A failed guess leaves the TCP result `open` (name unverified). Recorded connection trouble can still trigger `app_blocked_maybe`. Only a failed handshake with the app's first observed SNI and a response to a different control name on the same endpoint set `app.sni`. The explanation lists those names in `app.sni_hosts`. Other rules retain the combined failure summary in `app.blocked_hosts`.
+
+`TestAppNameEvidenceForBlock` uses in-memory TLS with wildcard and exact certificates, cache and PTR names, multiple SNI names, missing names and ambiguous controls. `TestAppLab` checks mixed failures and `TestAppMarkdown` verifies the two lists in Russian and English.
+
 ## Unavailable name capture
 
 When elevation failed or only DNS was available, the app and Markdown report could say that no SNI or DNS names were found. The summary depended only on the number of rows. It now requires an active SNI listener and zero observed names. A failed or DNS-only capture keeps its status note, any DNS matches and the ordinary TCP results.

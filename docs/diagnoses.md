@@ -132,7 +132,7 @@ Rules in `rules/app.yaml` (first match wins), texts under `app_diagnoses` in `lo
 | `app_dpi_not_listed` | zapret runs, a blocked server is in neither of its lists | zapret, `app.dpi_unlisted`, `app.blocked` | table |
 | `app_dpi_fails` | A bypass runs, the servers are still cut | zapret/GoodbyeDPI, `app.blocked` | table |
 | `app_router_path` | Every blocked server sits behind a fake-ip router: the router's path | `app.blocked_fakeip` | table, lab |
-| `app_blocked_name` | Cut by name (DPI) | `app.sni` | table, lab (name from the certificate) |
+| `app_blocked_name` | The app's observed SNI fails while a different control name gets a response | `app.sni`, names in `app.sni_hosts` | table, [app TLS lab](app-domains.md#evidence-for-filtering-by-name) |
 | `app_blocked_maybe` | Cut, the name can't be tested (unknown name, not TLS, or the server closes other names) | `app.maybe` | table, lab |
 | `app_unreachable` | A server doesn't answer on its port | `app.unreachable` | table, lab; live: a test program dialling 192.0.2.1:443 and :2053 (2026-11-16) |
 | `app_lossy` | Servers answer but lose connects | `app.lossy` | table |
