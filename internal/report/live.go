@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"whynet/internal/live"
 	"whynet/locales"
@@ -56,6 +58,18 @@ func HopNote(t *locales.Texts, h live.Hop, standIn netip.Addr) string {
 	return strings.Join(notes, "; ")
 }
 
+// LiveDiagnosis preserves the rule's verdict. A stable session may still contain brief episodes.
+func LiveDiagnosis(t *locales.Texts, res *live.Result, id string) locales.Diagnosis {
+	d := t.LiveDiagnoses[id]
+	if id == "live_stable" && (res.Total > 0 || len(res.Spikes) > 0) {
+		d.Title, d.Explain = t.Live["brief_title"], t.Live["brief_delay"]
+		if res.Facts["live.episode_loss"] == "true" || slices.ContainsFunc(res.Spikes, func(e live.Episode) bool { return e.Lost > 0 }) {
+			d.Explain = t.Live["brief_loss"]
+		}
+	}
+	return d
+}
+
 // LiveExtras are the verdict's extra lines: the Wi-Fi signal, the rhythm of the spikes, the CPU,
 // the game's frames, the lag marks. verdict is the verdict's id.
 func LiveExtras(t *locales.Texts, res *live.Result, verdict string) []string {
@@ -103,20 +117,26 @@ func LiveExtras(t *locales.Texts, res *live.Result, verdict string) []string {
 func LagText(t *locales.Texts, m live.LagMark, names map[string]string, short bool) string {
 	vars := map[string]string{"time": m.At.Format("15:04:05"), "link": names[m.Link], "worst": live.FmtMs(m.WorstMs),
 		"ago": t.Decimal(strconv.FormatFloat(m.AgoS, 'f', -1, 64))}
-	key := map[bool]string{true: "lag_network", false: "lag_calm"}[m.Spike]
-	cpuKey := "lag_cpu"
+	prefix := "lag_"
 	if short {
-		key = map[bool]string{true: "lag_short_network", false: "lag_short_calm"}[m.Spike]
-		cpuKey = "lag_short_cpu"
+		prefix = "lag_short_"
 	}
-	s := locales.Fill(t.Live[key], vars)
+	key := "calm"
+	if m.Spike {
+		key = "network"
+		// An unrelated link's reply is not a latency spike on the link that timed out.
+		if m.Lost || (!m.HasReply && m.WorstMs == 0) {
+			key = "loss"
+			vars["at"] = m.At.Add(-time.Duration(m.AgoS * float64(time.Second))).Format("15:04:05")
+		}
+	}
+	s := locales.Fill(t.Live[prefix+key], vars)
 	if m.Stall {
-		stallKey := map[bool]string{true: "lag_short_stall", false: "lag_stall"}[short]
-		s += locales.Fill(t.Live[stallKey], map[string]string{"ms": strconv.Itoa(int(m.StallMs)),
+		s += locales.Fill(t.Live[prefix+"stall"], map[string]string{"ms": strconv.Itoa(int(m.StallMs)),
 			"ago": t.Decimal(strconv.FormatFloat(max(m.StallAgoS, 0), 'f', -1, 64))})
 	}
 	if m.CPU >= 0 {
-		s += locales.Fill(t.Live[cpuKey], map[string]string{"cpu": strconv.Itoa(m.CPU)})
+		s += locales.Fill(t.Live[prefix+"cpu"], map[string]string{"cpu": strconv.Itoa(m.CPU)})
 	}
 	return s
 }
@@ -150,7 +170,7 @@ func LiveMarkdown(res *live.Result, v rules.Verdict, t *locales.Texts, hide bool
 		res = &copy
 	}
 	L, r := t.Live, t.Report
-	d := t.LiveDiagnoses[v.ID]
+	d := LiveDiagnosis(t, res, v.ID)
 	var b strings.Builder
 	w := func(format string, a ...any) { fmt.Fprintf(&b, format, a...) }
 
@@ -223,8 +243,15 @@ func LiveMarkdown(res *live.Result, v rules.Verdict, t *locales.Texts, hide bool
 	if len(res.Lags) > 0 {
 		w("\n## %s\n\n", L["report_lags"])
 		for _, m := range res.Lags {
-			w("- %s: network jumped within 10 s before the mark: %v; seconds before: %v; link: %s; worst: %s ms; CPU max: %s",
-				m.At.Format("15:04:05"), m.Spike, m.AgoS, cmp.Or(m.Link, "-"), live.FmtMs(m.WorstMs), cpuCell(m.CPU))
+			worst := "—"
+			if m.Spike && (m.HasReply || m.WorstMs > 0) {
+				worst = live.FmtMs(m.WorstMs) + " ms"
+				if m.Lost {
+					worst = locales.Fill(L["lag_elsewhere"], map[string]string{"ms": live.FmtMs(m.WorstMs)})
+				}
+			}
+			w("- %s: network jumped within 10 s before the mark: %v; seconds before: %v; link: %s; worst: %s; CPU max: %s",
+				m.At.Format("15:04:05"), m.Spike, m.AgoS, cmp.Or(m.Link, "-"), worst, cpuCell(m.CPU))
 			if res.Frames != nil {
 				w("; game frame stall: %v", m.Stall)
 				if m.Stall {
@@ -237,7 +264,11 @@ func LiveMarkdown(res *live.Result, v rules.Verdict, t *locales.Texts, hide bool
 	if len(res.Spikes) > 0 {
 		w("\n## %s\n\n| time | link | seconds | worst ms | lost |\n|---|---|---|---|---|\n", L["report_spikes"])
 		for _, e := range res.Spikes {
-			w("| %s | %s | %.1f | %s | %d |\n", e.At.Format("15:04:05"), e.Link, e.Seconds, live.FmtMs(e.WorstMs), e.Lost)
+			worst := "—"
+			if e.HasReply || e.WorstMs > 0 {
+				worst = live.FmtMs(e.WorstMs)
+			}
+			w("| %s | %s | %.1f | %s | %d |\n", e.At.Format("15:04:05"), e.Link, e.Seconds, worst, e.Lost)
 		}
 		if more := res.Total - len(res.Spikes); more > 0 {
 			w("\n%s\n", locales.Fill(L["report_spikes_more"], map[string]string{"n": strconv.Itoa(more)}))

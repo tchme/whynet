@@ -68,7 +68,7 @@ func TestLiveMarkdown(t *testing.T) {
 	v := rules.Verdict{ID: "live_wifi", Confidence: "high"}
 	md := LiveMarkdown(res, v, tx, true, liveResult(t0.Add(-time.Hour)))
 	for _, want := range []string{tx.Live["report_title"], tx.Live["report_prompt"], tx.LiveDiagnoses["live_wifi"].Title,
-		"обычно 2.0 мс", "Роутер · Wi-Fi", "раз в 60 секунд", "Отметка в 12:39:11 — за 2,5 с до неё скакала сеть (Роутер · Wi-Fi, до 412 мс).", "Отметка в 12:40:52 — за 10 секунд до неё сеть не скакала.",
+		"обычно 2.0 мс", "Роутер · Wi-Fi", "раз в 60 секунд", "Отметка в 12:39:11 — за 2,5 с до неё скакала сеть (Роутер · Wi-Fi). Максимальный пинг по всем звеньям — 412 мс.", "Отметка в 12:40:52 — за 10 секунд до неё сеть не скакала.",
 		tx.Live["note_rate_limited"], "…и ещё 250.", tx.Live["report_compare"], "[wifi-name]", "95.24.x.x", "````json",
 		"Ещё у игры (cs2.exe) замирала картинка: замираний — 260, самый долгий кадр — 512 мс.", "## " + tx.Live["report_frames"],
 		"game: cs2.exe", "60 more not listed", "У игры за 1,5 с до отметки замер кадр — на 180 мс.", "game frame stall: true (1.5 s before, 180 ms)",
@@ -111,6 +111,47 @@ func TestLiveMarkdown(t *testing.T) {
 	}
 	if got := LiveFileName(&live.Result{Started: t0}, true); got != "whynet-stability-chain-2026-11-16-123802.md" {
 		t.Errorf("LiveFileName without a server = %s", got)
+	}
+}
+
+func TestLiveEpisodeEvidenceInReport(t *testing.T) {
+	for _, lang := range []string{"ru", "en"} {
+		tx, err := locales.Load(lang)
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+		v := rules.Verdict{ID: "live_stable", Confidence: "high"}
+		res := &live.Result{Started: start, Seconds: 180, Facts: map[string]string{"live.seconds": "180"}, Links: []live.LinkStats{{Link: live.Link{ID: live.Router}, Sent: 360}}}
+		old := strings.Replace(LiveMarkdown(res, v, tx, true, nil), `"spikes_total": 0,`, "", 1)
+		if strings.Contains(old, `"spikes_total"`) {
+			t.Fatal("expected a legacy report without an episode counter")
+		}
+		a, err := ParseArchive([]byte(old))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.card(tx).Verdict != tx.LiveDiagnoses[v.ID].Title {
+			t.Error("early report acquired a new diagnosis")
+		}
+
+		res.Total = 1
+		res.Spikes = []live.Episode{{At: start, Link: live.CtlRU, Lost: 1, Seconds: 1, HasReply: true, WorstMs: 85}}
+		res.Lags = []live.LagMark{{At: start, Spike: true, Link: live.CtlRU, Lost: true, HasReply: true, CPU: -1}}
+		md := LiveMarkdown(res, v, tx, true, nil)
+		elsewhere := locales.Fill(tx.Live["lag_elsewhere"], map[string]string{"ms": "0.0"})
+		if !strings.Contains(md, elsewhere) || !strings.Contains(md, "| ctl_ru | 1.0 | 85 | 1 |") {
+			t.Errorf("%s: lost real zero on another link or mixed-episode peak", lang)
+		}
+		res.Total = 201
+		res.Spikes[0].Lost = 0
+		res.Facts["live.episode_loss"] = "true"
+		if d := LiveDiagnosis(tx, res, v.ID); d.Explain != tx.Live["brief_loss"] {
+			t.Errorf("%s: missed a loss outside the retained episodes", lang)
+		}
+		if d := LiveDiagnosis(tx, res, "live_partial"); d != tx.LiveDiagnoses["live_partial"] {
+			t.Errorf("%s: changed another verdict", lang)
+		}
 	}
 }
 
