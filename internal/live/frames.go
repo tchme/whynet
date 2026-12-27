@@ -38,6 +38,8 @@ type FramesSummary struct {
 	StallsCPU   int     `json:"stalls_cpu"` // at CPU ≥ CPUBusy
 	Pauses      []Stall `json:"pauses,omitempty"`
 	EndS        float64 `json:"end_s,omitempty"` // the recording broke off here (seconds from the start); 0 when it ran to the end
+
+	FrontTime time.Duration `json:"-"` // exact foreground time for comparisons in this session
 }
 
 // Stall is a moment the game's picture froze (or a pause: a gap over 2 s).
@@ -173,7 +175,7 @@ func analyzeFrames(r recording, n int, netTrouble []bool, facts map[string]strin
 		}
 	}
 
-	s := &FramesSummary{Exe: game, FrontPct: pct(frontTicks, end), Frames: len(gaps)} // end > 0: a game was found in front before it
+	s := &FramesSummary{Exe: game, FrontTime: time.Duration(frontTicks) * r.tick, FrontPct: pct(frontTicks, end), Frames: len(gaps)}
 	if cut {
 		s.EndS = float64(end) * r.tick.Seconds()
 	}
@@ -241,7 +243,7 @@ func analyzeFrames(r recording, n int, netTrouble []bool, facts map[string]strin
 	facts["live.frames_stalls"] = strconv.Itoa(s.StallsTotal)
 	facts["live.frames_stalls_net"] = strconv.Itoa(s.StallsNet)
 	facts["live.frames_stalls_cpu"] = strconv.Itoa(s.StallsCPU)
-	if mins := (time.Duration(frontTicks) * r.tick).Minutes(); mins > 0 {
+	if mins := s.FrontTime.Minutes(); mins > 0 {
 		facts["live.frames_stalls_per_min"] = strconv.FormatFloat(math.Round(float64(s.StallsTotal)/mins*10)/10, 'f', 1, 64)
 	}
 	if s.StallsTotal >= stallsBar {

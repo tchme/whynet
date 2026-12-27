@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/netip"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -305,15 +306,41 @@ func (a *App) compare(before, after *live.Result) *CompareView {
 	row := func(label string, x, y float64, f func(float64) string) CompareRow {
 		return CompareRow{Label: tx.Live[label], Before: f(x), After: f(y), Better: y < x, Worse: y > x}
 	}
+	// Keep the counts visible, but colour them by frequency over the observed time.
+	rate := func(label string, x, y int, dx, dy time.Duration, valid bool) CompareRow {
+		r := CompareRow{Label: tx.Live[label], Before: strconv.Itoa(x), After: strconv.Itoa(y)}
+		if !valid || before.Seconds <= 0 || after.Seconds <= 0 || dx <= 0 || dy <= 0 {
+			return r
+		}
+		period := func(d time.Duration) string {
+			return tx.Decimal(strconv.FormatFloat(d.Seconds(), 'f', -1, 64)) + " " + tx.UI["sec"]
+		}
+		r.Label += " (" + period(dx) + " → " + period(dy) + ")"
+		// Compare x/dx and y/dy exactly, even when both rates round to the same tenth.
+		old, now := time.Duration(x)*dy, time.Duration(y)*dx
+		r.Better, r.Worse = now < old, now > old
+		return r
+	}
+	// Both runs use the window's fixed tick. Skipped pings are absent from Sent.
+	tick := live.DefaultEnv(a.markers).Tick
 	cv := &CompareView{Link: report.LinkName(tx, n.Link), Rows: []CompareRow{
 		row("row_usual", b.Median, n.Median, ms),
 		row("row_worst", b.Worst, n.Worst, ms),
-		row("row_spikes", float64(b.Events), float64(n.Events), func(v float64) string { return strconv.Itoa(int(v)) }),
+		rate("row_spikes", b.Events, n.Events, time.Duration(b.Sent)*tick, time.Duration(n.Sent)*tick, b.Sent > b.Lost && n.Sent > n.Lost),
 		row("row_loss", b.LossPct, n.LossPct, func(v float64) string { return tx.Decimal(strconv.FormatFloat(v, 'f', 1, 64)) + " %" }),
 	}}
-	if before.Frames != nil && after.Frames != nil && before.Frames.EndS == 0 && after.Frames.EndS == 0 { // a cut recording has fewer stalls only because it saw less
-		cv.Rows = append(cv.Rows, row("row_stalls", float64(before.Frames.StallsTotal), float64(after.Frames.StallsTotal),
-			func(v float64) string { return strconv.Itoa(int(v)) }))
+	if x, y := before.Frames, after.Frames; x != nil && y != nil && x.EndS == 0 && y.EndS == 0 {
+		front := func(f *live.FramesSummary, seconds int) time.Duration {
+			if f.FrontTime == 0 && f.FrontPct > 0 && f.FrontPct <= 100 { // older summaries only have the percentage
+				return time.Duration(math.Round(float64(seconds) * f.FrontPct * float64(time.Second) / 100))
+			}
+			return f.FrontTime
+		}
+		sameGame := x.Exe != "" && strings.EqualFold(x.Exe, y.Exe)
+		// A frame callback can fail even if the stream runs to the end.
+		complete := before.Errors["frames"] == "" && after.Errors["frames"] == ""
+		cv.Rows = append(cv.Rows, rate("row_stalls", x.StallsTotal, y.StallsTotal,
+			front(x, before.Seconds), front(y, after.Seconds), sameGame && complete))
 	}
 	// Latencies need a reply. Spike and loss counts need at least one real attempt.
 	for i := range 4 {
